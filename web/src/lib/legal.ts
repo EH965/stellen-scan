@@ -9,9 +9,9 @@ export const LEGAL = {
   tradeName: 'Stellen-Scan',
   /** Nur bei Gesellschaften: vertretungsberechtigte Person(en), z. B. "Geschäftsführer: Max Mustermann" */
   representative: '',
-  street: 'Maxlöwstraße 13',
-  zip: '',
-  city: '',
+  street: 'Max-Löw-Str. 13',
+  zip: '85579',
+  city: 'Neubiberg',
   email: 'eh@selfsupport.de',
   /** Telefon ist freiwillig; der zweite schnelle Kontaktweg neben der E-Mail (§ 5 DDG) ist das Kontaktformular */
   phone: '',
@@ -23,7 +23,7 @@ export const LEGAL = {
    * Umsatzsteuer: true = Kleinunternehmer nach § 19 UStG (Preise ohne Umsatzsteuer),
    * false = Preise enthalten 19 % Umsatzsteuer, null = noch nicht entschieden (wird als Lücke markiert)
    */
-  smallBusiness: null as boolean | null,
+  smallBusiness: true as boolean | null,
   /** Verantwortlich für redaktionelle Inhalte (§ 18 Abs. 2 MStV): Name und Anschrift; leer = Anbieter */
   contentResponsible: '',
   /** Wo die Webseite läuft (Datenschutzerklärung) */
