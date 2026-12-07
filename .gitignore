@@ -1,0 +1,12 @@
+out/
+__pycache__/
+*.pyc
+
+# Python-Umgebung des Crawlers
+.venv/
+node_modules/
+
+# Lokale Einstellungen und Testausgaben
+.claude/settings.local.json
+scan/out/
+web/public/vendor/

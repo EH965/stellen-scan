@@ -1,0 +1,36 @@
+import Link from 'next/link';
+import { Check } from 'lucide-react';
+import { PLANS } from '@/lib/plans';
+
+export default function PlanCards({ href = '/registrieren' }: { href?: string }) {
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      {PLANS.map((plan) => (
+        <article key={plan.frequency} className={`flex flex-col rounded-lg bg-surface-raised ${plan.featured ? 'border-2 border-primary p-[27px]' : 'border border-line p-7'}`}>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h3 className="text-2xl font-bold">{plan.name}</h3>
+              <p className="mt-1 text-sm text-ink-subtle">{plan.audience}</p>
+            </div>
+            {plan.featured && <span className="badge badge-new">Empfohlen</span>}
+          </div>
+          <p className="mt-6 text-4xl font-bold tracking-tight">
+            {plan.price} <span className="text-base font-medium tracking-normal text-ink-muted">/ Monat</span>
+          </p>
+          <ul className="mb-8 mt-6 flex-1 space-y-3 text-ink-muted">
+            {['Kostenloser Unternehmensscan zum Start', ...plan.features].map((f) => (
+              <li key={f} className="flex gap-3">
+                <Check className="mt-0.5 h-5 w-5 flex-shrink-0 text-ink" aria-hidden="true" />
+                <span>{f}</span>
+              </li>
+            ))}
+          </ul>
+          <Link href={`${href}${href.includes('?') ? '&' : '?'}plan=${plan.frequency}`} className={`btn w-full ${plan.featured ? 'btn-primary' : 'btn-secondary'}`}>
+            {plan.name} wählen
+          </Link>
+          <p className="mt-3 text-center text-xs text-ink-subtle">Monatlich kündbar.</p>
+        </article>
+      ))}
+    </div>
+  );
+}

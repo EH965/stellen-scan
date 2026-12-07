@@ -1,0 +1,435 @@
+"""KI-Schritte für den Stellenscan, wahlweise mit OpenAI oder Claude (Anthropic).
+
+- research_industry():  Arbeitgeber einer Branche in einer Region per Websuche finden (gemeinsamer Firmenkatalog)
+- research_employers(): Arbeitgeber passend zu den Rollen per Websuche finden (wenn keine Branche gewählt ist)
+- expand_roles():       ähnliche Jobtitel zu den gesuchten Rollen (für die Suche in der Jobbörse und im Titel)
+- rate_employers():     aus einer langen Firmenliste die auswählen, die zu Rollen und Branchen passen
+- find_career_pages():  Karriereseiten für Firmen ohne bekannte Seite per Websuche finden
+- check_postings():     passende Stellen gegen Rolle, Branche und verlangte Berufserfahrung prüfen
+
+Anbieter: OPENAI_API_KEY -> OpenAI (Modell OPENAI_MODEL, Standard gpt-6-luna),
+          ANTHROPIC_API_KEY -> Claude (Modell AI_MODEL, Standard claude-opus-5-5).
+Sind beide gesetzt, entscheidet AI_PROVIDER ("openai" oder "anthropic"), sonst OpenAI.
+Ohne Key sind alle Schritte aus (enabled() == False); der Scan läuft dann ohne KI.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")
+CLAUDE_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
+_clients: dict = {}
+USAGE = {"in": 0, "out": 0}  # verbrauchte Tokens dieses Prozesses, für die Kostenanzeige im Protokoll
+
+EXPERIENCE = {"0-3": "0 bis 3 Jahre", "3-5": "3 bis 5 Jahre", "5-10": "5 bis 10 Jahre", "10+": "mehr als 10 Jahre"}
+
+
+def experience_text(profile: dict) -> str:
+    levels = [EXPERIENCE[x] for x in EXPERIENCE if x in (profile.get("experience_levels") or [])]
+    kinds = {"werkstudent": "Werkstudentenstellen", "praktikum": "Praktika", "abschlussarbeit": "Abschlussarbeiten",
+             "trainee": "Trainee-Programme"}
+    levels += [v for k, v in kinds.items() if k in (profile.get("entry_kinds") or [])]
+    return ", ".join(levels) or "beliebig"
+
+
+def provider() -> str | None:
+    has_openai, has_claude = bool(os.environ.get("OPENAI_API_KEY")), bool(os.environ.get("ANTHROPIC_API_KEY"))
+    wish = os.environ.get("AI_PROVIDER", "").lower()
+    if wish == "anthropic" and has_claude:
+        return "anthropic"
+    if wish == "openai" and has_openai:
+        return "openai"
+    return "openai" if has_openai else "anthropic" if has_claude else None
+
+
+def enabled() -> bool:
+    return provider() is not None
+
+
+def describe() -> str:
+    p = provider()
+    return f"OpenAI {OPENAI_MODEL}" if p == "openai" else f"Claude {CLAUDE_MODEL}" if p == "anthropic" else "aus"
+
+
+def _client(kind: str):
+    if kind not in _clients:
+        if kind == "openai":
+            from openai import OpenAI
+            _clients[kind] = OpenAI(max_retries=3, timeout=300)
+        else:
+            import anthropic
+            _clients[kind] = anthropic.Anthropic(max_retries=3)
+    return _clients[kind]
+
+
+def _parse_json(text: str) -> dict | None:
+    try:
+        return json.loads(text)
+    except (ValueError, TypeError):
+        m = re.search(r"\{.*\}", text or "", re.S)
+        if m:
+            try:
+                return json.loads(m.group(0))
+            except ValueError:
+                return None
+    return None
+
+
+# ---------------------------------------------------------------- Anbieter
+
+def _count(usage, k_in: str, k_out: str):
+    if usage is not None:
+        USAGE["in"] += getattr(usage, k_in, 0) or 0
+        USAGE["out"] += getattr(usage, k_out, 0) or 0
+
+
+def _ask_openai(system, prompt, schema, name, max_searches, location, effort, web) -> dict | None:
+    kw = {
+        "model": OPENAI_MODEL,
+        "instructions": system,
+        "input": prompt,
+        "text": {"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}},
+        "reasoning": {"effort": effort},
+    }
+    if web:
+        kw["tools"] = [{"type": "web_search", "search_context_size": "low",
+                        "user_location": {"type": "approximate", "country": "DE", **({"city": location} if location else {})}}]
+        kw["max_tool_calls"] = max_searches
+    resp = _client("openai").responses.create(**kw)
+    _count(getattr(resp, "usage", None), "input_tokens", "output_tokens")
+    if getattr(resp, "status", "completed") not in ("completed", "incomplete"):
+        return None
+    return _parse_json(resp.output_text)
+
+
+def _ask_claude(system, prompt, schema, name, max_searches, location, effort, web) -> dict | None:
+    extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+    if not web:
+        resp = _client("anthropic").beta.messages.create(
+            model=CLAUDE_MODEL, max_tokens=16000, system=system, messages=[{"role": "user", "content": prompt}],
+            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}}, **extra)
+        _count(getattr(resp, "usage", None), "input_tokens", "output_tokens")
+        if resp.stop_reason == "refusal":
+            return None
+        return _parse_json(next((b.text for b in resp.content if b.type == "text"), ""))
+    # Mit Websuche: Ergebnis über ein Werkzeug "report" melden lassen (strukturierte Ausgabe und Zitate vertragen sich nicht)
+    tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": max_searches,
+              "user_location": {"type": "approximate", "country": "DE", **({"city": location} if location else {})}},
+             {"name": "report", "description": f"Ergebnis melden ({name}).", "strict": True, "input_schema": schema}]
+    messages = [{"role": "user", "content": prompt + "\nMelde das Ergebnis über das Werkzeug report."}]
+    for _ in range(8):
+        resp = _client("anthropic").beta.messages.create(
+            model=CLAUDE_MODEL, max_tokens=16000, system=system, tools=tools, messages=messages,
+            output_config={"effort": effort}, **extra)
+        for block in resp.content:
+            if block.type == "tool_use" and block.name == "report":
+                return block.input
+        if resp.stop_reason == "refusal":
+            return None
+        messages.append({"role": "assistant", "content": resp.content})
+        if resp.stop_reason == "pause_turn":
+            continue  # Websuche läuft serverseitig weiter
+        messages.append({"role": "user", "content": "Bitte melde das Ergebnis jetzt über das Werkzeug report."})
+    return None
+
+
+def _ask(system: str, prompt: str, schema: dict, name: str, *, max_searches: int = 0, location: str | None = None,
+         effort: str = "low", web: bool = True) -> dict | None:
+    p = provider()
+    if p == "openai":
+        return _ask_openai(system, prompt, schema, name, max_searches, location, effort, web)
+    if p == "anthropic":
+        return _ask_claude(system, prompt, schema, name, max_searches, location, effort, web)
+    return None
+
+
+def _obj(props: dict) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+# ---------------------------------------------------------------- Arbeitgeber recherchieren
+
+_EMP_ITEM = _obj({"name": {"type": "string"}, "city": {"type": "string"}, "website": {"type": "string"},
+                  "careers_url": {"type": "string"},
+                  "size": {"type": "string", "enum": ["startup", "mittelstand", "konzern", ""]}})
+_EMP_SYSTEM = ("Du recherchierst Arbeitgeber für eine Jobsuche in Deutschland. Du nennst nur Firmen und Einrichtungen, "
+               "die es wirklich gibt, die du in den Suchergebnissen gesehen hast und die einen Standort mit Beschäftigten "
+               "in der genannten Region haben (Hauptsitz oder Niederlassung). Keine Personalvermittler, keine "
+               "Zeitarbeit, keine Jobbörsen. city ist der Ort des Standorts in der Region. size: startup (jung, "
+               "meist unter 10 Jahre und unter 200 Beschäftigte), mittelstand, konzern (über 2000 Beschäftigte "
+               "weltweit) oder leer. Unbekannte Felder lässt du als leeren Text.")
+
+
+# Was zu einer Branche aus der Auswahl alles gehört, damit die Recherche nichts auslässt
+INDUSTRY_SCOPE = {
+    "Elektrotechnik & Elektronik": "inklusive Halbleiter, Chipdesign, Leistungselektronik, Sensorik und Elektronikfertigung",
+    "Sport, Fitness & Sportwissenschaft": "inklusive Vereine und Verbände, Fitnessstudios, Sportartikelhersteller, "
+                                          "Sportmedizin, Reha und sportwissenschaftliche Institute",
+    "Kultur, Kunst & Archive": "inklusive Museen, Galerien, Theater, Orchester, Bibliotheken, Archive und Denkmalpflege",
+}
+
+
+def research_industry(industry: str, place: str, radius: int, known: list[str], searches: int, limit: int = 40,
+                      niche: bool = False, towns: list[str] | None = None) -> list[dict]:
+    """Arbeitgeber einer Branche im Umkreis, unabhängig von einzelnen Rollen. Das Ergebnis kommt in den gemeinsamen
+    Firmenkatalog und wird für alle Nutzer in der Region wiederverwendet."""
+    schema = _obj({"employers": {"type": "array", "items": _EMP_ITEM}})
+    scope = f" ({INDUSTRY_SCOPE[industry]})" if industry in INDUSTRY_SCOPE else ""
+    if niche:  # zweite Suche: was breite Suchen übersehen
+        where = f" Suche auch gezielt in diesen Orten: {', '.join(towns)}." if towns else ""
+        task = (f"Finde bis zu {limit} kleinere Arbeitgeber dieser Branche mit Standort in der Region, die man über "
+                f"Ranglisten nicht findet: Start-ups, junge Technologiefirmen, Ingenieur- und Konstruktionsbüros, "
+                f"Zulieferer und Mittelständler unter 500 Beschäftigten, auch in kleineren Orten und Gewerbegebieten."
+                f"{where} Suche zum Beispiel nach Gründerzentren, Start-up-Listen und -Datenbanken, Inkubatoren, "
+                f"Gewerbegebieten und Branchenclustern der Region.\n")
+    else:
+        task = (f"Finde bis zu {limit} Arbeitgeber dieser Branche mit Standort in der Region: Konzerne und ihre "
+                f"Standorte, Mittelständler, Hidden Champions, Startups, Forschungseinrichtungen und Zulieferer. "
+                f"Suche breit, zum Beispiel nach Branchenverbänden, Clustern, Ranglisten und Firmenverzeichnissen der Region.\n")
+    prompt = (f"Branche: {industry}{scope}\nRegion: Umkreis von {radius} km um {place}\n\n" + task +
+              f"Diese Firmen kennen wir schon, nenne sie nicht noch einmal: {', '.join(known[:200]) or '-'}.\n"
+              f"Gib je Firma Name, Ort, Webseite, Größe und, falls gefunden, die Karriereseite mit der Stellenliste an.")
+    res = _ask(_EMP_SYSTEM, prompt, schema, "employers", max_searches=searches, location=place, effort="medium")
+    return [e for e in (res or {}).get("employers", []) if e.get("name")]
+
+
+def research_employers(profile: dict, known: list[str], searches: int, limit: int = 40) -> list[dict]:
+    """Arbeitgeber, bei denen Menschen in den gesuchten Rollen arbeiten (wenn keine Branche gewählt ist)."""
+    roles = ", ".join(profile.get("roles") or [])
+    place, radius = profile.get("location"), profile.get("radius_km") or 25
+    schema = _obj({"employers": {"type": "array", "items": _EMP_ITEM}})
+    prompt = (f"Finde bis zu {limit} Arbeitgeber mit Standort im Umkreis von {radius} km um {place}, bei denen "
+              f"Menschen in diesen Rollen arbeiten: {roles}.\n"
+              f"Denk an große Firmen, Mittelständler, Forschungseinrichtungen, Startups und Hidden Champions der Region.\n"
+              f"Diese Firmen kennen wir schon, nenne sie nicht noch einmal: {', '.join(known[:200]) or '-'}.\n"
+              f"Gib je Firma Name, Ort, Webseite, Größe und, falls gefunden, die Karriereseite mit der Stellenliste an.")
+    res = _ask(_EMP_SYSTEM, prompt, schema, "employers", max_searches=searches, location=place, effort="medium")
+    return [e for e in (res or {}).get("employers", []) if e.get("name")]
+
+
+def expand_roles(roles: list[str]) -> list[str]:
+    """Bis zu 8 weitere gängige Jobtitel für dieselben Tätigkeiten (deutsch und englisch), ohne Websuche."""
+    schema = _obj({"titles": {"type": "array", "items": {"type": "string"}}})
+    system = ("Du kennst den deutschen Arbeitsmarkt. Du nennst gängige Jobtitel, unter denen Firmen dieselbe "
+              "Tätigkeit ausschreiben. Kurz (ein bis drei Wörter), ohne (m/w/d), ohne Senior/Junior, keine Oberbegriffe, "
+              "die auch ganz andere Berufe treffen.")
+    res = _ask(system, f"Gesuchte Rollen: {', '.join(roles)}\nNenne bis zu 8 weitere Jobtitel.", schema, "titles",
+               effort="low", web=False)
+    have = {r.lower() for r in roles}
+    out = []
+    for t in (res or {}).get("titles", []):
+        t = t.strip()
+        if t and t.lower() not in have and len(t) <= 60:
+            have.add(t.lower())
+            out.append(t)
+    return out[:8]
+
+
+def rate_employers(profile: dict, companies: list[dict]) -> set[str]:
+    """companies: [{key, name, city, info}]. Gibt die keys zurück, die als Arbeitgeber in Frage kommen."""
+    if not companies:
+        return set()
+    schema = _obj({"keep": {"type": "array", "items": {"type": "string"}}})
+    industries = ", ".join(profile.get("industries") or []) or "beliebig"
+    system = ("Du sortierst eine Firmenliste für eine Person auf Jobsuche. Behalte eine Firma, wenn dort plausibel "
+              "Menschen in einer der gesuchten Rollen arbeiten und sie zu den gewünschten Branchen passt (ist keine "
+              "Branche angegeben, zählt nur die Rolle). Große Konzerne mit vielen Bereichen behältst du, wenn die "
+              "Rolle dort vorkommt. Aussortieren: Vereine, Verbände, Stiftungen ohne passende Stellen, Firmen aus "
+              "fremden Branchen, aufgelöste Firmen, Personalvermittler. Im Zweifel behalten. "
+              "Antworte nur mit den keys der Firmen, die du behältst.")
+    lines = "\n".join(f"{c['key']} | {c['name']} | {c.get('city') or ''} | {c.get('info') or ''}" for c in companies)
+    prompt = (f"Gesuchte Rollen: {', '.join(profile.get('roles') or [])}\nBranchen: {industries}\n\n"
+              f"Firmen (key | Name | Ort | Hinweis):\n{lines}")
+    res = _ask(system, prompt, schema, "keep", effort="low", web=False)
+    if res is None:
+        return {c["key"] for c in companies}  # KI nicht erreichbar: nichts aussortieren
+    return set(res.get("keep", []))
+
+
+# ---------------------------------------------------------------- Karriereseiten
+
+def find_career_pages(companies: list[dict], region: str) -> dict[str, dict]:
+    """companies: [{key, name, city, website}]. Gibt key -> {careers_url, website} zurück (leer, wenn nicht gefunden)."""
+    item = _obj({"key": {"type": "string"}, "website": {"type": "string"}, "careers_url": {"type": "string"}})
+    schema = _obj({"results": {"type": "array", "items": item}})
+    lines = "\n".join(f"- key={c['key']} | {c['name']} | {c.get('city') or region} | {c.get('website') or ''}"
+                      for c in companies)
+    system = ("Du findest die offizielle Karriereseite von Firmen in Deutschland: die Seite mit der Liste der offenen "
+              "Stellen (eigene Seite oder Bewerberportal wie Personio, Softgarden, d.vinci, SuccessFactors, Workday). "
+              "Keine Jobbörsen wie StepStone, Indeed oder LinkedIn. Findest du nichts Sicheres, lässt du das Feld leer.")
+    prompt = (f"Finde für jede dieser Firmen die Webseite und die Karriereseite mit der Stellenliste:\n{lines}\n\n"
+              f"Gib für jeden key genau ein Ergebnis zurück.")
+    res = _ask(system, prompt, schema, "career_pages", max_searches=min(len(companies) + 2, 12), location=region,
+               effort="low")
+    out = {}
+    for r in (res or {}).get("results", []):
+        url, site = (r.get("careers_url") or "").strip(), (r.get("website") or "").strip()
+        out[r.get("key", "")] = {"careers_url": url if url.startswith("http") else None,
+                                 "website": site if site.startswith("http") else None}
+    return out
+
+
+# ---------------------------------------------------------------- Stellen prüfen
+
+def check_postings(profile: dict, postings: list[dict], same_field: bool = False) -> set[int]:
+    """postings: [{i, title, company}]. Gibt die i der Stellen zurück, auf die sich die Person bewerben würde.
+    Wirft bei einem Fehler, damit der Aufrufer nichts Falsches speichert."""
+    if not postings:
+        return set()
+    schema = _obj({"fits": {"type": "array", "items": {"type": "integer"}}})
+    exp = experience_text(profile)
+    roles = ", ".join(profile.get("roles") or [])
+    variants = ", ".join(profile.get("role_variants") or [])
+    industries = ", ".join(profile.get("industries") or []) or "beliebig"
+    # ohne Ortsangabe: den Ort prüft vorher ein Filter, sonst verwirft das Modell Orte am Rand des Umkreises
+    lines = "\n".join(f"{p['i']}. {p['title']} | {p['company']}" + (f" | {p['summary']}" if p.get("summary") else "")
+                      for p in postings)
+    system = (
+        "Du hilfst einer Person bei der Jobsuche. Sie hat angegeben, als was sie arbeiten will. Entscheide für jede "
+        "Stelle: Würde sie sich mit ihrer Ausbildung darauf bewerben und hätte sie realistische Chancen? "
+        "Entscheide nach der Art der Arbeit, die hinter dem Titel steckt, nicht nach einzelnen Wörtern. Viele "
+        "Firmen, gerade Start-ups und internationale, schreiben englisch und spezialisiert aus. Benachbarte "
+        "Tätigkeiten desselben Fachs passen auch. "
+        "Nicht passen: ein anderer Beruf, eine Stelle klar unter oder über der Qualifikation, und gleiches Wort in "
+        "einem anderen Fach. Die Branche der Firma ist kein Grund für 'passt nicht', die Firmen sind schon "
+        "ausgewählt; die Branchen zeigen nur, welches Fach gemeint ist. Die Berufserfahrung, die eine Stelle "
+        "typischerweise verlangt, muss in einer der erlaubten Stufen liegen (Senior-, Lead-, Principal- oder "
+        "Leitungsstellen verlangen meist mehr als 5 Jahre). Den Ort hat schon ein Filter geprüft. Einträge, die "
+        "keine einzelne Stelle sind (Bereiche wie 'Engineering', Talentpool, Initiativbewerbung, Mitarbeiterstimmen, "
+        "'Studenten & Absolventen'), passen nie. Sonst im Zweifel: passt.\n"
+        "Beispiel für jemanden, der Entwicklungsingenieur oder Konstrukteur im Maschinenbau sucht: Es passen "
+        "'UAV Systems Engineer - Propulsion & Actuation', 'Composite Winding Engineer', 'Test Engineer Space "
+        "Hardware', 'Welding Process Engineer', 'Mechanisms Engineer', 'Systemingenieur Integration'. Es passen "
+        "nicht: reine Softwareentwicklung, Elektronik- oder Chipentwicklung, Vertrieb, Einkauf, IT-Support, "
+        "Mechaniker- und Technikerstellen, Technische Redaktion, Konstrukteur im Bauwesen oder in der "
+        "Gebäudetechnik.\n"
+        "Bei vielen Stellen steht nach der Firma ein Satz aus der Anzeige, was man dort tut und in welchem Fach. "
+        "Er zählt mehr als der Titel: Ein 'Systems Engineer', der laut Anzeige Funk- und Nachrichtentechnik prüft, "
+        "ist Elektrotechnik, kein Maschinenbau.\n"
+        "Antworte nur mit den Nummern der passenden Stellen.")
+    prompt = (f"Gesuchte Rollen: {roles}\n" + (f"Ähnliche Titel: {variants}\n" if variants else "") +
+              f"Branchen: {industries}\nErlaubte verlangte Berufserfahrung: {exp}\n\n"
+              f"Stellen (Titel | Firma | aus der Anzeige):\n{lines}")
+    if same_field:
+        system += ("\nAlle diese Stellen liegen schon in Berufsfeldern, die zur Person passen. Sortiere nur aus, was "
+                   "klar nicht passt: anderer Beruf trotz Feld, falsche Erfahrungsstufe, klar unter der Qualifikation "
+                   "oder keine einzelne Stelle. Spezialisierte Ingenieursstellen (Systems, Simulation, Test, "
+                   "Integration) behältst du.")
+    res = _ask(system, prompt, schema, "fits", effort="low", web=False)
+    if res is None:
+        raise RuntimeError("keine Antwort")
+    return {int(i) for i in res.get("fits", [])}
+
+
+def read_posting(title: str, text: str) -> dict:
+    """Eine Anzeige lesen (eine je Aufruf: in Paketen verrutscht das Modell bei der Zuordnung). Gibt {years, summary,
+    place} zurück: die mindestens verlangten Jahre Berufserfahrung (0 = Einstieg möglich, -1 = nicht erkennbar), einen
+    Satz zu Tätigkeit und Fach und den Arbeitsort. Gilt für alle Nutzer, wird einmal je Stelle gespeichert. Wirft bei
+    einem Fehler."""
+    schema = _obj({"years": {"type": "integer"}, "summary": {"type": "string"}, "place": {"type": "string"}})
+    system = (
+        "Du liest eine Stellenanzeige und gibst drei Dinge zurück.\n"
+        "place: der Arbeitsort laut Anzeige als 'PLZ Ort' oder nur 'Ort' (z. B. '82024 Taufkirchen' oder 'München'), "
+        "bei mehreren Orten der erste. Leer, wenn die Anzeige keinen Ort nennt.\n"
+        "years: wie viele Jahre Berufserfahrung die Anzeige mindestens verlangt. 'mehrjährige Erfahrung' = 3, "
+        "'erste Erfahrung' oder 'Berufseinsteiger willkommen' = 0, 'mindestens 5 Jahre' oder '5+ years' = 5. "
+        "Sagt die Anzeige nichts dazu, schätze nicht: -1.\n"
+        "summary: ein deutscher Satz, höchstens 25 Wörter: was man in der Stelle konkret tut, in welchem Fach "
+        "(z. B. Maschinenbau, Elektrotechnik, Software, Bauwesen) und welcher Abschluss verlangt wird. Keine "
+        "Firmenwerbung. Ist der Text keine einzelne Stellenanzeige (Stellenliste, Fehlerseite), summary leer und "
+        "years -1.")
+    res = _ask(system, f"Titel: {title}\n\n{text}", schema, "posting", effort="low", web=False)
+    if res is None:
+        raise RuntimeError("keine Antwort")
+    return {"years": int(res.get("years", -1)), "summary": (res.get("summary") or "").strip()[:300],
+            "place": (res.get("place") or "").strip()[:100]}
+
+
+# ---------------------------------------------------------------- Ähnlichkeit nach Bedeutung
+
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")
+EMBED_DIMS = 512
+_vec_cache: dict[str, list[float]] = {}
+
+
+def can_embed() -> bool:
+    """Embeddings gibt es nur bei OpenAI; ohne Key fällt der Abgleich nach Bedeutung weg."""
+    return bool(os.environ.get("OPENAI_API_KEY"))
+
+
+def embed(texts: list[str]) -> list[list[float]]:
+    """Texte in Bedeutungsvektoren übersetzen (normiert, Länge 1). Kostet bei Stellentiteln Bruchteile eines Cents."""
+    todo = list(dict.fromkeys(t for t in texts if t not in _vec_cache))
+    for i in range(0, len(todo), 1000):
+        chunk = todo[i:i + 1000]
+        res = _client("openai").embeddings.create(model=EMBED_MODEL, input=chunk, dimensions=EMBED_DIMS)
+        for t, d in zip(chunk, res.data):
+            v = d.embedding
+            n = sum(x * x for x in v) ** 0.5 or 1.0
+            _vec_cache[t] = [x / n for x in v]
+    return [_vec_cache[t] for t in texts]
+
+
+def similarity(a: list[float], b: list[float]) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+# ---------------------------------------------------------------- Berufsfelder
+
+def _load_fields() -> dict[str, list[str]]:
+    """Berufsfelder aus der Web-App (web/src/lib/fields.json), damit beide Seiten dieselbe Liste nutzen."""
+    from pathlib import Path
+    for path in (os.environ.get("FIELDS_FILE"), Path(__file__).resolve().parent.parent / "web" / "src" / "lib" / "fields.json",
+                 Path(__file__).resolve().parent / "fields.json"):
+        if path and Path(path).exists():
+            return json.loads(Path(path).read_text(encoding="utf-8"))
+    raise FileNotFoundError("fields.json nicht gefunden")
+
+
+FIELD_GROUPS = _load_fields()
+FIELDS = [f for items in FIELD_GROUPS.values() for f in items]
+OTHER_FIELD = "Sonstiges"
+
+
+def _field_list() -> str:
+    return "\n".join(f"{g}: {', '.join(items)}" for g, items in FIELD_GROUPS.items())
+
+
+def classify_fields(postings: list[dict]) -> dict[int, str]:
+    """postings: [{i, title, company}]. Ordnet jede Stelle genau einem Berufsfeld zu (für alle Nutzer gleich).
+    Wirft bei einem Fehler, damit nichts Falsches gespeichert wird."""
+    if not postings:
+        return {}
+    item = _obj({"i": {"type": "integer"}, "field": {"type": "string", "enum": FIELDS + [OTHER_FIELD]}})
+    schema = _obj({"items": {"type": "array", "items": item}})
+    lines = "\n".join(f"{p['i']}. {p['title']} | {p['company']}" for p in postings)
+    system = ("Du ordnest Stellenanzeigen nach der Art der Arbeit einem Berufsfeld zu, nicht nach der Branche der "
+              "Firma: ein Buchhalter bei einem Raumfahrt-Start-up gehört zu Rechnungswesen, ein Konstrukteur bei "
+              "einer Bank zu Konstruktion. Englische und spezialisierte Titel ordnest du nach der Tätigkeit ein "
+              "('UAV Systems Engineer - Propulsion' zu Systems Engineering & Integration, 'Composite Winding "
+              "Engineer' zu Produktion & Fertigungstechnik, 'Stress Engineer' zu Berechnung & Simulation). "
+              "Werkstudenten-, Praktikums- und Abschlussarbeitsstellen gehören zum Feld ihrer Tätigkeit. "
+              "Einträge, die keine einzelne Stelle sind, und Stellen ohne passendes Feld bekommen 'Sonstiges'.\n\n"
+              f"Berufsfelder:\n{_field_list()}")
+    res = _ask(system, f"Stellen (Titel | Firma):\n{lines}", schema, "fields", effort="low", web=False)
+    if res is None:
+        raise RuntimeError("keine Antwort")
+    return {int(r["i"]): r["field"] for r in res.get("items", []) if r.get("field") in FIELDS + [OTHER_FIELD]}
+
+
+def fields_for_roles(profile: dict) -> list[str]:
+    """Berufsfelder, aus denen Stellen für die gesuchten Rollen kommen können. Großzügig: lieber ein Feld zu viel,
+    die KI-Prüfung je Stelle sortiert danach noch aus."""
+    schema = _obj({"fields": {"type": "array", "items": {"type": "string", "enum": FIELDS}}})
+    system = ("Du hilfst bei der Jobsuche. Wähle alle Berufsfelder, in denen jemand mit den gesuchten Rollen "
+              "typischerweise arbeitet oder sich mit seiner Ausbildung realistisch bewerben würde, auch "
+              "benachbarte Felder derselben Fachrichtung (für einen Entwicklungsingenieur im Maschinenbau z. B. "
+              "auch Berechnung, Versuch & Test, Systems Engineering, Werkstoffe). Keine Felder anderer Berufe.\n\n"
+              f"Berufsfelder:\n{_field_list()}")
+    prompt = (f"Gesuchte Rollen: {', '.join(profile.get('roles') or [])}\n"
+              f"Ähnliche Titel: {', '.join(profile.get('role_variants') or [])}\n"
+              f"Branchen: {', '.join(profile.get('industries') or []) or 'beliebig'}")
+    res = _ask(system, prompt, schema, "fields", effort="low", web=False)
+    return [f for f in (res or {}).get("fields", []) if f in FIELDS]

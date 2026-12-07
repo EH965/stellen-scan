@@ -1,0 +1,1991 @@
+"""Stellen-Scan für die Webseite: viele Nutzer, Startscan mit Live-Firmenliste und regelmäßige Läufe.
+
+Der persönliche Scan (main.py) bleibt unverändert. Dieses Skript arbeitet auf dem Schema
+aus web/supabase/schema.sql (eigenes Supabase-Projekt).
+
+Aufruf:
+  python scan/saas.py worker                # wartet auf Startscans und arbeitet sie sofort ab (lokal: npm run dev)
+  python scan/saas.py worker --regular      # dazu stündlich die fälligen Abonnenten prüfen
+  python scan/saas.py start                 # wartende Startscans einmal abarbeiten
+  python scan/saas.py start --scan-id ID    # genau diesen Startscan
+  python scan/saas.py run                   # Startscans + alle fälligen Nutzer (Karriereseiten, Mails)
+  python scan/saas.py run --dry-run         # nichts speichern, keine Mail
+  python scan/saas.py probe --location Neubiberg --roles "Konstrukteur" [--limit 15] [--industries "…" --ai]
+                                            # Firmensuche ohne Datenbank ausprobieren
+
+Umgebung: SAAS_SUPABASE_URL, SAAS_SUPABASE_SERVICE_KEY, RESEND_API_KEY, OPENAI_API_KEY oder ANTHROPIC_API_KEY (optional),
+          SAAS_MAIL_FROM (z. B. "Stellen-Scan <scan@deine-domain.de>"), SITE_URL.
+Fehlt etwas, liest das Skript web/.env.local (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, …).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+import threading
+import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import quote, urlparse
+
+import requests
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).parent))
+
+
+def load_env():
+    """Werte aus web/.env.local übernehmen, wenn sie nicht schon gesetzt sind."""
+    f = ROOT / "web" / ".env.local"
+    if not f.exists():
+        return
+    vals = {}
+    for line in f.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            v = v.split(" #")[0].strip().strip('"').strip("'")
+            if v:
+                vals[k.strip()] = v
+    mapping = {"SAAS_SUPABASE_URL": "NEXT_PUBLIC_SUPABASE_URL", "SAAS_SUPABASE_SERVICE_KEY": "SUPABASE_SERVICE_ROLE_KEY",
+               "SITE_URL": "NEXT_PUBLIC_SITE_URL"}
+    for k, v in vals.items():
+        os.environ.setdefault(k, v)
+    for target, source in mapping.items():
+        if source in vals:
+            os.environ.setdefault(target, vals[source])
+
+
+load_env()
+
+import ai  # noqa: E402
+import config as C  # noqa: E402
+import discover as D  # noqa: E402
+from main import DB, norm_title  # noqa: E402
+from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect, fetch_company,  # noqa: E402
+                     fetch_company_isolated, fetch_text)
+from mail import mail_html  # noqa: E402
+
+SITE = os.environ.get("SITE_URL", "https://stellen-scan.de").rstrip("/")
+MAIL_FROM = os.environ.get("SAAS_MAIL_FROM", "Stellen-Scan <scan@stellen-scan.de>")
+SCAN_HOUR = 18            # Prüfungen um 18 Uhr deutscher Zeit
+SCAN_DAYS = {"daily": {0, 1, 2, 3, 4},   # unter der Woche
+             "every3": {1, 4},           # zweimal pro Woche: dienstags und freitags (Schlüssel aus alter Zeit)
+             "weekly": {4}}              # freitags
+ACTIVE = {"active", "trialing", "past_due"}
+MAX_ROLES = 14            # Rollen (mit ähnlichen Jobtiteln) je Profil, die bei der Arbeitsagentur gesucht werden
+AA_PAGES = 3              # Seiten à 100 Treffer je Rolle im Startscan
+MAX_AGE_MAIL_DAYS = 14    # ältere Stellen (mit Datum) werden nicht mehr gemailt
+NEW_DAYS = 30             # nur Stellen, die höchstens so alt sind, gelten im Dashboard als "neu"
+MAX_EMPLOYERS = int(os.environ.get("SCAN_MAX_EMPLOYERS", 300))      # Firmen je Startscan
+MAX_AI_LOOKUPS = int(os.environ.get("SCAN_MAX_AI_LOOKUPS", 80))     # Karriereseiten-Suchen mit KI je Startscan
+RESEARCH_SEARCHES = int(os.environ.get("SCAN_AI_RESEARCH_SEARCHES", 30))  # Websuchen der KI-Recherche je Startscan
+CATALOG_DAYS = 120        # so lange gilt die Recherche einer Branche in einer Region als aktuell
+NICHE = " · Nischen"      # Kennung im Katalog: zweite Recherche je Branche nach kleinen Firmen und Start-ups
+TOP_FILE = Path(__file__).resolve().parent / "top_arbeitgeber.csv"
+BROWSER_WORKERS = int(os.environ.get("SCAN_BROWSER_WORKERS", 4))
+DRY = False
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def has_browser() -> bool:
+    try:
+        import playwright  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+# ---------------------------------------------------------------- Abgleich mit dem Profil
+
+ENTRY_LEVEL = re.compile(
+    r"werkstudent|working student|studentische|praktik|\bintern\b|internship|thesis|abschlussarbeit|"
+    r"masterarbeit|bachelorarbeit|ausbildung|azubi|auszubildend|duales studium|dual study|trainee|"
+    r"ferienjob|minijob|aushilfe|doktorand|\bphd\b",
+    re.I,
+)
+# Stellen für Studierende und den Einstieg, die man im Profil einzeln wählen kann. Reihenfolge zählt:
+# "Praktikum mit anschließender Abschlussarbeit" ist eine Abschlussarbeit.
+ENTRY_KINDS = [
+    ("abschlussarbeit", re.compile(r"thesis|abschlussarbeit|masterarbeit|bachelorarbeit|diplomarbeit", re.I)),
+    ("werkstudent", re.compile(r"werkstudent|working student|studentische|student assistant|studentenjob", re.I)),
+    ("praktikum", re.compile(r"praktik|\bintern\b|internship", re.I)),
+    ("trainee", re.compile(r"trainee|graduate program|absolventenprogramm", re.I)),
+]
+ALL_ENTRY = [k for k, _ in ENTRY_KINDS]
+
+
+def entry_kind(title: str) -> str | None:
+    """'werkstudent', 'praktikum', 'abschlussarbeit', 'trainee', 'andere' (Ausbildung, Minijob, Promotion …)
+    oder None für eine reguläre Stelle."""
+    for kind, rx in ENTRY_KINDS:
+        if rx.search(title or ""):
+            return kind
+    return "andere" if ENTRY_LEVEL.search(title or "") else None
+
+
+def entry_kinds(profile: dict) -> list[str]:
+    kinds = [k for k in (profile.get("entry_kinds") or []) if k in ALL_ENTRY]
+    if not kinds and profile.get("include_entry_level") and "entry_kinds" not in profile:
+        kinds = ALL_ENTRY  # altes Profil mit dem Häkchen "Praktika, Werkstudentenjobs und Trainee-Stellen"
+    return kinds
+
+
+SENIOR =re.compile(r"senior|\bsr\.?\b|\blead\b|leitung|leiter|head of|principal|director|direktor|chief|"
+                    r"teamlead|expert|experte|architekt|staff\b", re.I)
+MANAGER = re.compile(r"\blead\b|leitung|leiter|head of|principal|director|direktor|chief|bereichsleit|abteilungsleit", re.I)
+JUNIOR = re.compile(r"junior|\bjr\.?\b|berufseinsteiger|einsteiger|absolvent|graduate|entry level", re.I)
+STOP = {"und", "oder", "der", "die", "das", "für", "fuer", "in", "im", "mit", "von", "the", "and", "of", "for",
+        "m", "w", "d", "gn", "all", "genders"}
+# Größere Orte, die in Titeln oder Ortsangaben vorkommen und klar außerhalb des Umkreises liegen können.
+# Nur wenn im Text kein naher Ort steht, gilt die Stelle als fern (z. B. "... Full-time Barcelona").
+FAR_CITY = re.compile(
+    r"\b(berlin|hamburg|köln|koeln|cologne|frankfurt|stuttgart|düsseldorf|duesseldorf|dortmund|leipzig|bremen|"
+    r"dresden|hannover|hanover|nürnberg|nuernberg|nuremberg|duisburg|bochum|wuppertal|bielefeld|bonn|münster|"
+    r"mannheim|karlsruhe|augsburg|wiesbaden|kiel|aachen|braunschweig|chemnitz|magdeburg|freiburg|mainz|rostock|"
+    r"kassel|ulm|regensburg|ingolstadt|würzburg|wuerzburg|friedrichshafen|immenstaad|darmstadt|heidelberg|jena|"
+    r"erlangen|wolfsburg|dessau|offenbach|lemwerder|manching|donauwörth|unterlüß|unterluess|bremerhaven|"
+    r"toulouse|paris|london|madrid|barcelona|getafe|sevilla|seville|lisbon|lissabon|porto|amsterdam|rotterdam|"
+    r"eindhoven|brussels|brüssel|wien|vienna|linz|graz|salzburg|zürich|zurich|basel|bern|genf|geneva|lausanne|"
+    r"mailand|milan|milano|turin|torino|warschau|warsaw|prag|prague|budapest|bukarest|bucharest|krakau|krakow|"
+    r"stockholm|göteborg|gothenburg|kopenhagen|copenhagen|oslo|helsinki|dublin|bristol|manchester|edinburgh|"
+    r"lyon|marseille|bordeaux|tallinn|riga|vilnius|new york|san francisco|seattle|boston|austin|toronto|"
+    r"washington|montreal|bangalore|bengaluru|pune|hyderabad|chennai|shanghai|beijing|tokyo|singapore|sydney|tel aviv|dubai)\b",
+    re.I)
+GENERIC_PLACE = re.compile(r"^\s*$|remote|homeoffice|home office|deutschlandweit|germany|deutschland|bundesweit|hybrid", re.I)
+
+
+def norm_name(name: str) -> str:
+    n = name.lower()
+    n = re.sub(r"\b(gmbh|ag|se|kg|kgaa|mbh|co|ug|ohg|e\.?v\.?|inc|ltd|haftungsbeschränkt)\b\.?", " ", n)
+    n = re.sub(r"[^a-z0-9äöüß]+", " ", n)
+    return re.sub(r"\s+", " ", n).strip()
+
+
+def _stem(w: str) -> str:
+    return w[: max(5, len(w) - 2)] if len(w) > 6 else w
+
+
+def role_terms(role: str) -> list[str]:
+    return [_stem(w) for w in norm_title(role).split() if len(w) >= 3 and w not in STOP]
+
+
+LEVELS = ["0-3", "3-5", "5-10", "10+"]
+
+
+def experience_ok(title: str, levels: list[str] | None) -> bool:
+    """levels: welche verlangte Berufserfahrung die Stellen haben dürfen (Mehrfachauswahl)."""
+    idx = [LEVELS.index(x) for x in (levels or []) if x in LEVELS]
+    if not idx:
+        return True
+    lo, hi = min(idx), max(idx)
+    if hi == 0 and SENIOR.search(title):    # nur 0-3 Jahre: keine Senior-, Lead- oder Leitungsstellen
+        return False
+    if hi <= 1 and MANAGER.search(title):   # höchstens 5 Jahre: keine Leitungsstellen
+        return False
+    if lo >= 2 and JUNIOR.search(title):    # erst ab 5 Jahren: keine Junior- und Einstiegsstellen
+        return False
+    return True
+
+
+MAX_YEARS = {"0-3": 3, "3-5": 5, "5-10": 10, "10+": 99}
+
+
+def years_ok(years: int | None, levels: list[str] | None) -> bool:
+    """Verlangt die Anzeige mehr Jahre Berufserfahrung, als die gewählten Stufen erlauben? Unbekannt (-1) passt."""
+    caps = [MAX_YEARS[x] for x in (levels or []) if x in MAX_YEARS]
+    return years is None or years < 0 or not caps or years <= max(caps)
+
+
+def title_blocked(title: str, profile: dict) -> bool:
+    """Schließt der Titel die Stelle aus (Einstieg/Praktikum, falsche Erfahrungsstufe, Ausschlusswörter)?"""
+    t = norm_title(title)
+    roles = profile.get("roles") or []
+    kinds, kind = entry_kinds(profile), entry_kind(title)
+    if any(ENTRY_LEVEL.search(r) for r in roles):
+        pass  # die Rolle selbst ist eine Einstiegsstelle ("Werkstudent Konstruktion"): danach nicht filtern
+    elif kind:
+        if kind not in kinds:
+            return True
+    elif kinds and not profile.get("experience_levels"):
+        return True  # nur Werkstudent, Praktikum … gewählt: keine regulären Stellen
+    elif not experience_ok(title, profile.get("experience_levels")):
+        return True
+    for ex in profile.get("exclude_terms") or []:
+        e = norm_title(ex)
+        if e and e in t:
+            return True
+    return False
+
+
+def title_score(title: str, profile: dict) -> int:
+    """Wie gut ein Titel zum Profil passt; 0 = kein Suchwort im Titel (oder ausgeschlossen)."""
+    if title_blocked(title, profile):
+        return 0
+    t = norm_title(title)
+    roles = profile.get("roles") or []
+    score = 0
+    for role in roles + (profile.get("role_variants") or []):
+        terms = role_terms(role)
+        if terms and all(term in t for term in terms):
+            score += len(terms)
+    return score
+
+
+def place_status(job: Job, profile: dict, places: dict, employer_city: str | None) -> str:
+    """'ok', 'grenzfall' oder 'fern'."""
+    radius = profile.get("radius_km") or 25
+    if far_in_text(f"{job.title} {job.location or ''}", profile, places, employer_city):
+        return "fern"
+    km = job.extra.get("entfernung")
+    if km is not None:
+        try:
+            km = float(km)
+            return "ok" if km <= radius else "grenzfall" if km <= radius * 1.15 else "fern"
+        except (TypeError, ValueError):
+            pass
+    loc = (job.location or "").lower()
+    if GENERIC_PLACE.search(loc):
+        return "ok"
+    if employer_city and employer_city.lower() in loc:
+        return "ok"
+    for name, dist in places.items():
+        if len(name) > 2 and name in loc:
+            return "ok" if dist <= radius else "grenzfall"
+    for plz in re.findall(r"\b\d{5}\b", loc):
+        if plz in places:
+            return "ok" if places[plz] <= radius else "grenzfall"
+    return "fern"
+
+
+def far_in_text(text: str, profile: dict, places: dict, employer_city: str | None) -> bool:
+    """Nennt der Text einen fernen Ort und keinen nahen? Nahe Orte: Wohnort, Ort der Firma, Orte im Umkreis."""
+    low = text.lower()
+    far = {m.group(1).lower() for m in FAR_CITY.finditer(low)}
+    if not far:
+        return False
+    radius = profile.get("radius_km") or 25
+    home = (profile.get("location") or "").lower()
+    near = {n for n, km in places.items() if len(n) > 2 and not n.isdigit() and km <= radius * 1.15}
+    if employer_city:
+        near.add(employer_city.lower())
+    far = {f for f in far if f not in home and f not in near}
+    if not far:
+        return False
+    return not any(re.search(r"\b" + re.escape(n) + r"\b", low) for n in near | ({home} if home else set()))
+
+
+def classify(job: Job, profile: dict, places: dict, employer_city: str | None):
+    """(score, Hinweis) oder None, wenn die Stelle nicht passt. score 0: kein Suchwort im Titel, aber nicht
+    ausgeschlossen und am richtigen Ort; ob sie passt, entscheidet judge()."""
+    if C.AGENCY_PATTERN.search(job.company or ""):
+        return None
+    if title_blocked(job.title, profile):
+        return None
+    sc = title_score(job.title, profile)
+    where = place_status(job, profile, places, employer_city)
+    if where == "fern":
+        return None
+    return sc, ("Grenzfall Ort" if where == "grenzfall" else "")
+
+
+JUDGE_FLOOR = float(os.environ.get("SCAN_JUDGE_FLOOR", 0.40))  # darunter: Titel klar fern vom Profil, ohne KI aus
+JUDGE_MAX = int(os.environ.get("SCAN_JUDGE_MAX", 1200))       # Stellen je Startscan, die die KI höchstens prüft
+JUDGE_MAX_RUN = 300       # dasselbe je regelmäßigem Lauf (dort sind nur neue Stellen offen)
+AI_CHUNK = 25             # Stellen je KI-Prüfung; in größeren Paketen urteilt das Modell schlechter
+
+
+def closeness(profile: dict, cands: list) -> list[float]:
+    """Wie nah jeder Titel nach Bedeutung an einer der Rollen liegt (0..1). Ohne Embeddings: 1 für alle."""
+    roles = list(dict.fromkeys((profile.get("roles") or []) + (profile.get("role_variants") or [])))
+    if not cands or not roles or not ai.can_embed():
+        return [1.0] * len(cands)
+    try:
+        rv = ai.embed(roles)
+        tv = ai.embed([j.title for j, _s, _n in cands])
+    except Exception as e:  # noqa: BLE001
+        print(f"  Abgleich nach Bedeutung übersprungen: {e}")
+        return [1.0] * len(cands)
+    return [max(ai.similarity(v, r) for r in rv) for v in tv]
+
+
+FIELD_CHUNK = 40  # Stellen je KI-Aufruf beim Einordnen in Berufsfelder
+
+
+def classify_postings(d: DB, jobs: list) -> dict[str, str]:
+    """Berufsfeld je Stellen-URL. Jede Stelle wird einmal eingeordnet und das Feld in postings gespeichert, für
+    alle Nutzer. Gibt url -> Feld zurück; fehlt eine URL, ist die Einordnung gescheitert."""
+    jobs = list({j.url: j for j in jobs}.values())
+    known = {}
+    if not DRY:
+        for r in get_in(d, "postings", "url", [j.url for j in jobs], "url,field", "&field=not.is.null"):
+            known[r["url"]] = r["field"]
+    todo = [j for j in jobs if j.url not in known]
+    if not todo or not ai.enabled():
+        return known
+    chunks = [todo[i:i + FIELD_CHUNK] for i in range(0, len(todo), FIELD_CHUNK)]
+
+    def run(chunk):
+        items = [{"i": i, "title": j.title, "company": j.company} for i, j in enumerate(chunk)]
+        for _ in range(2):
+            try:
+                return ai.classify_fields(items)
+            except Exception as e:  # noqa: BLE001
+                err = e
+        print(f"  Einordnen in Felder übersprungen: {err}")
+        return {}
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(run, chunks))
+    rows, t = [], now().isoformat()
+    for chunk, fields in zip(chunks, results):
+        for i, j in enumerate(chunk):
+            if i in fields:
+                known[j.url] = fields[i]
+                rows.append({"url": j.url, "company": j.company, "title": j.title, "field": fields[i],
+                             "kind": entry_kind(j.title) or "regulär", "classified_at": t})
+    if rows and not DRY:
+        d.upsert("postings", rows, "url")
+    print(f"  Berufsfelder: {len(rows)} Stellen neu eingeordnet, {len(jobs) - len(todo)} schon bekannt")
+    return known
+
+
+def ensure_fields(d: DB, uid: str, profile: dict):
+    """Berufsfelder des Profils aus den Rollen ableiten, wenn noch keine gewählt sind (neu oder Rollen geändert)."""
+    if profile.get("fields") or not ai.enabled():
+        return
+    try:
+        profile["fields"] = ai.fields_for_roles(profile)
+    except Exception as e:  # noqa: BLE001
+        print(f"  Berufsfelder übersprungen: {e}")
+        return
+    print(f"  Berufsfelder: {', '.join(profile['fields'])}")
+    if profile["fields"] and not DRY:
+        d.patch("search_profiles", f"user_id=eq.{uid}", {"fields": profile["fields"]})
+
+
+def read_details(d: DB, jobs: list) -> dict[str, dict]:
+    """Anzeigentext der Kandidaten lesen und daraus verlangte Jahre und einen Satz zur Tätigkeit ziehen. Einmal je
+    Stelle für alle Nutzer, gespeichert in postings; unlesbare Seiten werden auch vermerkt und nicht erneut
+    versucht. Gibt url -> {years, summary} zurück (nur für Stellen mit Ergebnis)."""
+    jobs = list({j.url: j for j in jobs}.values())
+    known: dict[str, dict] = {}
+    if not DRY:
+        for r in get_in(d, "postings", "url", [j.url for j in jobs], "url,req_years,summary", "&details_at=not.is.null"):
+            known[r["url"]] = {"years": r["req_years"], "summary": r["summary"]}
+    todo = [j for j in jobs if j.url not in known]
+    if not todo or not ai.enabled():
+        return known
+
+    def text(j):
+        try:
+            return fetch_text(j.url)
+        except Exception:  # noqa: BLE001
+            return ""
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        texts = list(ex.map(text, todo))
+    have = [(j, t) for j, t in zip(todo, texts) if t]
+
+    def run(item):
+        j, txt = item
+        for _ in range(2):
+            try:
+                return ai.read_posting(j.title, txt)
+            except Exception as e:  # noqa: BLE001
+                err = e
+        print(f"  Anzeige nicht gelesen: {err}")
+        return None
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(run, have))
+    rows, t, read = [], now().isoformat(), 0
+    for (j, _txt), x in zip(have, results):
+        if x is None:  # KI nicht erreichbar: nichts vermerken, beim nächsten Mal neu
+            continue
+        known[j.url] = x
+        read += 1
+        rows.append({"url": j.url, "company": j.company, "title": j.title, "req_years": x["years"],
+                     "summary": x["summary"] or None, "details_at": t})
+    for j, txt in zip(todo, texts):
+        if not txt:
+            rows.append({"url": j.url, "company": j.company, "title": j.title, "req_years": None, "summary": None,
+                         "details_at": t})
+    # Ort aus der Anzeige, wo die Liste keinen hatte: Der allgemeine Leser von Karriereseiten findet ihn selten,
+    # manchmal steht dort sogar ein Bereich ("Production, Operations & Quality")
+    moved = []
+    for (j, _txt), x in zip(have, results):
+        if x and x.get("place") and (not j.location or j.source.startswith("Browser")):
+            j.location = x["place"]
+            moved.append({"url": j.url, "company": j.company, "title": j.title, "location": x["place"], "lat": None,
+                          "lon": None})
+    if rows and not DRY:
+        d.upsert("postings", rows, "url")
+        if moved:
+            d.upsert("postings", moved, "url")  # Koordinaten neu berechnen lassen (locate)
+    print(f"  Anzeigen: {read} neu gelesen, {len(todo) - len(have)} ohne lesbaren Text, "
+          f"{len(jobs) - len(todo)} schon bekannt")
+    return known
+
+
+PLACE_NOISE = re.compile(r"\b(area|germany|deutschland|bavaria|bayern|oberbayern|baden-württemberg|hessen|remote|"
+                         r"hybrid|homeoffice|home office|hauptsitz|standort|region|arbeitsort|kreis)\b|:", re.I)
+
+
+def place_keys(location: str | None) -> list[str]:
+    """Orte aus einer Ortsangabe, zum Umrechnen in Koordinaten: "Munich, Bavaria, Germany" -> ["munich"],
+    "82110 Germering, Oberbayern" -> ["82110 germering"], "Karlsruhe, Germany, München" -> ["karlsruhe", "münchen"]."""
+    out = []
+    for part in re.split(r";|\||/|,|\(|\)| und | or | oder |\s-\s", location or ""):
+        s = re.sub(r"\s+", " ", PLACE_NOISE.sub(" ", part)).strip().lower()[:80]
+        if len(s) >= 3 and s not in out:
+            out.append(s)
+    return out
+
+
+def place_key(location: str | None) -> str:
+    """Der erste Ort einer Ortsangabe (für die Karte)."""
+    return (place_keys(location) or [""])[0]
+
+
+def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
+    """Koordinaten für die Karte, einmal je Stelle: der Ort der Stelle umgerechnet (Nominatim, gleichnamige Orte nahe
+    der Firma bevorzugt, Ergebnisse in geo_places gemerkt), sonst der Standort der Firma. Stellen aus der Jobbörse
+    bringen sie schon mit. Gibt url -> (lat, lon) für alle Stellen mit Koordinaten zurück."""
+    if DRY or not urls:
+        return {}
+    rows = get_in(d, "postings", "url", set(urls), "url,company,title,location,employer_id,lat,lon")
+    pos = {r["url"]: (r["lat"], r["lon"]) for r in rows if r["lat"] is not None}
+    rows = [r for r in rows if r["lat"] is None]
+    if not rows:
+        return pos
+    firms = {e["id"]: e for e in get_in(d, "employers", "id", {r["employer_id"] for r in rows if r["employer_id"]},
+                                         "id,lat,lon")}
+
+    def near(r):
+        e = firms.get(r["employer_id"]) or {}
+        return (e["lat"], e["lon"]) if e.get("lat") is not None and e.get("lon") is not None else None
+
+    def key(r):
+        k, n = place_key(r["location"]), near(r)
+        return f"{k}@{n[0]:.1f},{n[1]:.1f}" if k and n else k
+
+    keys = {r["url"]: key(r) for r in rows}
+    cache = {g["name"]: g for g in get_in(d, "geo_places", "name", {k for k in keys.values() if k}, "name,lat,lon")}
+    fresh = []
+    for r in rows:
+        k = keys[r["url"]]
+        if k and k not in cache:
+            p = D.geocode_cached(place_key(r["location"]), near(r))  # höchstens eine Anfrage pro Sekunde
+            cache[k] = {"name": k, "lat": p[0] if p else None, "lon": p[1] if p else None}
+            fresh.append(cache[k])
+    if fresh:
+        d.upsert("geo_places", fresh, "name")
+    out = []
+    for r in rows:
+        g = cache.get(keys[r["url"]]) or {}
+        p = (g["lat"], g["lon"]) if g.get("lat") is not None else near(r)
+        if p:
+            pos[r["url"]] = p
+            out.append({"url": r["url"], "company": r["company"], "title": r["title"], "lat": p[0], "lon": p[1]})
+    if out:
+        d.upsert("postings", out, "url")
+    print(f"  Karte: {len(out)} von {len(rows)} Stellen verortet ({len(fresh)} Orte neu umgerechnet)")
+    return pos
+
+
+FAR_SLACK_KM = 10  # Ortsmitte statt Adresse: etwas Spielraum über den Umkreis hinaus
+
+
+def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
+    """Treffer, deren Arbeitsort laut Anzeige klar außerhalb des Umkreises liegt (die Liste der Karriereseite nannte
+    keinen Ort, die Anzeige schon: "Aachen"). Das Urteil wird gespeichert, damit die Stelle nicht wiederkommt."""
+    center = D.geocode_cached(profile.get("location") or "") if profile.get("location") else None
+    if not center or not hits:
+        return hits
+    limit = (profile.get("radius_km") or 25) * 1.15 + FAR_SLACK_KM
+    far = []
+    for h in hits:
+        p = pos.get(h[0].url)
+        if not p or D.km_between(center, p) <= limit:
+            continue
+        # Mehrere Orte genannt ("Karlsruhe, München"): liegt einer im Umkreis, bleibt die Stelle
+        others = [D.geocode_cached(k, center) for k in place_keys(h[0].location)[1:4]]
+        if any(o and D.km_between(center, o) <= limit for o in others):
+            continue
+        far.append(h)
+    if not far:
+        return hits
+    if not DRY:
+        t = now().isoformat()
+        d.upsert("posting_verdicts", [{"user_id": uid, "posting_url": h[0].url, "fits": False,
+                                       "reason": "Ort laut Anzeige außerhalb", "checked_at": t} for h in far],
+                 "user_id,posting_url")
+    print(f"  {len(far)} Treffer liegen laut Anzeige außerhalb des Umkreises: "
+          f"{', '.join(sorted({h[0].location or '?' for h in far}))[:200]}")
+    ids = {id(h) for h in far}
+    return [h for h in hits if id(h) not in ids]
+
+
+def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, stats: dict | None = None) -> list:
+    """cands: (Job, score, Hinweis) nach den harten Filtern (Ort, Erfahrungsstufe, Ausschlusswörter, Vermittler).
+    Die KI entscheidet je Stelle, ob sich die Person darauf bewerben würde: nach der Art der Arbeit, nicht nach
+    Wörtern im Titel ("UAV Systems Engineer - Propulsion" passt zu "Entwicklungsingenieur"). Urteile werden je
+    Person gespeichert, damit regelmäßige Läufe nur neue Stellen prüfen. Gibt die passenden zurück."""
+    if not cands:
+        return []
+    if not ai.enabled():
+        return [h for h in cands if h[1] > 0]
+    stored = {}
+    if not DRY:
+        for r in get_in(d, "posting_verdicts", "posting_url", {h[0].url for h in cands}, "posting_url,fits",
+                        f"&user_id=eq.{uid}"):
+            stored[r["posting_url"]] = r["fits"]
+    keep = [h for h in cands if stored.get(h[0].url) is True]
+    todo = [h for h in cands if h[0].url not in stored]
+    rows, t = [], now().isoformat()
+
+    # Klar fremde Titel (Vertrieb, Buchhaltung, Pflege … für einen Konstrukteur) fallen ohne KI weg.
+    ranked = sorted(zip(closeness(profile, todo), todo), key=lambda x: (x[1][1] <= 0, -x[0]))
+    near, far = [], 0
+    for sim, h in ranked:
+        if h[1] > 0 or sim >= JUDGE_FLOOR:
+            near.append(h)
+        else:
+            far += 1
+            rows.append({"user_id": uid, "posting_url": h[0].url, "fits": False, "reason": "Titel fern vom Profil",
+                         "checked_at": t})
+    if len(near) > limit:
+        print(f"  {len(near)} Stellen offen, die KI prüft die {limit} nächsten")
+        near = near[:limit]
+
+    # Berufsfelder: jede Stelle ist einmal für alle eingeordnet. Liegt sie in keinem Feld des Profils (und hat kein
+    # Suchwort im Titel), fällt sie ohne Prüfung je Person weg. Ohne Einordnung entscheidet die Prüfung je Person.
+    wanted = set(profile.get("fields") or [])
+    other = direct = 0
+    sure = []  # Suchwort im Titel und passendes Feld
+    if wanted:
+        field_of = classify_postings(d, [h[0] for h in near])
+        keep_near = []
+        for h in near:
+            f = field_of.get(h[0].url)
+            if h[1] > 0 and f in wanted:
+                sure.append(h)
+            elif h[1] > 0 or f is None or f in wanted:
+                keep_near.append(h)
+            else:
+                other += 1
+                rows.append({"user_id": uid, "posting_url": h[0].url, "fits": False, "reason": f"Feld: {f}"[:200],
+                             "checked_at": t})
+        near = keep_near
+
+    # Anzeigentext, einmal je Stelle für alle gelesen: Verlangt sie mehr Jahre, als die Person gewählt hat, fällt sie
+    # ohne KI weg. Mit einem Satz aus der Anzeige prüft die KI auch Treffer über Titel und Feld, denn der Titel kann
+    # täuschen ("Systems Engineer" in der Funktechnik). Ohne lesbaren Text bleiben die ohne KI drin: über den Titel
+    # allein urteilt die KI hier nur zufällig anders.
+    info = read_details(d, [h[0] for h in near + sure])
+    levels = profile.get("experience_levels")
+    too_senior, ask, sure_ids = 0, [], {id(h) for h in sure}
+    for h in near + sure:
+        x = info.get(h[0].url) or {}
+        if not years_ok(x.get("years"), levels):
+            too_senior += 1
+            rows.append({"user_id": uid, "posting_url": h[0].url, "fits": False,
+                         "reason": f"verlangt {x['years']} Jahre", "checked_at": t})
+        elif id(h) in sure_ids and not x.get("summary"):
+            keep.append(h)
+            direct += 1
+            rows.append({"user_id": uid, "posting_url": h[0].url, "fits": True, "reason": "Titel und Feld",
+                         "checked_at": t})
+        else:
+            ask.append(h)
+    near = ask
+
+    if stats is not None:
+        stats["checked"] = len(near)
+    chunks = [near[i:i + AI_CHUNK] for i in range(0, len(near), AI_CHUNK)]
+
+    def check(chunk):
+        items = [{"i": i, "title": j.title, "company": j.company, "summary": (info.get(j.url) or {}).get("summary")}
+                 for i, (j, _s, _n) in enumerate(chunk)]
+        for _ in range(2):
+            try:
+                return ai.check_postings(profile, items, same_field=bool(wanted))
+            except Exception as e:  # noqa: BLE001
+                err = e
+        print(f"  KI-Prüfung übersprungen: {err}")
+        return None
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(check, chunks))
+    failed = 0
+    for chunk, fits in zip(chunks, results):
+        if fits is None:  # KI nicht erreichbar: nur Treffer über den Titel, nichts speichern
+            failed += len(chunk)
+            keep += [h for h in chunk if h[1] > 0]
+            continue
+        for i, h in enumerate(chunk):
+            ok = i in fits
+            rows.append({"user_id": uid, "posting_url": h[0].url, "fits": ok, "reason": None, "checked_at": t})
+            if ok:
+                keep.append(h)
+    if rows and not DRY:
+        d.upsert("posting_verdicts", rows, "user_id,posting_url")
+    print(f"  KI-Prüfung: {len(keep)} von {len(cands)} passen ({len(stored)} schon beurteilt, "
+          f"{far} fern, {other} anderes Feld, {too_senior} verlangen zu viel Erfahrung, "
+          f"{direct} Titel und Feld ohne Anzeigentext, {len(near)} geprüft"
+          f"{f', {failed} ohne KI' if failed else ''})")
+    return keep
+
+
+# ---------------------------------------------------------------- Datenbank-Helfer
+
+def db() -> DB:
+    return DB(os.environ["SAAS_SUPABASE_URL"], os.environ["SAAS_SUPABASE_SERVICE_KEY"])
+
+
+def in_list(values) -> str:
+    return "(" + ",".join('"' + str(v).replace('"', '\\"') + '"' for v in values) + ")"
+
+
+def get_in(d: DB, table: str, column: str, values, select="*", extra=""):
+    out, values = [], list(values)
+    for i in range(0, len(values), 150):
+        out += d.get(table, f"select={select}&{column}=in.{quote(in_list(values[i:i + 150]))}{extra}")
+    return out
+
+
+def update_scan(d: DB, scan_id: str, **values):
+    if DRY or not scan_id:
+        return
+    d.patch("scans", f"id=eq.{scan_id}", values)
+
+
+def claim_scan(d: DB, scan_id: str) -> bool:
+    """Scan atomar von 'queued' auf 'running' setzen; False, wenn ein anderer Worker schneller war."""
+    r = requests.patch(f"{d.base}/scans?id=eq.{scan_id}&status=eq.queued",
+                       headers=d.h | {"Prefer": "return=representation"},
+                       data=json.dumps({"status": "running", "started_at": now().isoformat()}), timeout=30)
+    return r.ok and bool(r.json())
+
+
+EMP_COLS = "id,name,name_norm,careers_url,website,logo_url,city,baseline_at,industries,lat,lon,size"
+
+
+def ensure_employers(d: DB, found: dict) -> dict:
+    """found: name_norm -> {name, city, plz, website?, source?}. Legt fehlende Firmen an, gibt name_norm -> Zeile zurück."""
+    if not found:
+        return {}
+    existing = {r["name_norm"]: r for r in get_in(d, "employers", "name_norm", found.keys(), EMP_COLS)}
+    new = [{"name": f["name"][:200], "name_norm": key, "city": f.get("city"), "plz": f.get("plz"),
+            "website": f.get("website"), "source": f.get("source") or "arbeitsagentur",
+            "lat": f.get("lat"), "lon": f.get("lon"), "industries": f.get("industries") or [],
+            "size": f.get("size") or None, "wikidata_id": f.get("wikidata_id")}
+           for key, f in found.items() if key not in existing]
+    if new and not DRY:
+        d.insert_ignore("employers", new, "name_norm")
+        existing |= {r["name_norm"]: r for r in get_in(d, "employers", "name_norm", [n["name_norm"] for n in new], EMP_COLS)}
+    elif new:
+        for n in new:
+            existing[n["name_norm"]] = {**n, "id": "dry-" + n["name_norm"], "careers_url": None, "logo_url": None,
+                                        "baseline_at": None}
+    return existing
+
+
+def store_postings(d: DB, rows: list[dict]):
+    """Neue Stellen anlegen (first_seen bleibt bei bekannten erhalten), bei allen last_seen setzen."""
+    if DRY or not rows:
+        return
+    by_url = {r["url"]: r for r in rows}
+    known = {r["url"] for r in get_in(d, "postings", "url", by_url.keys(), "url")}
+    fresh = [r for u, r in by_url.items() if u not in known]
+    if fresh:
+        d.insert_ignore("postings", fresh, "url")
+    if known:
+        d.upsert("postings", [{"url": u, "company": by_url[u]["company"], "title": by_url[u]["title"],
+                               "last_seen": now().isoformat()} for u in known], "url")
+
+
+def posting_row(j: Job, employer_id: str | None, employer: dict | None = None) -> dict:
+    t = now().isoformat()
+    link = j.extra["link"] = job_link(j, employer)  # auch für die Mail
+    return {"url": j.url, "employer_id": employer_id if employer_id and not str(employer_id).startswith("dry-") else None,
+            "company": j.company, "title": j.title, "title_norm": norm_title(j.title),
+            "location": (j.location or "")[:300], "posted_date": j.posted, "source": j.source,
+            "distance_km": _float(j.extra.get("entfernung")), "first_seen": t, "last_seen": t,
+            "link_url": link, "lat": _float(j.extra.get("lat")), "lon": _float(j.extra.get("lon"))}
+
+
+def _site(url: str | None) -> str:
+    """Domain ohne Subdomain: "jobs.hensoldt.net" -> "hensoldt.net"."""
+    host = urlparse(url or "").netloc.lower().split(":")[0]
+    return ".".join(host.split(".")[-2:])
+
+
+def job_link(j: Job, employer: dict | None) -> str | None:
+    """Wohin ein Klick auf eine Stelle aus der Jobbörse führt: die Anzeige bei der Firma (eigene Seite oder ihr
+    Bewerberportal), sonst ihre Karriereseite. None: die Anzeige der Jobbörse bleibt der Link.
+    Externe Links auf Jobportale (jobvector, get-in-engineering …) zählen nicht."""
+    if j.source != "Arbeitsagentur":
+        return None
+    e = employer or {}
+    ext = j.extra.get("externe_url")
+    if ext:
+        site, key = _site(ext), company_key(j.company)
+        own = {_site(u) for u in (e.get("website"), e.get("careers_url")) if is_real_careers(u)}
+        if site in own or D.ATS_HOSTS.search(urlparse(ext).netloc) or                 (len(key) >= 4 and key[:12] in re.sub(r"[^a-z0-9]", "", site.split(".")[0])) or                 (len(site.split(".")[0]) >= 4 and re.sub(r"[^a-z0-9]", "", site.split(".")[0]) in key):
+            return ext[:1000]
+    careers = e.get("careers_url")
+    return careers if is_real_careers(careers) else None
+
+
+def _float(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def portal_of(errors) -> str | None:
+    """Hat der Leser die eigentliche Stellenliste woanders gefunden (z. B. Workday hinter der Karriereseite)?"""
+    for x in errors or []:
+        if x.startswith("INFO: Stellenportal "):
+            return x.split(" ", 2)[2].strip()
+    return None
+
+
+def move_careers_url(d: DB, old: str, new: str):
+    """Karriereseite überall durch die gefundene Stellenliste ersetzen (Firma und Firmenlisten der Nutzer)."""
+    if DRY or not new or new == old:
+        return
+    d.patch("employers", f"careers_url=eq.{quote(old, safe='')}", {"careers_url": new})
+    d.patch("user_employers", f"careers_url=eq.{quote(old, safe='')}", {"careers_url": new, "updated_at": now().isoformat()})
+
+
+def aa_search_url(name: str, city: str | None) -> str:
+    return (f"https://www.arbeitsagentur.de/jobsuche/suche?was={quote(name)}"
+            f"&wo={quote(city or '')}&umkreis=25")
+
+
+THIN_KONZERN = 30   # liefert die Seite eines Konzerns weniger Stellen, fragen wir zusätzlich die Jobbörse
+
+
+def aa_fill(pages: dict, firms: list[tuple]) -> dict:
+    """firms: (url, Name, Ort, Größe). Für Firmen, deren Karriereseite nichts oder (Konzern) auffällig wenig geliefert
+    hat, die Stellen aus der Jobbörse nach dem Firmennamen holen: url -> zusätzliche Jobs. Siemens, Infineon oder
+    IABG zeigen ihre Stellen nur per JavaScript oder blocken Abrufe, inserieren aber bei der Arbeitsagentur."""
+    thin = {}
+    for url, name, city, size in firms:
+        if url and name and len(pages.get(url, ([],))[0]) < (THIN_KONZERN if size == "konzern" else 1):
+            thin.setdefault(url, (name, city))
+
+    legal = re.compile(r"\b(gmbh|mbh|ag|se|kg|kgaa|co\.?|e\.\s?v\.|ug|ohg|inc\.?|ltd\.?|technologies)\b|&|,|\(.*?\)", re.I)
+
+    def one(item):
+        url, (name, city) = item
+        short = re.sub(r"\s+", " ", legal.sub(" ", name)).strip() or name  # "IABG mbH" findet nichts, "IABG" schon
+        try:
+            return url, arbeitsagentur_company(name, aa_search_url(short, city))
+        except Exception:  # noqa: BLE001
+            return url, []
+
+    out = {}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for url, jobs in ex.map(one, thin.items()):
+            if jobs:
+                out[url] = jobs
+    if thin:
+        print(f"  Jobbörse nach Firmenname: {len(thin)} Firmen gefragt, {sum(map(len, out.values()))} Stellen")
+    return out
+
+
+def is_real_careers(url: str | None) -> bool:
+    return bool(url) and "arbeitsagentur.de" not in url
+
+
+# ---------------------------------------------------------------- Arbeitsagentur je Profil
+
+def aa_for_profile(profile: dict, days=None, pages=1):
+    """Stellen, Firmen und Orte im Umkreis aus der Jobbörse."""
+    jobs, errors = [], []
+    roles = (profile.get("roles") or []) + (profile.get("role_variants") or [])
+    for role in list(dict.fromkeys(roles))[:MAX_ROLES]:
+        for page in range(1, pages + 1):
+            try:
+                res = arbeitsagentur_search(role, profile["location"], profile.get("radius_km") or 25, days=days,
+                                            extra={"page": page})
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{role}: {e}")
+                break
+            jobs += res
+            time.sleep(0.4)
+            if len(res) < 100:
+                break
+    # Einstiegsstellen: Praktika, Trainee-Stellen und Abschlussarbeiten führt die Jobbörse als eigene Angebotsart,
+    # Werkstudentenjobs als Arbeit mit "Werkstudent" im Titel
+    kinds = entry_kinds(profile)
+    for role in (profile.get("roles") or [])[:3]:
+        queries = []
+        if set(kinds) & {"praktikum", "trainee", "abschlussarbeit"}:
+            queries.append((role, {"angebotsart": 34}))
+        if "werkstudent" in kinds:
+            queries.append((f"Werkstudent {role}", {}))
+        for q, extra in queries:
+            try:
+                jobs += arbeitsagentur_search(q, profile["location"], profile.get("radius_km") or 25, days=days,
+                                              extra=extra)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{q}: {e}")
+            time.sleep(0.4)
+    places, employers, seen = {}, {}, set()
+    for j in jobs:
+        km = _float(j.extra.get("entfernung"))
+        plz, _, city = (j.location or "").partition(" ")
+        if km is not None:
+            for key in (city.strip().lower(), plz.strip()):
+                if key:
+                    places[key] = min(places.get(key, 999), km)
+        if not j.company or C.AGENCY_PATTERN.search(j.company):
+            continue
+        key = norm_name(j.company)
+        if not key:
+            continue
+        e = employers.setdefault(key, {"name": j.company, "city": city.strip() or None, "plz": plz.strip() or None,
+                                       "km": km, "source": "arbeitsagentur"})
+        if km is not None and (e["km"] is None or km < e["km"]):
+            e.update(city=city.strip() or None, plz=plz.strip() or None, km=km)
+    unique = []
+    for j in jobs:
+        if j.url not in seen:
+            seen.add(j.url)
+            unique.append(j)
+    return unique, employers, places, errors
+
+
+# ---------------------------------------------------------------- Mail
+
+def send_mail(to: str, subject: str, body: str):
+    if DRY:
+        out = Path("out")
+        out.mkdir(exist_ok=True)
+        (out / f"mail-{re.sub(r'[^a-z0-9]+', '-', to.lower())}.html").write_text(body, encoding="utf-8")
+        print(f"  [Testlauf] Mail an {to}: {subject}")
+        return
+    key = os.environ.get("RESEND_API_KEY")
+    if not key:
+        print("  Kein RESEND_API_KEY, Mail nicht gesendet.")
+        return
+    r = requests.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {key}"},
+                      json={"from": MAIL_FROM, "to": [to], "subject": subject, "html": body}, timeout=60)
+    print(f"  Mail an {to}: {r.status_code}")
+    if not r.ok:
+        print(f"  Mail-Fehler: {r.text[:200]}")
+
+
+def plural(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
+
+# ---------------------------------------------------------------- Karriereseiten lesen
+
+def read_pages(targets: list[tuple[str, str]], use_browser: bool, progress=None, on_batch=None, every: int = 15):
+    """targets: (url, Firmenname). Gibt url -> (jobs, kind, errors) zurück.
+    on_batch: bekommt während des Lesens je `every` fertige Seiten (url -> Ergebnis), damit der Startscan die Stellen
+    schon auswählen und zeigen kann, während der Rest noch gelesen wird. Läuft im aufrufenden Thread."""
+    def needs_browser(u):
+        return any(detect(p.strip()) in ("workday", "browser") for p in u.split("|") if p.strip())
+
+    targets = list(dict(targets).items())
+    http = [t for t in targets if not needs_browser(t[0])]
+    browser = [t for t in targets if needs_browser(t[0])]
+    results, done = {}, 0
+    lock = threading.Lock()
+
+    def tick():
+        nonlocal done
+        with lock:
+            done += 1
+            if progress and (done % 3 == 0 or done == len(targets)):
+                progress(done)
+
+    def http_one(t):
+        res = fetch_company(t[1], t[0], None)
+        tick()
+        return res
+
+    def browser_one(t):
+        res = fetch_company_isolated(t[1], t[0], timeout=240)
+        tick()
+        return res
+
+    buf: dict = {}
+
+    def collect(futures: dict):
+        for f in as_completed(futures):
+            url = futures[f][0]
+            results[url] = buf[url] = f.result()
+            if on_batch and len(buf) >= every:
+                on_batch(dict(buf))
+                buf.clear()
+        if on_batch and buf:
+            on_batch(dict(buf))
+        buf.clear()
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        collect({ex.submit(http_one, t): t for t in http})
+    if use_browser and browser:
+        with ThreadPoolExecutor(max_workers=BROWSER_WORKERS) as ex:
+            collect({ex.submit(browser_one, t): t for t in browser})
+    else:
+        for t in browser:
+            results[t[0]] = ([], "browser", ["Browser nicht installiert"])
+    return results
+
+
+# ---------------------------------------------------------------- Startscan
+
+PHASES = ["Suchprofil wird ausgewertet", "Firmen werden gesucht", "Karriereseiten werden gesucht",
+          "Stellen werden gelesen", "Passende Stellen werden ausgewählt", "Ergebnis wird verschickt"]
+
+
+def resolve_careers(item: dict) -> dict:
+    """Karriereseite einer Firma ohne KI finden und prüfen.
+    item: {name, website?, careers_url?, logo_url?}. Ergebnis: {website, logo_url, careers_url, ok, note, need_ai}."""
+    website, logo, url = item.get("website"), item.get("logo_url"), D.board_root(item.get("careers_url"))
+    if not is_real_careers(url) or D.not_careers(url):
+        url = None
+    if not url:
+        site = website or D.guess_website(item["name"])
+        if site:
+            careers, logo2, final = D.find_careers(site)
+            website, logo, url = final, logo or logo2, careers
+    elif not logo and website:
+        logo = D.inspect_site(website).get("logo")
+    if not url:
+        return {"website": website, "logo_url": logo, "careers_url": None, "ok": False, "note": "", "need_ai": True}
+    try:  # Karriereseite verlinkt auf die eigentliche Stellenliste (z. B. Workday): die nehmen
+        url = D.portal_link(url) or url
+    except Exception:  # noqa: BLE001
+        pass
+    ok, note = D.check_careers(url)
+    return {"website": website, "logo_url": logo, "careers_url": url, "ok": ok, "note": note, "need_ai": False}
+
+
+GENERIC_WORDS = {"technologies", "technology", "deutschland", "germany", "group", "gruppe", "international",
+                 "holding", "europe", "global", "services", "gesellschaft", "unternehmensgruppe", "konzern"}
+
+
+def canon(key: str) -> str:
+    """Name ohne allgemeine Zusätze, um Dubletten wie "Infineon" und "Infineon Technologies" zu erkennen."""
+    words = [w for w in key.split() if w not in GENERIC_WORDS]
+    return " ".join(words) or key
+
+
+def screen(profile: dict, found: dict) -> dict:
+    """Firmen mit der KI gegen Rollen und Branchen prüfen; gibt nur die passenden zurück (Reihenfolge bleibt).
+    Nach Größe filtern wir nicht mehr (2026-12-06): die Größe ist geschätzt und bei Scale-ups und Töchtern oft daneben."""
+    if not found or not ai.enabled():
+        return found
+    items = [{"key": str(i), "name": f["name"], "city": f.get("city"), "info": f.get("info")}
+             for i, f in enumerate(found.values())]
+    batches = [items[i:i + 120] for i in range(0, len(items), 120)]
+
+    def rate(batch):
+        try:
+            return ai.rate_employers(profile, batch)
+        except Exception as e:  # noqa: BLE001
+            print(f"  KI-Auswahl übersprungen: {e}")
+            return {b["key"] for b in batch}
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        keep = set().union(*ex.map(rate, batches))
+    return {k: f for i, (k, f) in enumerate(found.items()) if str(i) in keep}
+
+
+def catalog_covered(d: DB, industry: str, center: tuple, radius: int) -> bool:
+    since = (now() - timedelta(days=CATALOG_DAYS)).isoformat()
+    runs = d.get("catalog_runs", f"select=lat,lon,radius_km&industry=eq.{quote(industry)}&created_at=gte.{quote(since)}")
+    return any(r["radius_km"] >= radius and D.km_between(center, (r["lat"], r["lon"])) <= 15 for r in runs)
+
+
+def catalog_employers(d: DB, industries: list[str], center: tuple, radius: int) -> dict:
+    """Firmen aus dem gemeinsamen Katalog, die zu einer der Branchen gehören und im Umkreis liegen."""
+    if not industries or DRY:
+        return {}
+    lat, lon = center
+    dlat, dlon = radius / 111, radius / (111 * max(0.2, math.cos(math.radians(lat))))
+    arr = "{" + ",".join('"' + i.replace('"', "") + '"' for i in industries) + "}"
+    rows = d.get("employers", f"select={EMP_COLS}&industries=ov.{quote(arr)}&lat=gte.{lat - dlat}&lat=lte.{lat + dlat}"
+                              f"&lon=gte.{lon - dlon}&lon=lte.{lon + dlon}")
+    out = {}
+    for r in rows:
+        km = D.km_between(center, (r["lat"], r["lon"]))
+        if km <= radius:
+            out[r["name_norm"]] = {"name": r["name"], "city": r.get("city"), "km": round(km, 1), "size": r.get("size"),
+                                   "website": r.get("website"), "careers_url": r.get("careers_url"),
+                                   "info": ", ".join(r.get("industries") or [])}
+    return dict(sorted(out.items(), key=lambda kv: kv[1]["km"]))
+
+
+def top_employers(center: tuple, radius: int) -> dict:
+    """Feste Liste großer Arbeitgeber (top_arbeitgeber.csv, von Hand gepflegt): die mit einem Standort im Umkreis,
+    mit dem nächsten Standort und der eingetragenen Karriereseite."""
+    if not center or not TOP_FILE.exists():
+        return {}
+    import csv
+    out = {}
+    with TOP_FILE.open(encoding="utf-8") as fh:
+        for r in csv.DictReader(fh, delimiter=";"):
+            name = (r.get("name") or "").strip()
+            if not name:
+                continue
+            try:
+                pos = (float(r["lat"]), float(r["lon"]))
+            except (TypeError, ValueError, KeyError):
+                pos = D.geocode_cached(f"{r.get('ort')}, Deutschland")
+            if not pos:
+                continue
+            km = round(D.km_between(center, pos), 1)
+            key = norm_name(name)
+            if km <= radius and (key not in out or km < out[key]["km"]):
+                out[key] = {"name": name, "city": r.get("ort") or None, "km": km, "lat": pos[0], "lon": pos[1],
+                            "website": (r.get("webseite") or "").strip() or None,
+                            "careers_url": (r.get("karriereseite") or "").strip() or None,
+                            "size": "konzern", "source": "top", "info": "großer Arbeitgeber"}
+    return dict(sorted(out.items(), key=lambda kv: kv[1]["km"]))
+
+
+def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple, radius: int, known: list[str],
+                     niche: list[str] | None = None) -> dict:
+    """Branchen, die in dieser Region noch nicht recherchiert sind, mit der KI recherchieren und in den Katalog legen.
+    niche: Branchen, für die zusätzlich nach kleinen Firmen, Start-ups und Ingenieurbüros gesucht wird."""
+    jobs = [(i, False) for i in industries] + [(i, True) for i in (niche or [])]
+    if not jobs:
+        return {}
+    per = max(4, RESEARCH_SEARCHES // len(jobs))
+    place = profile["location"]
+    towns = [p["ort"].title() for p in sorted(profile.get("places") or [], key=lambda p: p.get("km") or 999)
+             if p.get("ort") and not str(p["ort"]).isdigit() and 2 <= (p.get("km") or 0) <= radius][:15]
+
+    def one(job):
+        industry, small = job
+        try:
+            found = ai.research_industry(industry, place, max(radius, 25), known, searches=per, niche=small, towns=towns)
+        except Exception as e:  # noqa: BLE001
+            print(f"  Recherche {industry} übersprungen: {e}")
+            return job, {}
+        out = {}
+        for e in found:
+            key = norm_name(e["name"])
+            if not key or C.AGENCY_PATTERN.search(e["name"]):
+                continue
+            pos = D.geocode_cached(f"{e.get('city') or place}, Deutschland")
+            km = round(D.km_between(center, pos), 1) if pos else None
+            if km is not None and km > max(radius, 25) * 1.2:
+                continue
+            out[key] = {"name": e["name"], "city": e.get("city") or None, "website": e.get("website") or None,
+                        "careers_url": e.get("careers_url") or None, "size": e.get("size") or None, "km": km,
+                        "lat": pos[0] if pos else None, "lon": pos[1] if pos else None, "industries": [industry],
+                        "source": "katalog", "info": industry}
+        return job, out
+
+    result: dict = {}
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        for (industry, small), out in ex.map(one, jobs):
+            print(f"  Katalog {industry}{NICHE if small else ''}: {len(out)} Firmen")
+            if DRY:
+                result |= out
+                continue
+            emps = ensure_employers(d, out)
+            for key, f in out.items():  # schon bekannte Firmen um Branche und Lage ergänzen
+                e = emps.get(key)
+                if not e:
+                    continue
+                upd = {}
+                if industry not in (e.get("industries") or []):
+                    upd["industries"] = (e.get("industries") or []) + [industry]
+                if e.get("lat") is None and f.get("lat") is not None:
+                    upd |= {"lat": f["lat"], "lon": f["lon"]}
+                if not e.get("size") and f.get("size"):
+                    upd["size"] = f["size"]
+                if upd:
+                    d.patch("employers", f"id=eq.{e['id']}", upd)
+            d.insert_ignore("catalog_runs", [{"industry": industry + (NICHE if small else ""), "lat": center[0], "lon": center[1],
+                                              "radius_km": max(radius, 25), "employers": len(out)}], "id")
+            result |= {k: f for k, f in out.items() if f["km"] is None or f["km"] <= radius}
+    return result
+
+
+class LiveList:
+    """Firmen des Nutzers während des Startscans: legt Zeilen an und meldet ihren Zustand sofort in die Datenbank."""
+
+    def __init__(self, d: DB, uid: str, sid: str):
+        self.d, self.uid, self.sid = d, uid, sid
+        self.rows: dict[str, dict] = {}   # name_norm -> {employer, km, via, hint}
+        self.canon: set[str] = set()
+        self.lock = threading.Lock()
+        self.free = not premium(d, uid)   # ohne Abo sind nur die ersten FREE_EMPLOYERS Firmen sichtbar
+        self.visible = 0
+        # selbst eingetragene Firmen behalten ihre eigene Karriereseite und werden nicht überschrieben;
+        # Firmen, die die Person entfernt hat, kommen bei einem neuen Scan nicht wieder
+        self.manual = set() if DRY else {r["employer_id"] for r in d.get(
+            "user_employers", f"select=employer_id&user_id=eq.{uid}&or=(origin.eq.manual,active.eq.false)")}
+
+    def add(self, found: dict, via: str, limit: int | None = None):
+        """found: name_norm -> {name, city, plz, km, website?, careers_url?}."""
+        fresh = {}
+        for k, f in found.items():
+            c = canon(k)
+            if k not in self.rows and c not in self.canon:
+                fresh[k] = f
+                self.canon.add(c)
+        if limit is not None:
+            fresh = dict(list(fresh.items())[:max(limit, 0)])
+        if not fresh:
+            return 0
+        emps = ensure_employers(self.d, fresh)
+        links = []
+        for k, f in fresh.items():
+            e = emps.get(k)
+            if not e or e["id"] in self.manual or e["id"] in {r["employer"]["id"] for r in self.rows.values()}:
+                continue
+            self.rows[k] = {"employer": e, "km": f.get("km"), "via": via, "hint": f.get("careers_url"),
+                            "website": f.get("website") or e.get("website")}
+            locked = self.free and self.visible >= FREE_EMPLOYERS
+            self.visible += not locked
+            links.append({"user_id": self.uid, "employer_id": e["id"], "origin": "scan", "active": True,
+                          "distance_km": f.get("km"), "careers_status": "queued", "found_via": via,
+                          "updated_at": now().isoformat(), "locked": locked})
+        if not DRY:
+            # in kleinen Gruppen, damit die Liste im Dashboard sichtbar wächst
+            for i in range(0, len(links), 20):
+                self.d.upsert("user_employers", links[i:i + 20], "user_id,employer_id")
+                time.sleep(0.25)
+        update_scan(self.d, self.sid, employers_found=len(self.rows))
+        return len(links)
+
+    def set(self, key: str, **values):
+        if DRY:
+            return
+        e = self.rows[key]["employer"]
+        self.d.patch("user_employers", f"user_id=eq.{self.uid}&employer_id=eq.{e['id']}",
+                     values | {"updated_at": now().isoformat()})
+
+
+def url_key(url: str) -> str:
+    """Vergleichsschlüssel einer Karriereseite. Die Query bleibt, weil manche Systeme die Firma darin führen
+    (SuccessFactors: ?company=…)."""
+    u = urlparse(url.strip().lower())
+    return u.netloc.removeprefix("www.") + u.path.rstrip("/") + ("?" + u.query if u.query else "")
+
+
+def merge_same_careers(d: DB, uid: str, live: "LiveList") -> int:
+    """Firmen, deren Karriereseite dieselbe ist (Siemens / Siemens Mobility, TDK / Epcos, mehrere TUM-Einträge),
+    nur einmal in der Liste führen. Es bleibt die zuerst gefundene (Wunschfirma, Top-Liste, Katalog, Jobbörse, KI)."""
+    first: dict[str, str] = {}
+    drop = []
+    for k, r in live.rows.items():
+        if not r.get("ok") or not r.get("url"):
+            continue
+        key = url_key(r["url"])
+        if key in first:
+            drop.append(k)
+        else:
+            first[key] = k
+    for k in drop:
+        e = live.rows.pop(k)["employer"]
+        if not DRY:
+            d.delete("user_employers", f"user_id=eq.{uid}&employer_id=eq.{e['id']}&origin=eq.scan")
+    if drop and not DRY:
+        update_scan(d, live.sid, employers_found=len(live.rows))
+    return len(drop)
+
+
+def start_scan(d: DB, scan: dict):
+    sid, uid = scan["id"], scan["user_id"]
+    print(f"Startscan {sid} für {uid}")
+    t0 = time.time()
+    update_scan(d, sid, status="running", step=0, phase=PHASES[0], started_at=now().isoformat(), error=None)
+    try:
+        profile = d.get("search_profiles", f"user_id=eq.{uid}")[0]
+        email = auth_email(d, uid)
+        radius = profile.get("radius_km") or 25
+        center = D.geocode(profile["location"])
+        if center and not DRY:
+            d.patch("search_profiles", f"user_id=eq.{uid}", {"lat": center[0], "lon": center[1]})
+        live = LiveList(d, uid, sid)
+        if not DRY:  # Neustart: Firmen und Treffer des letzten Startscans verwerfen. Bleiben: selbst eingetragene
+            # und entfernte Firmen, gemerkte und ausgeblendete Stellen sowie Treffer aus regelmäßigen Läufen
+            d.delete("user_employers", f"user_id=eq.{uid}&origin=eq.scan&active=eq.true")
+            d.delete("user_postings", f"user_id=eq.{uid}&origin=eq.startscan&status=in.(neu,gesehen)")
+            d.delete("posting_verdicts", f"user_id=eq.{uid}")
+
+        # 1 Firmen finden. Reihenfolge in der Liste: Wunschfirmen, Top-Arbeitgeber, Firmenkatalog der Region
+        #   (Branchen), Jobbörse der Arbeitsagentur (schreiben gerade passende Stellen aus), neue KI-Recherche. Alles
+        #   außer Wunschfirmen prüft die KI gegen Rollen, Branchen und Größe. Wikidata und OpenStreetMap sind seit
+        #   2026-12-06 raus: zusammen 1–2 Treffer je Startscan für ein Viertel der Firmenliste.
+        industries = profile.get("industries") or []
+        if ai.enabled() and not profile.get("role_variants"):
+            try:
+                profile["role_variants"] = ai.expand_roles(profile.get("roles") or [])
+                print(f"  Ähnliche Jobtitel: {', '.join(profile['role_variants'])}")
+                if not DRY:
+                    d.patch("search_profiles", f"user_id=eq.{uid}", {"role_variants": profile["role_variants"]})
+            except Exception as ex:  # noqa: BLE001
+                print(f"  Ähnliche Jobtitel übersprungen: {ex}")
+        ensure_fields(d, uid, profile)
+
+        bg = ThreadPoolExecutor(max_workers=1)
+        research_job = None
+        if ai.enabled() and center:
+            if industries:
+                todo = [i for i in industries if DRY or not catalog_covered(d, i, center, radius)]
+                small = [i for i in industries if DRY or not catalog_covered(d, i + NICHE, center, radius)]
+                if todo or small:
+                    print(f"  Neue Recherche für: {', '.join(todo + [i + NICHE for i in small])}")
+                    research_job = bg.submit(research_catalog, d, todo, profile, center, radius, [], small)
+            else:
+                research_job = bg.submit(lambda: {
+                    norm_name(e["name"]): {"name": e["name"], "city": e.get("city") or None, "size": e.get("size") or None,
+                                           "website": e.get("website") or None, "careers_url": e.get("careers_url") or None,
+                                           "source": "ki"}
+                    for e in ai.research_employers(profile, [], searches=RESEARCH_SEARCHES)
+                    if norm_name(e["name"]) and not C.AGENCY_PATTERN.search(e["name"])})
+        reserve = 60 if research_job else 0
+
+        wish = {norm_name(n): {"name": n.strip(), "source": "user"} for n in (profile.get("wish_companies") or [])
+                if norm_name(n)}
+        if wish:
+            live.add(wish, "wunsch")
+
+        top = top_employers(center, radius)
+        if top:
+            top = screen(profile, top)
+            print(f"  Top-Arbeitgeber im Umkreis: {len(top)} passen")
+            live.add(top, "top")
+
+        if industries and center:
+            update_scan(d, sid, step=1, phase="Firmenkatalog der Region wird durchsucht")
+            cat = screen(profile, catalog_employers(d, industries, center, radius))
+            live.add(cat, "katalog", limit=MAX_EMPLOYERS - reserve - len(live.rows))
+
+        update_scan(d, sid, step=1, phase="Jobbörse der Arbeitsagentur wird durchsucht")
+        aa_jobs, found, places, errors = aa_for_profile(profile, pages=AA_PAGES)
+        if not aa_jobs and errors:
+            print("  Jobbörse nicht erreichbar: " + errors[0])
+        sample = {}
+        for j in aa_jobs:
+            sample.setdefault(norm_name(j.company or ""), j.title)
+        for k, f in found.items():
+            f["info"] = f"schreibt aus: {sample.get(k, '')}"[:120]
+        aa_keep = screen(profile, dict(sorted(found.items(), key=lambda kv: kv[1].get("km") or 999)))
+        rejected = set(found) - set(aa_keep)
+        print(f"  Arbeitsagentur: {len(found)} Firmen, {len(aa_keep)} passen")
+        live.add(aa_keep, "arbeitsagentur", limit=MAX_EMPLOYERS - reserve - len(live.rows))
+
+        if research_job:
+            update_scan(d, sid, phase="KI recherchiert weitere Arbeitgeber")
+            try:
+                extra = research_job.result(timeout=600)
+                live.add(screen(profile, extra), "ki", limit=MAX_EMPLOYERS - len(live.rows))
+            except Exception as ex:  # noqa: BLE001
+                print(f"  KI-Recherche übersprungen: {ex}")
+        bg.shutdown(wait=False)
+        print(f"  {len(live.rows)} Firmen ({time.time() - t0:.0f}s)")
+
+        # 2 Karriereseiten finden und prüfen
+        keys = list(live.rows)
+        update_scan(d, sid, step=2, phase=PHASES[2], pages_total=len(keys), pages_read=0)
+        done = 0
+        need_ai = []
+        lock = threading.Lock()
+
+        def handle(key):
+            nonlocal done
+            r = live.rows[key]
+            e = r["employer"]
+            live.set(key, careers_status="searching")
+            res = resolve_careers({"name": e["name"], "website": r["website"], "logo_url": e.get("logo_url"),
+                                   "careers_url": r["hint"] or e.get("careers_url")})
+            r["res"] = res
+            r["url"], r["ok"] = res["careers_url"], res["ok"]
+            emp_update = {k: v for k, v in (("website", res["website"]), ("logo_url", res["logo_url"])) if v and not e.get(k)}
+            if res["need_ai"] and ai.enabled():
+                with lock:
+                    need_ai.append(key)
+            else:
+                status = "ok" if res["ok"] else ("error" if res["careers_url"] else "missing")
+                live.set(key, careers_status=status, careers_url=res["careers_url"],
+                         careers_note=res["note"] or ("Keine Karriereseite gefunden" if status == "missing" else None))
+                if res["ok"] and not is_real_careers(e.get("careers_url")):
+                    emp_update["careers_url"] = res["careers_url"]
+                with lock:
+                    done += 1
+                    if done % 3 == 0:
+                        update_scan(d, sid, pages_read=done)
+            if emp_update and not DRY:
+                d.patch("employers", f"id=eq.{e['id']}", emp_update)
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            list(ex.map(handle, keys))
+
+        if need_ai:
+            update_scan(d, sid, phase="KI sucht fehlende Karriereseiten")
+            lookup, rest = need_ai[:MAX_AI_LOOKUPS], need_ai[MAX_AI_LOOKUPS:]
+            batches = [lookup[i:i + 8] for i in range(0, len(lookup), 8)]
+
+            def ai_batch(batch):
+                nonlocal done
+                try:
+                    found_pages = ai.find_career_pages(
+                        [{"key": k, "name": live.rows[k]["employer"]["name"], "city": live.rows[k]["employer"].get("city"),
+                          "website": live.rows[k]["res"]["website"]} for k in batch], profile["location"])
+                except Exception as ex:  # noqa: BLE001
+                    print(f"  KI-Suche fehlgeschlagen: {ex}")
+                    found_pages = {}
+                for k in batch:
+                    hit = found_pages.get(k) or {}
+                    url, e = D.board_root(hit.get("careers_url")), live.rows[k]["employer"]
+                    if url and D.not_careers(url):
+                        url = None
+                    if url:
+                        live.set(k, careers_status="checking", careers_url=url)
+                        ok, note = D.check_careers(url)
+                        live.rows[k]["url"], live.rows[k]["ok"] = url, ok
+                        live.set(k, careers_status="ok" if ok else "error", careers_note=note or None)
+                        if ok and not DRY:
+                            upd = {"careers_url": url}
+                            if hit.get("website") and not e.get("website"):
+                                upd["website"] = hit["website"]
+                            if not e.get("logo_url") and (hit.get("website") or live.rows[k]["res"]["website"]):
+                                upd["logo_url"] = D.inspect_site(hit.get("website") or live.rows[k]["res"]["website"]).get("logo")
+                            d.patch("employers", f"id=eq.{e['id']}", upd)
+                    else:
+                        live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
+                    with lock:
+                        done += 1
+                update_scan(d, sid, pages_read=done)
+
+            with ThreadPoolExecutor(max_workers=3) as ex:
+                list(ex.map(ai_batch, batches))
+            for k in rest:
+                live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
+        update_scan(d, sid, pages_read=len(keys))
+        merged = merge_same_careers(d, uid, live)
+        print(f"  Karriereseiten geprüft, {merged} doppelte Firmen zusammengefasst ({time.time() - t0:.0f}s)")
+
+        # 3 Stellen lesen
+        if not DRY:
+            mine = d.get("user_employers", f"select=employer_id,careers_url,careers_status,employers(id,name,city,careers_url,website,size)"
+                                            f"&user_id=eq.{uid}&active=eq.true")
+        else:
+            mine = [{"employer_id": r["employer"]["id"], "careers_url": (r.get("res") or {}).get("careers_url"),
+                     "careers_status": "ok" if (r.get("res") or {}).get("ok") else "missing", "employers": r["employer"]}
+                    for r in live.rows.values()]
+        readable = [m for m in mine if m["careers_status"] == "ok" and m.get("careers_url")]
+        update_scan(d, sid, step=3, phase=PHASES[3], pages_total=len(readable), pages_read=0)
+        by_norm = {norm_name(m["employers"]["name"]): {**m["employers"], "careers_url": m.get("careers_url")
+                                                        if m["careers_status"] == "ok" else m["employers"].get("careers_url")}
+                   for m in mine}
+        # Firmen ohne lesbare Karriereseite (fehlt, blockt einfache Abrufe, lädt nur per JavaScript): ihre Stellen
+        # aus der Jobbörse, gesucht nach dem Firmennamen. So fehlen Siemens, Infineon & Co. nicht ganz.
+        via_aa = {aa_search_url(m["employers"]["name"], m["employers"].get("city")): m
+                  for m in mine if m not in readable and m["employers"].get("name")}
+        city_of = {m["careers_url"]: m["employers"].get("city") for m in readable}
+        eid_of = {m["careers_url"]: m["employer_id"] for m in readable}
+        for url, m in via_aa.items():
+            city_of[url], eid_of[url] = m["employers"].get("city"), m["employer_id"]
+        free = not premium(d, uid)
+        feed = HitFeed(d, uid, profile, free)
+
+        # Stellen der Jobbörse sind schon da: sofort auswählen und zeigen, dann je Schub gelesener Karriereseiten
+        rows, cands = [], []
+        for j in aa_jobs:
+            e = by_norm.get(norm_name(j.company))
+            rows.append(posting_row(j, e["id"] if e else None, e))
+            if norm_name(j.company or "") in rejected:
+                continue  # Firma passt nicht zu Branche oder Rolle
+            c = classify(j, profile, places, e.get("city") if e else None)
+            if c:
+                cands.append((j, *c))
+        feed.add(rows, cands)
+        update_scan(d, sid, postings_found=len(feed.hits))
+
+        def on_batch(batch: dict):
+            rows, cands = [], []
+            for url, (jobs, _kind, _errs) in batch.items():
+                for j in jobs:
+                    if not j.title or not j.url:
+                        continue
+                    rows.append(posting_row(j, eid_of.get(url)))
+                    c = classify(j, profile, places, city_of.get(url))
+                    if c:
+                        cands.append((j, *c))
+            feed.add(rows, cands)
+            update_scan(d, sid, postings_found=len(feed.hits))
+
+        pages = read_pages([(m["careers_url"], m["employers"]["name"]) for m in readable]
+                           + [(url, m["employers"]["name"]) for url, m in via_aa.items()], use_browser=has_browser(),
+                           progress=lambda n: update_scan(d, sid, pages_read=min(n, len(readable))), on_batch=on_batch)
+        extra = aa_fill(pages, [(m["careers_url"], m["employers"]["name"], m["employers"].get("city"),
+                                 m["employers"].get("size")) for m in readable])
+        if extra:
+            on_batch({url: (jobs, "arbeitsagentur", []) for url, jobs in extra.items()})
+        update_scan(d, sid, pages_read=len(readable))
+        print(f"  {len(readable)} Karriereseiten gelesen, {len(via_aa)} Firmen über die Jobbörse ({time.time() - t0:.0f}s)")
+        for url, m in via_aa.items():
+            n = len(pages.get(url, ([], "", []))[0])
+            if n and not DRY:
+                d.patch("user_employers", f"user_id=eq.{uid}&employer_id=eq.{m['employer_id']}",
+                        {"careers_note": f"{plural(n, 'Stelle', 'Stellen')} über die Jobbörse"})
+        for m in readable:
+            jobs, kind, errs = pages.get(m["careers_url"], ([], "", []))
+            problem = "; ".join(x for x in errs if not x.startswith("INFO"))
+            if DRY:
+                continue
+            if jobs:
+                note = plural(len(jobs), "offene Stelle", "offene Stellen")
+            elif problem:
+                note = "Stellen konnten nicht gelesen werden"
+            else:
+                note = "Gerade keine offenen Stellen erkannt"
+            d.patch("user_employers", f"user_id=eq.{uid}&employer_id=eq.{m['employer_id']}",
+                    {"careers_note": note, **({"careers_status": "error"} if problem and not jobs else {})})
+            portal = portal_of(errs)
+            if portal and jobs:
+                d.patch("user_employers", f"user_id=eq.{uid}&employer_id=eq.{m['employer_id']}", {"careers_url": portal})
+            if m["careers_url"] == m["employers"].get("careers_url"):
+                values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
+                          "crawler_checked_at": now().isoformat()}
+                if not problem:
+                    values["baseline_at"] = now().isoformat()
+                if portal and jobs:
+                    values["careers_url"] = portal
+                d.patch("employers", f"id=eq.{m['employer_id']}", values)
+
+        # 4 Auswahl
+        update_scan(d, sid, step=4, phase=PHASES[4])
+        hits = feed.finish()
+        if free:
+            lock_employers(d, uid)
+        update_scan(d, sid, postings_found=len(hits))
+
+        # 5 Mail
+        update_scan(d, sid, step=5, phase=PHASES[5])
+        n_ok = sum(1 for m in mine if m["careers_status"] == "ok")
+        shown = FREE_JOBS if free else 20
+        top = hits[:shown]
+        subject = f"Dein Stellenscan: {plural(len(mine), 'Firma', 'Firmen')}, {plural(len(hits), 'passende Stelle', 'passende Stellen')}"
+        intro = (f"Im Umkreis von {radius} km um {profile['location']} haben wir {plural(len(mine), 'Firma', 'Firmen')} "
+                 f"gefunden und bei {n_ok} die Karriereseite gelesen. "
+                 f"{plural(len(hits), 'Stelle passt', 'Stellen passen')} gerade zu deinem Profil"
+                 f"{f', hier die ersten {shown}' if len(hits) > shown else ''}.")
+        footer = "Du bekommst diese Mail, weil du einen Startscan bei Stellen-Scan gemacht hast."
+        if free and len(hits) > FREE_JOBS:
+            upsell = (f"{plural(len(hits) - FREE_JOBS, 'weitere Stelle wartet', 'weitere Stellen warten')} auf dich",
+                      f"Mit dem Abo siehst du alle {len(hits)} passenden Stellen und alle {len(mine)} Firmen. Danach "
+                      "prüfen wir deine Firmen regelmäßig und schicken dir nur neue, passende Stellen.", "/dashboard/abo")
+        else:
+            upsell = ("Ab jetzt nichts mehr verpassen",
+                      f"Wir prüfen deine {len(mine)} Firmen regelmäßig und schicken dir nur neue, passende Stellen. "
+                      "Oft bevor sie in den Jobportalen stehen.", "/dashboard/abo")
+        if email:
+            send_mail(email, subject, mail_html(
+                f"{plural(len(hits), 'passende Stelle', 'passende Stellen')} in deiner Region", intro,
+                [(j, note) for j, _sc, note in top], footer, status="Startscan fertig",
+                stats=[(len(mine), "Firmen gefunden"), (n_ok, "Karriereseiten gelesen"), (len(hits), "passen zu dir")],
+                upsell=upsell if free else None))
+        if not DRY:
+            nxt = next_scan_at(profile.get("frequency"))
+            d.patch("search_profiles", f"user_id=eq.{uid}",
+                    {"places": [{"ort": k, "km": v} for k, v in sorted(places.items(), key=lambda x: x[1])[:400]],
+                     "last_scan_at": now().isoformat(), "next_scan_at": nxt.isoformat()})
+        update_scan(d, sid, status="done", phase="Fertig", finished_at=now().isoformat())
+        print(f"  Fertig: {len(mine)} Firmen, {n_ok} Karriereseiten, {len(hits)} Treffer ({time.time() - t0:.0f}s)")
+    except Exception as e:  # noqa: BLE001
+        print(f"  Fehler: {e}")
+        update_scan(d, sid, status="failed", error=str(e)[:300], finished_at=now().isoformat())
+
+
+FREE_JOBS = 10        # ohne Abo: so viele Stellen des Startscans sind sichtbar
+FREE_EMPLOYERS = 15   # ohne Abo: so viele Firmen des Startscans sind sichtbar (selbst eingetragene immer)
+
+
+def premium(d: DB, uid: str) -> bool:
+    """Abo aktiv oder Freizugang. Gesperrte Zeilen gibt die Datenbank nur dann heraus (RLS mit is_premium)."""
+    if DRY:
+        return True
+    rows = d.get("subscriptions", f"select=status,comp&user_id=eq.{uid}")
+    return bool(rows) and (bool(rows[0].get("comp")) or rows[0].get("status") in ACTIVE)
+
+
+def rank_hits(hits: list) -> list:
+    """Reihenfolge im Dashboard und in der Mail: frische Stellen zuerst, dann Treffer über den Titel, dann die
+    neuesten. Ohne Abo sind die ersten FREE_JOBS sichtbar."""
+    def key(h):
+        j, sc, _n = h
+        return (not is_fresh(j), sc <= 0, -(j.posted.toordinal() if j.posted else date.today().toordinal()))
+    return sorted(hits, key=key)
+
+
+def _berlin_offset(t: datetime) -> timedelta:
+    """Abstand deutscher Zeit zu UTC: Sommerzeit vom letzten Sonntag im März bis zum letzten im Oktober, je 1 Uhr UTC."""
+    def last_sunday(month: int) -> datetime:
+        d = datetime(t.year, month, 31, 1, tzinfo=timezone.utc)
+        return d - timedelta(days=(d.weekday() + 1) % 7)
+    return timedelta(hours=2 if last_sunday(3) <= t < last_sunday(10) else 1)
+
+
+def next_scan_at(frequency: str | None, after: datetime | None = None) -> datetime:
+    """Nächster Prüftermin (UTC): um SCAN_HOUR Uhr deutscher Zeit am nächsten Tag des Abos, frühestens eine Stunde
+    nach `after`, damit ein Lauf kurz vor 18 Uhr nicht gleich noch einmal fällig ist."""
+    after = after or now()
+    days = SCAN_DAYS.get(frequency or "every3", SCAN_DAYS["every3"])
+    local = after + _berlin_offset(after)
+    for i in range(9):
+        day = (local + timedelta(days=i)).date()
+        if day.weekday() not in days:
+            continue
+        guess = datetime(day.year, day.month, day.day, SCAN_HOUR, tzinfo=timezone.utc)
+        at = guess - _berlin_offset(guess - timedelta(hours=1))
+        if at > after + timedelta(hours=1):
+            return at
+    return after + timedelta(days=7)
+
+
+class HitFeed:
+    """Treffer des Startscans schubweise auswählen und eintragen, damit das Dashboard sie schon während des Lesens
+    zeigt. Ohne Abo sind die ersten FREE_JOBS eingetragenen frei, der Rest gesperrt; daran ändert sich am Ende nichts,
+    damit keine Stelle verschwindet, die schon zu sehen war."""
+
+    def __init__(self, d: DB, uid: str, profile: dict, free: bool):
+        self.d, self.uid, self.profile, self.free = d, uid, profile, free
+        self.hits: list = []            # eingetragene Treffer (Job, score, Hinweis)
+        self.locked: dict[str, bool] = {}
+        self.budget = JUDGE_MAX         # so viele Stellen darf die KI im ganzen Startscan noch prüfen
+
+    def add(self, rows: list[dict], cands: list):
+        store_postings(self.d, rows)
+        if not cands:
+            return
+        # Nur Stellen prüfen, die nicht schon (über eine andere Quelle) eingetragen sind
+        alive = {id(h) for h in dedupe(self.hits + cands)}
+        new = [h for h in cands if id(h) in alive]
+        stats: dict = {}
+        passed = judge(self.d, self.uid, self.profile, new, self.budget, stats)
+        self.budget = max(0, self.budget - stats.get("checked", 0))
+        # Dieselbe Anzeige von der Karriereseite ersetzt die aus der Jobbörse
+        keep = {id(h) for h in dedupe(self.hits + passed)}
+        gone = [h for h in self.hits if id(h) not in keep]
+        added = rank_hits([h for h in passed if id(h) in keep])
+        added = drop_far(self.d, self.uid, self.profile, added, locate(self.d, [h[0].url for h in added]))
+        visible = sum(1 for h in self.hits if id(h) in keep and not self.locked[h[0].url])
+        if not DRY:
+            for h in gone:
+                self.d.delete("user_postings", f"user_id=eq.{self.uid}&posting_url=eq.{quote(h[0].url, safe='')}")
+        rows, t = [], now()
+        for i, (j, sc, note) in enumerate(added):
+            lk = self.free and visible >= FREE_JOBS
+            visible += not lk
+            self.locked[j.url] = lk
+            rows.append({"user_id": self.uid, "posting_url": j.url, "status": "neu" if is_fresh(j) else "gesehen",
+                         "origin": "startscan", "score": sc, "match_note": note or None,
+                         "found_at": (t - timedelta(milliseconds=i)).isoformat(), "locked": lk})
+        if rows and not DRY:
+            self.d.insert_ignore("user_postings", rows, "user_id,posting_url")
+        self.hits = [h for h in self.hits if id(h) in keep] + added
+
+    def finish(self) -> list:
+        """Endgültige Reihenfolge (freie zuerst, dann nach Passung) über found_at, nach der das Dashboard sortiert."""
+        hits = rank_hits(self.hits)
+        hits = [h for h in hits if not self.locked[h[0].url]] + [h for h in hits if self.locked[h[0].url]]
+        if hits and not DRY:
+            t = now()
+            self.d.upsert("user_postings", [{"user_id": self.uid, "posting_url": j.url,
+                                             "found_at": (t - timedelta(milliseconds=i)).isoformat()}
+                                            for i, (j, _sc, _n) in enumerate(hits)], "user_id,posting_url")
+        return hits
+
+
+def lock_employers(d: DB, uid: str):
+    """Ohne Abo: nur die ersten FREE_EMPLOYERS Firmen des Startscans (in der Reihenfolge, in der sie gefunden
+    wurden: Wunschfirmen, Katalog, Jobbörse …) sichtbar, die übrigen gesperrt."""
+    if DRY:
+        return
+    rows = d.get("user_employers", f"select=employer_id&user_id=eq.{uid}&origin=eq.scan&active=eq.true"
+                                   f"&order=created_at.asc,employer_id.asc")
+    ids = [r["employer_id"] for r in rows]
+    for part, locked in ((ids[:FREE_EMPLOYERS], False), (ids[FREE_EMPLOYERS:], True)):
+        for i in range(0, len(part), 150):
+            d.patch("user_employers", f"user_id=eq.{uid}&employer_id=in.{quote(in_list(part[i:i + 150]))}",
+                    {"locked": locked})
+
+
+def is_fresh(j: Job) -> bool:
+    """Neu = höchstens NEW_DAYS alt. Ohne Datum (viele Karriereseiten) zählt, dass wir sie gerade erst sehen."""
+    return j.posted is None or (date.today() - j.posted).days <= NEW_DAYS
+
+
+def company_key(name: str) -> str:
+    """Firmenname ohne Rechtsform, Akzente und Leerzeichen: "M. Braun Inertgas-Systeme GmbH" -> "mbrauninertgassysteme"."""
+    n = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    n = re.sub(r"\b(gmbh|ag|se|kg|kgaa|mbh|co|ug|ohg|e\.?v\.?|inc|ltd|haftungsbeschrankt|group|gruppe)\b\.?", " ", n)
+    return re.sub(r"[^a-z0-9]+", "", n)
+
+
+def same_company(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    return len(short) >= 5 and long_.startswith(short)
+
+
+def title_key(title: str) -> str:
+    """Titel ohne Ortszusatz am Ende ("…, München", "… in Bad Tölz"); höchstens zwei großgeschriebene Wörter,
+    damit "… in Forschung und Entwicklung" nicht gekürzt wird."""
+    t = re.sub(r"\s*(,|\bin)\s+[A-ZÄÖÜ][\wäöüß.-]+( [A-ZÄÖÜ][\wäöüß.-]+)?$", "", title or "")
+    return norm_title(t) or norm_title(title)
+
+
+def dedupe(hits):
+    """Gleiche Stelle über mehrere Quellen (Arbeitsagentur und Karriereseite) nur einmal, auch wenn der
+    Firmenname leicht anders geschrieben ist (INGÉROP / INGEROP, MBRAUN / M. Braun Inertgas-Systeme)."""
+    groups: dict[str, list] = {}
+    for h in hits:
+        groups.setdefault(title_key(h[0].title), []).append(h)
+    out = []
+    for items in groups.values():
+        kept: list[tuple[str, tuple]] = []
+        for h in items:
+            ck = company_key(h[0].company)
+            for i, (k, prev) in enumerate(kept):
+                if same_company(ck, k):
+                    better = prev[0].source == "Arbeitsagentur" and h[0].source != "Arbeitsagentur"
+                    if better or (h[1] > prev[1] and prev[0].source == h[0].source):
+                        kept[i] = (ck, h)
+                    break
+            else:
+                kept.append((ck, h))
+        out += [h for _, h in kept]
+    # Jobbörse und Karriereseite schreiben denselben Titel oft leicht anders ("Entwicklungsingenieur (m/w/d)
+    # Luft- und Raumfahrt" / "Entwicklungsingenieur Luft- & Raumfahrt"): dann zählt die Anzeige der Firma.
+    own = [(company_key(h[0].company), set(title_key(h[0].title).split())) for h in out if h[0].source != "Arbeitsagentur"]
+
+    def twin(h) -> bool:
+        ck, words = company_key(h[0].company), set(title_key(h[0].title).split())
+        return any(same_company(ck, k) and words and len(words & w) / len(words | w) >= 0.6 for k, w in own)
+
+    return [h for h in out if h[0].source != "Arbeitsagentur" or not twin(h)]
+
+
+def auth_email(d: DB, uid: str) -> str | None:
+    base = d.base.replace("/rest/v1", "")
+    r = requests.get(f"{base}/auth/v1/admin/users/{uid}", headers=d.h, timeout=30)
+    return r.json().get("email") if r.ok else None
+
+
+# ---------------------------------------------------------------- Regelmäßiger Lauf
+
+def due_users(d: DB):
+    subs = {s["user_id"]: s for s in d.get("subscriptions", "select=user_id,status,frequency")
+            if s["status"] in ACTIVE}
+    if not subs:
+        return []
+    horizon = (now() + timedelta(minutes=20)).isoformat()  # der Lauf startet um 18 Uhr, Termine liegen auf 18 Uhr
+    return get_in(d, "search_profiles", "user_id", subs.keys(), "*", f"&next_scan_at=lte.{quote(horizon)}")
+
+
+def link_url(link: dict, e: dict) -> str | None:
+    """Welche Seite für diese Firma gelesen wird: eigene Karriereseite, sonst (fehlt oder nicht lesbar) die Suche
+    der Arbeitsagentur nach dem Firmennamen."""
+    status = link.get("careers_status")
+    if status == "ok" and link.get("careers_url"):
+        return link["careers_url"]
+    if status != "error" and is_real_careers(e.get("careers_url")):
+        return e["careers_url"]
+    return aa_search_url(e["name"], e.get("city"))
+
+
+def regular_run(d: DB):
+    users = due_users(d)
+    print(f"Fällige Nutzer: {len(users)}")
+    if not users:
+        return
+    uids = [u["user_id"] for u in users]
+    links = get_in(d, "user_employers", "user_id", uids,
+                   "user_id,employer_id,created_at,updated_at,active,careers_url,careers_status", "&active=eq.true")
+    employers = {e["id"]: e for e in get_in(d, "employers", "id", {l["employer_id"] for l in links},
+                                            "id,name,careers_url,website,city,baseline_at,crawler_count,size")}
+    targets = {}
+    for l in links:
+        e = employers.get(l["employer_id"])
+        if e:
+            l["url"] = link_url(l, e)
+            targets[l["url"]] = e["name"]
+    print(f"Seiten zu lesen: {len(targets)}")
+    t0 = time.time()
+    pages = read_pages(list(targets.items()), use_browser=has_browser())
+    print(f"Gelesen in {time.time() - t0:.0f}s")
+
+    # Stellen speichern und Zustand je Firma
+    rows = []
+    url_to_eid = {}
+    for l in links:
+        url_to_eid.setdefault(l.get("url"), l["employer_id"])
+    for url, (jobs, kind, errors) in pages.items():
+        eid = url_to_eid.get(url)
+        for j in jobs:
+            if j.title and j.url:
+                rows.append(posting_row(j, eid))
+        e = employers.get(eid)
+        if DRY or not e or url != e.get("careers_url"):
+            continue
+        problem = "; ".join(x for x in errors if not x.startswith("INFO"))
+        if not jobs and not errors:
+            problem = "0 Stellen erkannt"
+        values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
+                  "crawler_checked_at": now().isoformat()}
+        if not problem and not e.get("baseline_at"):
+            values["baseline_at"] = now().isoformat()
+        d.patch("employers", f"id=eq.{eid}", values)
+    store_postings(d, rows)
+    for url, (jobs, _kind, errors) in pages.items():
+        portal = portal_of(errors)
+        if portal and jobs:
+            move_careers_url(d, url, portal)
+
+    # Karriereseiten ohne oder (Konzern) mit auffällig wenigen Stellen: zusätzlich die Jobbörse nach dem Firmennamen
+    firms = [(l.get("url"), e["name"], e.get("city"), e.get("size")) for l in links
+             for e in [employers.get(l["employer_id"])] if e and is_real_careers(l.get("url"))]
+    for url, jobs in aa_fill(pages, firms).items():
+        old = pages.get(url, ([], "", []))
+        pages[url] = (old[0] + jobs, old[1], old[2])
+
+    for u in users:
+        try:
+            user_run(d, u, [l for l in links if l["user_id"] == u["user_id"]], employers, pages)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  Nutzer {u['user_id']}: Fehler {ex}")
+
+
+def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
+    uid = profile["user_id"]
+    print(f"Nutzer {uid}")
+    places = {p["ort"]: p["km"] for p in (profile.get("places") or []) if p.get("ort")}
+    last = profile.get("last_scan_at")
+    known = {r["posting_url"] for r in d.get("user_postings", f"select=posting_url&user_id=eq.{uid}")}
+    ensure_fields(d, uid, profile)
+
+    # neue Firmen und Stellen der letzten Tage aus der Jobbörse
+    aa_jobs, found, more_places, _errors = aa_for_profile(profile, days=7)
+    for k, v in more_places.items():
+        places.setdefault(k, v)
+    new_emp = ensure_employers(d, found)
+    fresh_links = [{"user_id": uid, "employer_id": new_emp[k]["id"], "origin": "scan", "active": True,
+                    "distance_km": f.get("km"), "found_via": "arbeitsagentur", "careers_status": "missing",
+                    "careers_note": "Neu über die Jobbörse, Karriereseite noch nicht gesucht"}
+                   for k, f in found.items() if k in new_emp]
+    if fresh_links and not DRY:
+        d.insert_ignore("user_employers", fresh_links, "user_id,employer_id")
+    mine = {norm_name(employers[l["employer_id"]]["name"]): employers[l["employer_id"]]
+            for l in links if l["employer_id"] in employers}
+    store_postings(d, [posting_row(j, (e or {}).get("id"), e) for j in aa_jobs
+                       for e in [mine.get(norm_name(j.company or "")) or new_emp.get(norm_name(j.company or ""))]])
+
+    candidates = []  # (Job, still) – still: speichern, aber nicht melden
+    for l in links:
+        e = employers.get(l["employer_id"])
+        res = pages.get(l.get("url"))
+        if not e or not res:
+            continue
+        never_read = l.get("url") == e.get("careers_url") and not e.get("baseline_at")
+        moved = bool(portal_of(res[2]))  # Stellenliste gerade erst gefunden: bestehende Stellen nicht als neu melden
+        silent = last is None or never_read or moved or l["created_at"] > last or (l.get("updated_at") or "") > last
+        for j in res[0]:
+            if j.title and j.url:
+                candidates.append((j, silent, e.get("city")))
+    for j in aa_jobs:
+        candidates.append((j, False, None))
+
+    # Neu ist nur, was seit der letzten Prüfung erstmals aufgetaucht ist. Stellen, die damals schon da waren, aber
+    # nicht geprüft wurden (die KI prüft je Scan nur eine begrenzte Zahl), werden still gespeichert, nicht gemeldet.
+    seen_before = set()
+    if last:
+        since = datetime.fromisoformat(last)
+        open_urls = {j.url for j, _s, _c in candidates if j.url and j.url not in known}
+        for r in get_in(d, "postings", "url", open_urls, "url,first_seen"):
+            if r.get("first_seen") and datetime.fromisoformat(r["first_seen"]) < since:
+                seen_before.add(r["url"])
+
+    hits, quiet = [], []
+    for j, silent, city in candidates:
+        if j.url in known:
+            continue
+        silent = silent or j.url in seen_before
+        c = classify(j, profile, places, city)
+        if not c:
+            continue
+        too_old = j.posted is not None and (date.today() - j.posted).days > MAX_AGE_MAIL_DAYS
+        (quiet if silent or too_old else hits).append((j, *c))
+        known.add(j.url)
+    hits = judge(d, uid, profile, dedupe(hits), JUDGE_MAX_RUN)
+    quiet = judge(d, uid, profile, dedupe(quiet), JUDGE_MAX_RUN)
+
+    pos = locate(d, [h[0].url for h in hits + quiet])
+    hits, quiet = drop_far(d, uid, profile, hits, pos), drop_far(d, uid, profile, quiet, pos)
+    if not DRY:
+        t = now().isoformat()
+        rows = [{"user_id": uid, "posting_url": j.url, "status": "neu", "origin": "scan", "score": sc,
+                 "match_note": note or None, "notified_at": t} for j, sc, note in hits]
+        rows += [{"user_id": uid, "posting_url": j.url, "status": "gesehen", "origin": "scan", "score": sc,
+                  "match_note": note or None, "notified_at": None} for j, sc, note in quiet]
+        if rows:
+            d.insert_ignore("user_postings", rows, "user_id,posting_url")
+
+    n_emp = len(links) + len(fresh_links)
+    if hits:
+        email = auth_email(d, uid)
+        since = datetime.fromisoformat(last).strftime("%d.%m.") if last else "dem Start"
+        subject = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')}: {hits[0][0].title[:60]}" + \
+            (f" und {len(hits) - 1} weitere" if len(hits) > 1 else "")
+        intro = f"Aus {plural(n_emp, 'geprüften Firma', 'geprüften Firmen')} passen diese seit {since} zu deinem Profil."
+        freq = {"daily": "unter der Woche", "every3": "dienstags und freitags", "weekly": "freitags"}.get(profile["frequency"], "")
+        if email:
+            send_mail(email, subject, mail_html(
+                f"{plural(len(hits), 'neue Stelle', 'neue Stellen')} seit {since}", intro,
+                [(j, note) for j, _sc, note in sorted(hits, key=lambda h: -h[1])],
+                f"Du bekommst diese Mail {freq}, nur wenn es Neues gibt.",
+                stats=[(n_emp, "Firmen geprüft"), (len(hits), "neu für dich")]))
+    print(f"  {len(hits)} neu gemeldet, {len(quiet)} still gespeichert")
+
+    if not DRY:
+        t = now()
+        nxt = next_scan_at(profile.get("frequency"), t)
+        d.patch("search_profiles", f"user_id=eq.{uid}",
+                {"last_scan_at": t.isoformat(), "next_scan_at": nxt.isoformat(),
+                 "places": [{"ort": k, "km": v} for k, v in sorted(places.items(), key=lambda x: x[1])[:400]]})
+        d.insert_ignore("scans", [{"user_id": uid, "kind": "regular", "status": "done", "step": 5, "phase": "Fertig",
+                                   "employers_found": n_emp, "pages_read": len(links), "pages_total": len(links),
+                                   "postings_found": len(hits), "created_at": t.isoformat(),
+                                   "started_at": t.isoformat(), "finished_at": now().isoformat()}], "id")
+
+
+# ---------------------------------------------------------------- Worker und Testmodus
+
+def worker(regular: bool, poll: float = 3.0):
+    d = db()
+    # Scans, die bei einem Absturz hängen geblieben sind, als fehlgeschlagen markieren
+    stale = (now() - timedelta(hours=2)).isoformat()
+    d.patch("scans", f"status=eq.running&started_at=lt.{quote(stale)}",
+            {"status": "failed", "error": "Scan wurde unterbrochen. Bitte neu starten.", "finished_at": now().isoformat()})
+    print(f"Worker läuft. KI: {ai.describe()}, "
+          f"Browser: {'ja' if has_browser() else 'nein'}. Warte auf Startscans …", flush=True)
+
+    if regular:
+        def loop():
+            while True:
+                try:
+                    regular_run(db())
+                except Exception as e:  # noqa: BLE001
+                    print(f"Regelmäßiger Lauf: Fehler {e}", flush=True)
+                time.sleep(3600)
+        threading.Thread(target=loop, daemon=True).start()
+
+    while True:
+        try:
+            for scan in d.get("scans", "status=eq.queued&kind=eq.start&order=created_at.asc&limit=5"):
+                if claim_scan(d, scan["id"]):
+                    start_scan(d, scan)
+                    sys.stdout.flush()
+        except Exception as e:  # noqa: BLE001
+            print(f"Worker: {e}", flush=True)
+            time.sleep(10)
+        time.sleep(poll)
+
+
+def pending(d: DB):
+    """Gibt es Arbeit? Für GitHub Actions: erst nachsehen, dann Browser und Pakete installieren (spart Minuten).
+    Schreibt start=… und regular=… nach $GITHUB_OUTPUT."""
+    start = len(d.get("scans", "select=id&status=eq.queued&kind=eq.start&limit=50"))
+    regular = len(due_users(d))
+    print(f"Wartende Startscans: {start}, fällige Nutzer: {regular}")
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"start={start}\nregular={regular}\n")
+
+
+def probe(location: str, roles: list[str], radius: int, limit: int, industries: list[str], use_ai: bool):
+    """Firmensuche und Karriereseiten ohne Datenbank ausprobieren. Mit --ai: ähnliche Jobtitel und KI-Auswahl
+    (kostet etwas Guthaben, aber keine Websuche)."""
+    profile = {"location": location, "roles": roles, "radius_km": radius, "industries": industries}
+    t0 = time.time()
+    center = D.geocode(location)
+    print(f"Mittelpunkt: {center}")
+    if use_ai and ai.enabled():
+        profile["role_variants"] = ai.expand_roles(roles)
+        print(f"Ähnliche Jobtitel: {', '.join(profile['role_variants'])}")
+    _jobs, found, _places, errors = aa_for_profile(profile, pages=1)
+    print(f"Arbeitsagentur: {len(found)} Firmen {errors[:1]} ({time.time() - t0:.0f}s)")
+    if use_ai and ai.enabled():
+        sample = {norm_name(j.company or ""): j.title for j in _jobs}
+        for k, f in found.items():
+            f["info"] = f"schreibt aus: {sample.get(k, '')}"
+        aa_keep = screen(profile, found)
+        print(f"KI-Auswahl Arbeitsagentur: {len(aa_keep)} von {len(found)} passen. Aussortiert: "
+              f"{', '.join(f['name'] for k, f in found.items() if k not in aa_keep)[:600]}")
+        return
+    items = [{"name": f["name"], "via": "AA"} for f in list(found.values())[:limit]]
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(resolve_careers, items))
+    for it, r in zip(items, results):
+        mark = "✓" if r["ok"] else ("✗" if not r["careers_url"] else "!")
+        print(f"  {mark} [{it['via']}] {it['name'][:40]:40} {r['careers_url'] or '-'}  {r['note']}")
+    ok = sum(1 for r in results if r["ok"])
+    print(f"{ok} von {len(items)} Karriereseiten ohne KI gefunden ({time.time() - t0:.0f}s)")
+
+
+def main():
+    global DRY
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["start", "run", "worker", "probe", "pending"])
+    ap.add_argument("--scan-id")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--regular", action="store_true")
+    ap.add_argument("--location", default="Neubiberg")
+    ap.add_argument("--roles", default="Konstrukteur")
+    ap.add_argument("--radius", type=int, default=25)
+    ap.add_argument("--limit", type=int, default=16)
+    ap.add_argument("--industries", default="")
+    ap.add_argument("--ai", action="store_true")
+    args = ap.parse_args()
+    DRY = args.dry_run
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+
+    if args.mode == "probe":
+        return probe(args.location, [r.strip() for r in args.roles.split(",") if r.strip()], args.radius, args.limit,
+                     [i.strip() for i in args.industries.split(",") if i.strip()], args.ai)
+    if args.mode == "worker":
+        return worker(args.regular)
+    d = db()
+    if args.mode == "pending":
+        return pending(d)
+    query = f"id=eq.{args.scan_id}" if args.scan_id else "status=eq.queued&kind=eq.start&order=created_at.asc&limit=20"
+    for scan in d.get("scans", query):
+        if scan["status"] == "queued" and (DRY or claim_scan(d, scan["id"])):
+            start_scan(d, scan)
+    if args.mode == "run":
+        regular_run(d)
+
+
+if __name__ == "__main__":
+    main()

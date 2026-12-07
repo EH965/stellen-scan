@@ -1,0 +1,53 @@
+name: Startscan (Webseite)
+
+# Arbeitet wartende Unternehmensscans aus der Webseite ab.
+# Die Webseite startet diesen Workflow direkt (GITHUB_DISPATCH_TOKEN); der Zeitplan alle drei Stunden fängt auf,
+# was liegen bleibt (etwa wenn der Start über GitHub einmal fehlschlägt). Ohne wartenden Scan endet er nach einer
+# Minute, Browser und Pakete werden nur installiert, wenn es Arbeit gibt.
+on:
+  workflow_dispatch:
+    inputs:
+      scan_id:
+        description: "ID des Scans (leer = alle wartenden)"
+        required: false
+  schedule:
+    - cron: "23 */3 * * *"
+
+concurrency:
+  group: start-scan-${{ inputs.scan_id || 'queue' }}
+  cancel-in-progress: false
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    # Ein Startscan dauert 15 bis 20 Minuten, mit Installation etwas mehr
+    timeout-minutes: 50
+    env:
+      SAAS_SUPABASE_URL: ${{ secrets.SAAS_SUPABASE_URL }}
+      SAAS_SUPABASE_SERVICE_KEY: ${{ secrets.SAAS_SUPABASE_SERVICE_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      SAAS_MAIL_FROM: ${{ vars.SAAS_MAIL_FROM }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Gibt es Arbeit?
+        id: pending
+        if: ${{ !inputs.scan_id }}
+        run: python scan/saas.py pending
+      - name: Browser installieren
+        if: ${{ inputs.scan_id || steps.pending.outputs.start != '0' }}
+        run: python -m playwright install --with-deps chromium
+      - name: Startscan
+        if: ${{ inputs.scan_id || steps.pending.outputs.start != '0' }}
+        run: |
+          if [ -n "${{ inputs.scan_id }}" ]; then
+            python scan/saas.py start --scan-id "${{ inputs.scan_id }}"
+          else
+            python scan/saas.py start
+          fi

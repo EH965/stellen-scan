@@ -1,0 +1,38 @@
+<!-- @dsCard group="Layout" height=320 subtitle="Ausgeloggt, eingeloggt mit offenem Profilmenü" -->
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>Header</title></head>
+<body style="background:var(--surface-muted)">
+<header class="ss-header">
+  <nav class="ss-header__nav" aria-label="Hauptnavigation">
+    <a class="ss-logo" href="#"><span class="ss-logo__mark"><svg class="ss-icon" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg></span>Stellen-Scan</a>
+    <div class="ss-header__links">
+      <a class="ss-header__link" href="#" aria-current="page">Preise</a>
+      <a class="ss-header__link" href="#">So funktioniert es</a>
+      <a class="ss-header__link" href="#">FAQ</a>
+      <a class="ss-header__link" href="#">Login</a>
+      <a class="ss-btn ss-btn--primary ss-btn--sm" href="#">Kostenlos testen</a>
+    </div>
+  </nav>
+</header>
+<div style="height:24px"></div>
+<header class="ss-header" style="position:relative">
+  <nav class="ss-header__nav" aria-label="Hauptnavigation">
+    <a class="ss-logo" href="#"><span class="ss-logo__mark"><svg class="ss-icon" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg></span>Stellen-Scan</a>
+    <div class="ss-header__links">
+      <a class="ss-header__link" href="#">Preise</a>
+      <a class="ss-header__link" href="#">FAQ</a>
+      <a class="ss-iconbtn" href="#" style="color:var(--ink);border-color:var(--ink);font-size:14px;font-weight:600"><svg class="ss-icon ss-icon--sm" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Dashboard</a>
+      <button class="ss-iconbtn" aria-label="Profilmenü" aria-expanded="true"><svg class="ss-icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg><svg class="ss-icon ss-icon--sm" viewBox="0 0 24 24" style="transform:rotate(180deg)"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+  </nav>
+  <div class="ss-menu" role="menu" style="position:absolute;right:24px;top:62px">
+    <a class="ss-menu__item" href="#">Profil</a>
+    <a class="ss-menu__item" href="#">Abo &amp; Zahlung</a>
+    <a class="ss-menu__item" href="#">Benachrichtigungen</a>
+    <div class="ss-menu__sep"></div>
+    <a class="ss-menu__item" href="#" style="color:var(--danger)">Abmelden</a>
+  </div>
+</header>
+</body>
+</html>

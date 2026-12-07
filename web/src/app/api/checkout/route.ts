@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getUser } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/service';
+import { getStripe, siteUrl } from '@/lib/stripe';
+import { ACTIVE_STATUSES, planFor, priceIdFor, type Frequency } from '@/lib/plans';
+
+export async function POST(request: NextRequest) {
+  const back = (status: string) => NextResponse.redirect(`${siteUrl()}/dashboard/abo?status=${status}`, 303);
+  const { user } = await getUser();
+  if (!user) return NextResponse.redirect(`${siteUrl()}/login?next=/dashboard/abo`, 303);
+
+  const form = await request.formData();
+  const frequency = String(form.get('frequency') ?? '') as Frequency;
+
+  // Nur lokal zum Testen, solange Stripe nicht eingerichtet ist: Abo ohne Zahlung als Freizugang freischalten und
+  // die erste Prüfung gleich fällig machen. In Produktion (oder sobald ein Stripe-Schlüssel da ist) nie.
+  if (process.env.NODE_ENV === 'development' && !process.env.STRIPE_SECRET_KEY) {
+    if (!planFor(frequency)) return back('error');
+    const service = createServiceClient();
+    const t = new Date();
+    const { error } = await service.from('subscriptions').upsert(
+      { user_id: user.id, status: 'active', comp: true, frequency, current_period_end: new Date(t.getTime() + 30 * 86_400_000).toISOString(), updated_at: t.toISOString() },
+      { onConflict: 'user_id' },
+    );
+    if (error) {
+      console.error('Testabo fehlgeschlagen', error.message);
+      return back('error');
+    }
+    await service.from('search_profiles').update({ frequency, next_scan_at: t.toISOString() }).eq('user_id', user.id);
+    return back('success');
+  }
+
+  const price = priceIdFor(frequency);
+  if (!price) return back('error');
+
+  try {
+    const stripe = getStripe();
+    const service = createServiceClient();
+    const { data: existing } = await service.from('subscriptions').select('stripe_customer_id, status').eq('user_id', user.id).maybeSingle();
+    if (existing && ACTIVE_STATUSES.includes(existing.status)) return NextResponse.redirect(`${siteUrl()}/dashboard/abo`, 303);
+
+    let customerId = existing?.stripe_customer_id as string | undefined;
+    if (!customerId) {
+      const customer = await stripe.customers.create({ email: user.email, metadata: { user_id: user.id } });
+      customerId = customer.id;
+      await service.from('subscriptions').upsert({ user_id: user.id, stripe_customer_id: customerId, status: 'none' }, { onConflict: 'user_id' });
+    }
+
+    const session = await stripe.checkout.sessions.create({
+      mode: 'subscription',
+      customer: customerId,
+      client_reference_id: user.id,
+      line_items: [{ price, quantity: 1 }],
+      subscription_data: { metadata: { user_id: user.id } },
+      allow_promotion_codes: true,
+      billing_address_collection: 'auto',
+      locale: 'de',
+      success_url: `${siteUrl()}/dashboard/abo?status=success`,
+      cancel_url: `${siteUrl()}/dashboard/abo?status=cancelled`,
+    });
+    return NextResponse.redirect(session.url!, 303);
+  } catch (err) {
+    console.error('Checkout fehlgeschlagen', err);
+    return back('error');
+  }
+}

@@ -1,0 +1,32 @@
+<!-- @dsCard group="Layout" height=560 width=1280 subtitle="Startseite, Desktop" -->
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>Hero</title></head>
+<body>
+<section style="padding:var(--space-5) var(--space-6)">
+  <div class="ss-hero ss-on-inverse">
+    <svg class="ss-hero__scan" viewBox="0 0 560 520" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <g id="g"></g>
+      <path class="frame" d="M196 132h-28v28 M388 132h28v28 M416 332v28h-28 M196 360h-28v-28"/>
+    </svg>
+    <div class="ss-hero__content">
+      <div class="ss-eyebrow"><svg class="ss-icon ss-icon--sm" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>Karriereseiten im Blick</div>
+      <h1 class="ss-hero__title">Neue Stellen, bevor andere sie sehen</h1>
+      <p class="ss-hero__lead">Wir finden die Firmen, die zu deinem Profil passen, prüfen ihre Karriereseiten und schicken dir nur, was neu ist.</p>
+      <div class="ss-hero__actions">
+        <a class="ss-btn ss-btn--inverse" href="#">Scan starten <svg class="ss-icon ss-icon--sm" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+        <a class="ss-btn ss-btn--ghost-inverse" href="#">Beispiel-Mail ansehen</a>
+      </div>
+    </div>
+  </div>
+</section>
+<script>
+  var g = document.getElementById('g'), hits = {'8,7':1,'10,9':1,'13,8':1,'15,12':1,'11,13':1,'9,11':1,'16,7':1};
+  for (var c = 2; c < 23; c++) for (var r = 1; r < 21; r++) {
+    var hit = hits[c + ',' + r], el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    el.setAttribute('cx', c * 24); el.setAttribute('cy', r * 24); el.setAttribute('r', hit ? 5 : 1.5);
+    el.setAttribute('class', hit ? 'hit' : 'dot'); g.appendChild(el);
+  }
+</script>
+</body>
+</html>

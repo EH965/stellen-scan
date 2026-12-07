@@ -1,0 +1,13 @@
+{
+  "name": "stellen-scan",
+  "private": true,
+  "description": "Startet Webseite (web/) und Scan-Worker (scan/) gemeinsam. Abhängigkeiten der Webseite liegen in web/package.json.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "web": "npm --prefix web run dev",
+    "worker": ".venv\\Scripts\\python -u scan/saas.py worker",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix web run start",
+    "lint": "npm --prefix web run lint"
+  }
+}

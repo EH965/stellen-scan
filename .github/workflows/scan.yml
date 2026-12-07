@@ -1,0 +1,42 @@
+name: Stellen-Scan
+
+# Alter persönlicher Scanner (scan/main.py). Nur noch von Hand startbar; die Webseite nutzt saas-run.yml und
+# start-scan.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Testlauf ohne Speichern und ohne Mail"
+        type: boolean
+        default: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Scan
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python scan/main.py --dry-run
+          else
+            python scan/main.py
+          fi
+      - name: Ergebnis aufheben
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-ergebnis
+          path: out/
+          if-no-files-found: ignore

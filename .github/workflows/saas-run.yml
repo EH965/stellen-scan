@@ -1,0 +1,62 @@
+name: Regelmäßiger Lauf (Webseite)
+
+# Jeden Abend um 18 Uhr deutscher Zeit: liest die Karriereseiten aller fälligen Abonnenten und verschickt die Mails.
+# Fällig ist, wer heute dran ist (search_profiles.next_scan_at): täglich = unter der Woche, zweimal pro Woche = dienstags
+# und freitags, wöchentlich = freitags. Zwei Zeiten, weil GitHub in UTC rechnet: 16 Uhr UTC ist 18 Uhr im Sommer,
+# 17 Uhr UTC ist 18 Uhr im Winter. Der jeweils andere Lauf findet niemanden fällig und endet nach einer Minute.
+# GitHub startet geplante Läufe oft einige Minuten zu spät; fällig ist deshalb, wessen Termin bis 20 Minuten nach
+# dem Start liegt.
+on:
+  schedule:
+    - cron: "0 16 * * *"
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Testlauf ohne Speichern und ohne Mail"
+        type: boolean
+        default: false
+
+concurrency:
+  group: saas-run
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SAAS_SUPABASE_URL: ${{ secrets.SAAS_SUPABASE_URL }}
+      SAAS_SUPABASE_SERVICE_KEY: ${{ secrets.SAAS_SUPABASE_SERVICE_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      SAAS_MAIL_FROM: ${{ vars.SAAS_MAIL_FROM }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Gibt es Arbeit?
+        id: pending
+        run: python scan/saas.py pending
+      - name: Browser installieren
+        if: ${{ steps.pending.outputs.regular != '0' }}
+        run: python -m playwright install --with-deps chromium
+      - name: Lauf
+        if: ${{ steps.pending.outputs.regular != '0' }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python scan/saas.py run --dry-run
+          else
+            python scan/saas.py run
+          fi
+      - name: Testlauf-Mails aufheben
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saas-ergebnis
+          path: out/
+          if-no-files-found: ignore

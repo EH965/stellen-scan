@@ -1,0 +1,79 @@
+{
+  "Ingenieurwesen & Technik": [
+    "Konstruktion",
+    "Entwicklung Mechanik & Maschinenbau",
+    "Berechnung & Simulation",
+    "Versuch & Test",
+    "Systems Engineering & Integration",
+    "Produktion & Fertigungstechnik",
+    "Prozess- & Verfahrenstechnik",
+    "Qualität",
+    "Automatisierung & Steuerungstechnik",
+    "Elektrotechnik & Elektronik",
+    "Projektierung & technisches Projektmanagement",
+    "Inbetriebnahme & technischer Service",
+    "Werkstoffe & Fügetechnik",
+    "Technische Dokumentation",
+    "Bauingenieurwesen",
+    "Architektur & Stadtplanung",
+    "Gebäudetechnik & Energietechnik"
+  ],
+  "IT & Software": [
+    "Softwareentwicklung",
+    "Embedded Software",
+    "Daten & KI",
+    "IT-Infrastruktur & Support",
+    "IT-Sicherheit",
+    "IT-Beratung & IT-Projekte",
+    "Produktmanagement & UX"
+  ],
+  "Naturwissenschaft & Forschung": [
+    "Physik & Optik",
+    "Chemie",
+    "Biologie & Biotechnologie",
+    "Labor",
+    "Forschung & Wissenschaft"
+  ],
+  "Handwerk, Fertigung & Logistik": [
+    "Fertigung & Montage",
+    "Mechanik & Instandhaltung",
+    "Elektroinstallation",
+    "Bau & Ausbau",
+    "Logistik & Lager",
+    "Fahrdienst & Verkehr"
+  ],
+  "Wirtschaft & Verwaltung": [
+    "Vertrieb & Kundenbetreuung",
+    "Einkauf & Supply Chain",
+    "Marketing & Kommunikation",
+    "Finanzen & Controlling",
+    "Rechnungswesen & Steuern",
+    "Personal",
+    "Recht",
+    "Assistenz & Büro",
+    "Beratung & Strategie",
+    "Projekt- & Produktmanagement"
+  ],
+  "Gesundheit & Soziales": [
+    "Medizin",
+    "Pflege",
+    "Therapie & Reha",
+    "Medizinische Assistenz",
+    "Pharma & klinische Forschung",
+    "Soziale Arbeit & Pädagogik",
+    "Sport & Fitness"
+  ],
+  "Bildung, Kultur & Medien": [
+    "Lehre & Training",
+    "Kultur, Kunst & Archive",
+    "Medien & Journalismus",
+    "Design & Gestaltung"
+  ],
+  "Dienstleistung & öffentlicher Dienst": [
+    "Öffentliche Verwaltung",
+    "Sicherheit & Schutz",
+    "Gastronomie & Hotel",
+    "Handel & Verkauf",
+    "Immobilien & Facility Management"
+  ]
+}

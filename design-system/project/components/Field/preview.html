@@ -1,0 +1,24 @@
+<!-- @dsCard group="Formulare" height=250 subtitle="Standard, Hinweis, Fehler" -->
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>Field</title></head>
+<body>
+<div class="ss-stage" style="align-items:flex-start;gap:var(--space-6)">
+  <div class="ss-field">
+    <label class="ss-field__label" for="f1">Wunschrollen</label>
+    <input class="ss-input" id="f1" placeholder="z. B. Konstrukteur, Mechanical Engineer">
+    <p class="ss-field__hint">Mehrere Rollen mit Komma trennen.</p>
+  </div>
+  <div class="ss-field">
+    <label class="ss-field__label" for="f2">Umkreis um <small>(optional)</small></label>
+    <input class="ss-input" id="f2" value="Neubiberg, 25 km">
+    <p class="ss-field__hint">Ohne Angabe: ganz Deutschland.</p>
+  </div>
+  <div class="ss-field ss-field--error">
+    <label class="ss-field__label" for="f3">Karriereseite</label>
+    <input class="ss-input" id="f3" value="karriere.muster-gmbh" aria-invalid="true">
+    <p class="ss-field__hint"><svg class="ss-icon ss-icon--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>Bitte mit https:// beginnen.</p>
+  </div>
+</div>
+</body>
+</html>
