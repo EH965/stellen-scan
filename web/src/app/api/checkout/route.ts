@@ -3,6 +3,7 @@ import { getUser } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getStripe, siteUrl } from '@/lib/stripe';
 import { ACTIVE_STATUSES, planFor, priceIdFor, type Frequency } from '@/lib/plans';
+import { LEGAL, VAT_NOTE } from '@/lib/legal';
 
 export async function POST(request: NextRequest) {
   const back = (status: string) => NextResponse.redirect(`${siteUrl()}/dashboard/abo?status=${status}`, 303);
@@ -44,7 +45,12 @@ export async function POST(request: NextRequest) {
 
     let customerId = existing?.stripe_customer_id as string | undefined;
     if (!customerId) {
-      const customer = await stripe.customers.create({ email: user.email, metadata: { user_id: user.id } });
+      const customer = await stripe.customers.create({
+        email: user.email,
+        metadata: { user_id: user.id },
+        // Pflichthinweis auf jeder Rechnung (Kleinunternehmer)
+        ...(VAT_NOTE && LEGAL.smallBusiness ? { invoice_settings: { footer: VAT_NOTE } } : {}),
+      });
       customerId = customer.id;
       await service.from('subscriptions').upsert({ user_id: user.id, stripe_customer_id: customerId, status: 'none' }, { onConflict: 'user_id' });
     }
