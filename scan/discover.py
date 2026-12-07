@@ -232,9 +232,17 @@ def find_careers(website: str) -> tuple[str | None, str | None, str]:
     return careers, info["logo"], info["final"]
 
 
-PORTAL_TEXT = re.compile(r"stellenangebote|offene stellen|offene positionen|alle jobs|alle stellen|jobportal|"
+PORTAL_TEXT = re.compile(r"stellenangebote|offene stellen|offene positionen|alle jobs|alle stellen|job ?portal|"
                          r"stellenportal|jobbörse|stellenbörse|job ?search|search jobs|open positions|current openings|"
-                         r"zu den (jobs|stellen|angeboten)|jobs anzeigen|stellen anzeigen", re.I)
+                         r"zu den (jobs|stellen|angeboten)|jobs anzeigen|stellen anzeigen|job ?opportunities|"
+                         r"career opportunities|open (jobs|roles|vacancies)|(view|see|find|explore|browse) (all )?(jobs|roles|"
+                         r"openings|positions|vacancies)|to the jobs?\b|zum (job|stellen|karriere)portal|jobangebote|"
+                         r"aktuelle (jobs|stellen|angebote)|unsere (jobs|stellen)|vacancies", re.I)
+
+
+# Pfade, unter denen Firmen ihre Stellenübersicht führen (evomotiv.de/jobs/ neben evomotiv.de/karriere/)
+JOB_PATH = re.compile(r"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:jobs|stellen|stellenangebote|offene-stellen|stellenmarkt|"
+                      r"jobboerse|jobbörse|jobangebote|vacancies|open-positions|openings)/?$", re.I)
 
 
 def portal_link(url: str) -> str | None:
@@ -255,11 +263,15 @@ def portal_link(url: str) -> str | None:
             continue
         text = a.get_text(" ", strip=True)[:80]
         on_ats = bool(ATS_HOSTS.search(p.netloc + p.path))
-        listing = bool(PORTAL_TEXT.search(text))
+        job_path = bool(JOB_PATH.match(p.path))
+        listing = bool(PORTAL_TEXT.search(text)) or job_path
         same_site = p.netloc.split(".")[-2:] == here.netloc.split(".")[-2:]
         score = (3 if on_ats else 0) + (2 if listing else 0) + (1 if on_ats and listing else 0)
-        if not on_ats and not (listing and same_site and p.netloc != here.netloc):
-            continue  # gleiche Seite mit Link "Stellenangebote" liest der Browser ohnehin
+        if not on_ats and not (listing and same_site):
+            continue
+        if not on_ats and p.netloc == here.netloc and not job_path and                 not p.path.rstrip("/").startswith(here.path.rstrip("/")):
+            continue  # Link irgendwohin auf derselben Seite: nur Unterseiten der Karriereseite (z. B. /career/jobs)
+            #           oder eine eigene Stellenübersicht wie /jobs/ oder /de/stellenangebote/
         if score > best_score:
             best, best_score = href, score
     return best if best and public_url(best) else None

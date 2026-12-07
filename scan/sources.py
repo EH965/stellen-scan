@@ -5,6 +5,7 @@ aus der careers_url in der Supabase-Tabelle companies erkannt.
 """
 from __future__ import annotations
 
+import html
 import json
 import re
 import time
@@ -268,8 +269,45 @@ def successfactors(company, url):
         start += 25
         time.sleep(0.5)
     if not out and start == 0:
-        raise SourceError("SuccessFactors: keine Stellen im HTML gefunden")
+        out = _successfactors_unify(company, base)
+        if not out:
+            raise SourceError("SuccessFactors: keine Stellen im HTML gefunden")
     return out
+
+
+def _successfactors_unify(company, base, limit=1000):
+    """Neuere SuccessFactors-Seiten ("Unify", z. B. jobs.tuvsud.com) laden die Liste per JavaScript aus einer
+    JSON-Schnittstelle; im HTML steht dann keine einzige Stelle."""
+    for locale in ("de_DE", "en_US"):
+        out, page, total = [], 0, None
+        while len(out) < limit:
+            body = {"locale": locale, "pageNumber": page, "sortBy": "date", "keywords": "", "location": "",
+                    "facetFilters": {}, "brand": "", "skills": [], "categoryId": 0, "alertId": "", "rcmCandidateId": ""}
+            try:
+                r = HTTP.post(f"{base}/services/recruiting/v1/jobs", json=body, timeout=TIMEOUT,
+                              headers={"Accept": "application/json"})
+                data = r.json() if r.status_code < 400 else {}
+            except Exception:  # noqa: BLE001
+                break
+            rows = data.get("jobSearchResult") or []
+            total = data.get("totalJobs") or 0
+            for row in rows:
+                j = row.get("response") or {}
+                title = html.unescape(j.get("unifiedStandardTitle") or "")
+                slug = html.unescape(j.get("unifiedUrlTitle") or j.get("urlTitle") or "x").replace("&", "%26")
+                if not title or not j.get("id"):
+                    continue
+                place = "; ".join(_clean(p) for p in (j.get("jobLocationShort") or []))
+                out.append(Job(company, _clean(title), f"{base}/job/{slug}/{j['id']}-{locale}/", place,
+                               parse_date(j.get("unifiedStandardStart")) if locale == "de_DE" else None,
+                               "SuccessFactors"))
+            page += 1
+            if not rows or page * 10 >= total:
+                break
+            time.sleep(0.3)
+        if out:
+            return out
+    return []
 
 
 def arbeitsagentur_search(was, wo, umkreis=10, days=None, size=100, extra=None):
@@ -520,6 +558,9 @@ def _load(page, url):
 LABEL_LINE = re.compile(r"^(job|jobs|stelle|neu|new|top|featured|apply|bewerben|details?)$", re.I)
 LISTING_LINK = re.compile(r"jobsuche|stellenangebote|offene stellen|offene positionen|open positions|"
                           r"current openings|alle jobs|all jobs|jobs anzeigen|zu den jobs|zu den stellen|"
+                          r"job ?portal|job ?opportunities|career opportunities|open (jobs|roles|vacancies)|"
+                          r"(view|see|find|explore|browse|search) (all )?(jobs|roles|openings|positions|vacancies)|"
+                          r"jobangebote|aktuelle (jobs|stellen)|unsere (jobs|stellen)|vacancies|"
                           r"^jobs$|^karriere$|^careers?$", re.I)
 
 
@@ -564,6 +605,13 @@ def _extract(page, company, url):
                 lines = lines[1:]
             title_line = next((ln for ln in lines if JOB_TEXT.search(ln)), lines[0] if lines else "")
             text = _clean(title_line)
+            # Karten ohne Zeilenumbrüche: "Versuchsingenieur (m/w/d)StuttgartBerufserfahrene…" – Titel endet am
+            # (m/w/d), der angeklebte Rest beginnt meist mit dem Ort
+            glued = re.match(r"(.+?\((?:[mwdfx]|div|gn)(?:\s*[/|,]\s*(?:[mwdfx]|div|gn))+\))(?=[A-ZÄÖÜ])(.+)$", text)
+            glued_place = ""
+            if glued:
+                text = glued[1]
+                glued_place = re.split(r"(?<=[a-zäöüß])(?=[A-ZÄÖÜ])", glued[2])[0][:60]
             if href.lower().endswith(".pdf") and re.search(r"stellenbeschreibung|job description|pdf|download", text, re.I):
                 fn = urlparse(href).path.split("/")[-1]
                 m = re.search(r"(?:^|_)([^_]+?)[-_]([mwdf])-([mwdf])-([mwdf])(?:[-_.]|$)", fn, re.I)
@@ -584,6 +632,7 @@ def _extract(page, company, url):
             rest = [ln for ln in lines if ln != title_line]
             if rest and len(rest[0]) < 80:
                 loc_line = re.split(r"Angestellte|Werkstudent|Praktikum|Freelance|Teilzeit|Vollzeit", rest[0])[0]
+            loc_line = loc_line or glued_place
             ctx = _clean(ctx)[:400]
             dm = re.search(r"\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}", ctx)
             jobs[href] = Job(company, text, href, _clean(loc_line), parse_date(dm[0]) if dm else None, "Browser",
@@ -632,9 +681,53 @@ def generic_browser(company, url, browser: Browser):
             body = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
             if NO_JOBS.search(body):
                 raise NoOpenings("Seite meldet keine offenen Stellen")
+            _snapshot(page, url, body)
         return list(jobs.values()), final, portal
     finally:
         page.context.close()
+
+
+# Seiten, auf denen die Regeln keine Stelle erkannt haben: Text und Links für die KI (saas.rescue_empty).
+# Schlüssel ist die gelesene Adresse; aus dem Browser-Prozess werden sie an den Aufrufer zurückgegeben.
+SNAPSHOTS: dict[str, dict] = {}
+
+
+def _snapshot(page, key: str, body: str):
+    try:
+        raw = page.evaluate("() => {var o='';var e=document.querySelectorAll('a[href]');"
+                            "for(var i=0;i<e.length && i<1500;i++){o+=String(e[i].href||'')+'\\u0001'+"
+                            "String(e[i].innerText||e[i].textContent||'').trim().replace(/\\s+/g,' ')+'\\u0002';}"
+                            "return o}") or ""
+    except Exception:  # noqa: BLE001
+        raw = ""
+    links, seen = [], set()
+    for item in raw.split("\u0002"):
+        if "\u0001" not in item:
+            continue
+        href, text = item.split("\u0001", 1)
+        href = href.split("#")[0]
+        if not href.startswith("http") or href in seen or re.search(r"\.(jpg|png|svg|zip)$", href, re.I):
+            continue
+        seen.add(href)
+        links.append((text[:100], href))
+    # Eingebettete Bewerbersysteme (iframe, z. B. hrtool24, d.vinci): deren Text und Links gehören dazu
+    for fr in page.frames[1:6]:
+        try:
+            ftext = fr.evaluate("() => document.body ? document.body.innerText : ''") or ""
+            fraw = fr.evaluate("() => {var o='';var e=document.querySelectorAll('a[href]');"
+                               "for(var i=0;i<e.length && i<500;i++){o+=String(e[i].href||'')+'\\u0001'+"
+                               "String(e[i].innerText||'').trim().replace(/\\s+/g,' ')+'\\u0002';}return o}") or ""
+        except Exception:  # noqa: BLE001
+            continue
+        if len(ftext.strip()) > 40:
+            body += f"\n\n[Eingebettet: {fr.url[:120]}]\n{ftext}"
+        for item in fraw.split("\u0002"):
+            if "\u0001" in item:
+                href, text = item.split("\u0001", 1)
+                if href.startswith("http") and href not in seen:
+                    seen.add(href)
+                    links.append((text[:100], href.split("#")[0]))
+    SNAPSHOTS[key] = {"url": page.url, "text": re.sub(r"\n\s*\n+", "\n", body)[:15000], "links": links[:300]}
 
 
 def _portal_link(page) -> str | None:
@@ -719,7 +812,7 @@ def sniff(url: str) -> str | None:
 def _worker(company, careers_url, q):
     b = Browser()
     try:
-        q.put(fetch_company(company, careers_url, b))
+        q.put((*fetch_company(company, careers_url, b), SNAPSHOTS))
     except Exception as e:  # noqa: BLE001
         q.put(([], "browser", [f"Fehler: {str(e)[:150]}"]))
     finally:
@@ -738,6 +831,9 @@ def fetch_company_isolated(company: str, careers_url: str, timeout: int = 150):
     p.start()
     try:
         res = q.get(timeout=timeout)
+        if len(res) == 4:
+            SNAPSHOTS.update(res[3])
+            res = res[:3]
     except Exception:
         res = ([], "browser", [f"Zeitlimit {timeout}s überschritten"])
     p.join(5)
@@ -764,53 +860,89 @@ def _read(kind: str, company: str, url: str, browser: Browser):
     raise SourceError(f"unbekannte Art {kind}")
 
 
+def _read_url(company: str, url: str, browser: Browser):
+    """Eine Adresse lesen. Gibt (Stellen, Art, Hinweise, tatsächlich gelesene Liste) zurück; wirft bei Fehlern."""
+    url = url.split(" (")[0].strip() if "myworkdayjobs" not in url else url
+    kind = detect(url)
+    forced = url.endswith("#browser")
+    url = re.sub(r"\s*#browser$", "", url)
+    if kind == "browser" and not forced and sniff(url) == "successfactors":
+        p = urlparse(url)
+        kind, url = "successfactors", f"{p.scheme}://{p.netloc}/search/?q=&locationsearch="
+    notes, final = [], url
+    if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday"):
+        jobs = _read(kind, company, url, browser)
+    elif kind == "successfactors":
+        try:
+            jobs = successfactors(company, url)
+        except SourceError as e:
+            if "keine Stellen im HTML" not in str(e):
+                raise
+            # Seite lädt per JavaScript: im echten Browser öffnen
+            if browser is None:
+                jobs, _, errs = fetch_company_isolated(company, url + " #browser")
+                kind = "successfactors>browser"
+                notes.extend(errs)
+            else:
+                jobs = generic_browser(company, url.replace(" #browser", ""), browser)[0]
+    elif kind == "arbeitsagentur":
+        jobs = arbeitsagentur_company(company, url)
+    else:
+        jobs, final, portal = generic_browser(company, url, browser)
+        if portal:
+            pk = detect(portal)
+            try:
+                more = _read(pk, company, portal, browser)
+                if len(more) > len(jobs):
+                    jobs, final, kind = more, portal, f"browser>{pk}"
+            except Exception as e:  # noqa: BLE001
+                notes.append(f"INFO: Portal {portal} nicht lesbar: {str(e)[:100]}")
+    return jobs, kind, notes, final
+
+
+def _listing_elsewhere(url: str) -> str | None:
+    """Link von einer Einstiegsseite ('Karriere bei uns') zur eigentlichen Stellenliste, ohne Browser."""
+    import discover as D  # erst hier: discover braucht sources nicht, aber so bleibt der Import schlank
+    try:
+        target = D.portal_link(url)
+    except Exception:  # noqa: BLE001
+        return None
+    if target and target.split("#")[0].rstrip("/") != url.split("#")[0].rstrip("/"):
+        return target
+    return None
+
+
 def fetch_company(company: str, careers_url: str, browser: Browser):
     """Alle Stellen einer Firma lesen. careers_url darf mehrere URLs mit ' | ' enthalten.
     Liegt die eigentliche Stellenliste woanders (z. B. Workday hinter der Karriereseite), steht in errors
-    "INFO: Stellenportal <url>"; der Aufrufer kann den Link dann ersetzen."""
+    "INFO: Stellenportal <url>"; der Aufrufer kann den Link dann ersetzen.
+    Liefert eine Seite keine einzige Stelle, sucht sie einmal nach einem Link zur eigentlichen Stellenliste
+    (z. B. "To the job portal" -> jobs.firma.com) und liest diese. So heilen veraltete Karriere-Links von selbst."""
     all_jobs, kinds, errors = [], [], []
     for url in [u.strip() for u in careers_url.split("|") if u.strip()]:
-        url = url.split(" (")[0].strip() if "myworkdayjobs" not in url else url
         kind = detect(url)
-        forced = url.endswith("#browser")
-        url = re.sub(r"\s*#browser$", "", url)
-        if kind == "browser" and not forced and sniff(url) == "successfactors":
-            p = urlparse(url)
-            kind, url = "successfactors", f"{p.scheme}://{p.netloc}/search/?q=&locationsearch="
-        kinds.append(kind)
         try:
-            if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday"):
-                jobs = _read(kind, company, url, browser)
-            elif kind == "successfactors":
-                try:
-                    jobs = successfactors(company, url)
-                except SourceError as e:
-                    if "keine Stellen im HTML" not in str(e):
-                        raise
-                    # Seite lädt per JavaScript: im echten Browser öffnen
-                    if browser is None:
-                        jobs, _, errs = fetch_company_isolated(company, url + " #browser")
-                        kinds[-1] = "successfactors>browser"
-                        errors.extend(errs)
-                    else:
-                        jobs = generic_browser(company, url.replace(" #browser", ""), browser)[0]
-            elif kind == "arbeitsagentur":
-                jobs = arbeitsagentur_company(company, url)
-            else:
-                jobs, final, portal = generic_browser(company, url, browser)
-                if portal:
-                    pk = detect(portal)
-                    try:
-                        more = _read(pk, company, portal, browser)
-                        if len(more) > len(jobs):
-                            jobs, final, kinds[-1] = more, portal, f"browser>{pk}"
-                    except Exception as e:  # noqa: BLE001
-                        errors.append(f"INFO: Portal {portal} nicht lesbar: {str(e)[:100]}")
-                if final.split("#")[0].rstrip("/") != url.split("#")[0].rstrip("/"):
-                    errors.append(f"INFO: Stellenportal {final}")
-            all_jobs.extend(jobs)
+            jobs, kind, notes, final = _read_url(company, url, browser)
+            errors.extend(notes)
         except NoOpenings as e:
+            kinds.append(kind)
             errors.append(f"INFO: {e}")
+            continue
         except Exception as e:  # noqa: BLE001
+            jobs, final = [], url
             errors.append(f"{kind}: {str(e)[:150]}")
+        if not jobs:
+            target = _listing_elsewhere(re.sub(r"\s*#browser$", "", url))
+            if target:
+                try:
+                    more, k2, notes2, final2 = _read_url(company, target, browser)
+                    if more:
+                        jobs, kind, final = more, f"{kind}>{k2}", final2
+                        errors[:] = [x for x in errors if x.startswith("INFO")] + notes2
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"INFO: Stellenliste {target} nicht lesbar: {str(e)[:100]}")
+        kinds.append(kind)
+        if jobs and final.split("#")[0].rstrip("/") != re.sub(r"\s*#browser$", "", url).split("#")[0].rstrip("/"):
+            errors.append(f"INFO: Stellenportal {final}")
+        all_jobs.extend(jobs)
     return all_jobs, "+".join(kinds), errors

@@ -335,3 +335,21 @@ returns uuid language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.user_id_by_email(text) from public, anon, authenticated;
 grant execute on function public.user_id_by_email(text) to service_role;
+
+-- KI-Rettung von Karriereseiten ohne erkannte Stellen: Ergebnis je Seite und Textstand, damit dieselbe
+-- unveränderte Seite nicht bei jedem Lauf erneut von der KI gelesen wird (2026-12-07)
+create table if not exists public.page_checks (
+  url          text primary key,
+  text_hash    text not null,
+  verdict      text not null check (verdict in ('jobs', 'listing', 'none', 'unclear')),
+  jobs         jsonb,
+  listing_url  text,
+  checked_at   timestamptz not null default now()
+);
+alter table public.page_checks enable row level security;
+-- keine Policies: nur der Worker (Service-Rolle)
+
+-- Wann zuletzt versucht wurde, eine fehlende oder kaputte Karriereseite neu zu finden
+alter table public.employers add column if not exists careers_repair_at timestamptz;
+-- Bis wann neue Firmen im gemeinsamen Katalog für diesen Nutzer schon geprüft sind
+alter table public.search_profiles add column if not exists catalog_seen_at timestamptz;

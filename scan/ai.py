@@ -6,6 +6,7 @@
 - rate_employers():     aus einer langen Firmenliste die auswählen, die zu Rollen und Branchen passen
 - find_career_pages():  Karriereseiten für Firmen ohne bekannte Seite per Websuche finden
 - check_postings():     passende Stellen gegen Rolle, Branche und verlangte Berufserfahrung prüfen
+- read_job_page():      Karriereseite lesen, auf der die Regeln keine Stelle erkannt haben
 
 Anbieter: OPENAI_API_KEY -> OpenAI (Modell OPENAI_MODEL, Standard gpt-6-luna),
           ANTHROPIC_API_KEY -> Claude (Modell AI_MODEL, Standard claude-opus-5-5).
@@ -345,6 +346,39 @@ def read_posting(title: str, text: str) -> dict:
         raise RuntimeError("keine Antwort")
     return {"years": int(res.get("years", -1)), "summary": (res.get("summary") or "").strip()[:300],
             "place": (res.get("place") or "").strip()[:100]}
+
+
+def read_job_page(company: str, url: str, text: str, links: list[tuple[str, str]]) -> dict:
+    """Karriereseite, auf der die Regeln keine Stelle erkannt haben, von der KI lesen lassen.
+    Gibt {verdict, jobs: [{title, url, place}], listing_url} zurück. verdict: "jobs" (Stellen stehen auf der Seite),
+    "listing" (die Liste steht hinter einem Link), "none" (die Seite sagt, dass es gerade keine Stellen gibt, oder
+    verweist nur auf LinkedIn oder E-Mail), "unclear". Ohne Websuche; wirft bei einem Fehler."""
+    job = _obj({"title": {"type": "string"}, "url": {"type": "string"}, "place": {"type": "string"}})
+    schema = _obj({"verdict": {"type": "string", "enum": ["jobs", "listing", "none", "unclear"]},
+                   "jobs": {"type": "array", "items": job}, "listing_url": {"type": "string"}})
+    link_lines = "\n".join(f"- {t[:80]} -> {h}" for t, h in links[:250])
+    system = (
+        "Du liest die Karriereseite einer Firma und findest die offenen Stellen. Eine Stelle ist eine konkrete "
+        "ausgeschriebene Position mit Jobtitel (z. B. 'Mechanical Design Engineer', 'Konstrukteur (m/w/d)', "
+        "'Werkstudent Fertigung'). Keine Stellen sind: Bereiche oder Teams ('Engineering', 'Software'), "
+        "Initiativbewerbung, Ausbildungsberufe allgemein ohne Ausschreibung, Benefits, Überschriften.\n"
+        "verdict=jobs: die Seite listet Stellen. Gib jede mit Titel zurück; url ist der Link zur einzelnen Anzeige aus "
+        "der Linkliste, sonst leer. place nur, wenn ein Ort bei der Stelle steht.\n"
+        "verdict=listing: die Seite listet selbst keine Stellen, verlinkt aber auf eine Stellenliste oder ein "
+        "Bewerberportal (z. B. 'Zu den Stellenanzeigen', 'Job portal', 'Offene Stellen'). listing_url ist dieser "
+        "Link, genau so, wie er in der Linkliste steht. Nie LinkedIn, Xing, Indeed, StepStone oder ein Mail-Link.\n"
+        "verdict=none: die Seite sagt, dass es gerade keine offenen Stellen gibt, oder verweist nur auf LinkedIn "
+        "oder Bewerbung per E-Mail.\n"
+        "verdict=unclear: nichts davon sicher erkennbar (z. B. Fehlerseite, Cookie-Hinweis, Seite lädt nicht).")
+    prompt = (f"Firma: {company}\nAdresse: {url}\n\nSichtbarer Text:\n{text[:12000]}\n\n"
+              f"Links (Text -> Ziel):\n{link_lines}")
+    res = _ask(system, prompt, schema, "job_page", effort="low", web=False)
+    if res is None:
+        raise RuntimeError("keine Antwort")
+    jobs = [{"title": (j.get("title") or "").strip()[:160], "url": (j.get("url") or "").strip(),
+             "place": (j.get("place") or "").strip()[:100]} for j in res.get("jobs") or [] if (j.get("title") or "").strip()]
+    return {"verdict": res.get("verdict") or "unclear", "jobs": jobs[:200],
+            "listing_url": (res.get("listing_url") or "").strip()}
 
 
 # ---------------------------------------------------------------- Ähnlichkeit nach Bedeutung
