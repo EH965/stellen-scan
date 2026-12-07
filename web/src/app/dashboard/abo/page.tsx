@@ -5,6 +5,8 @@ import FrequencyPicker from '@/components/dashboard/FrequencyPicker';
 import Alert from '@/components/Alert';
 import { ACTIVE_STATUSES, planFor, type Frequency } from '@/lib/plans';
 import type { Subscription } from '@/lib/types';
+import Link from 'next/link';
+import { VAT_NOTE } from '@/lib/legal';
 
 export const metadata: Metadata = { title: 'Abo & Zahlung' };
 
@@ -12,6 +14,7 @@ const MESSAGES: Record<string, { tone: 'positive' | 'info' | 'danger'; title: st
   success: { tone: 'positive', title: 'Danke, dein Abo ist aktiv', text: 'Die Bestätigung kann ein paar Sekunden dauern. Der erste Lauf folgt zum nächsten Termin.' },
   cancelled: { tone: 'info', title: 'Zahlung abgebrochen', text: 'Es wurde nichts berechnet.' },
   changed: { tone: 'positive', title: 'Frequenz geändert', text: 'Gilt ab dem nächsten Lauf. Der Preis wird anteilig verrechnet.' },
+  consent: { tone: 'danger', title: 'Bitte bestätige die Hinweise', text: 'Setz das Häkchen zum Widerrufsrecht, damit wir mit dem Abo gleich starten können.' },
   error: { tone: 'danger', title: 'Das hat nicht geklappt', text: 'Bitte versuche es noch einmal. Wenn es wieder scheitert, melde dich bei uns.' },
 };
 
@@ -38,6 +41,18 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
           </p>
           <form action={active ? '/api/subscription' : '/api/checkout'} method="post" className="space-y-8">
             <FrequencyPicker value={preselect} />
+            {!active && (
+              <div className="space-y-3 text-sm text-ink-muted">
+                <p>Preise pro Monat, monatlich kündbar. {VAT_NOTE} Es gelten unsere <Link href="/agb" className="font-medium text-ink underline underline-offset-4">AGB</Link>.</p>
+                <label className="flex items-start gap-3">
+                  <input type="checkbox" name="consent" required className="mt-1 h-4 w-4 flex-shrink-0" />
+                  <span>
+                    Ich verlange ausdrücklich, dass Stellen-Scan schon vor Ablauf der Widerrufsfrist mit dem Abo beginnt. Mir ist bekannt, dass ich bei einem
+                    Widerruf einen Anteil für die bis dahin erbrachten Leistungen zahle. <Link href="/agb#widerruf" className="font-medium text-ink underline underline-offset-4">Widerrufsbelehrung</Link>
+                  </span>
+                </label>
+              </div>
+            )}
             <button type="submit" className="btn btn-primary">{active ? 'Frequenz übernehmen' : 'Weiter zur Zahlung'}</button>
           </form>
           {!active && <p className="mt-4 text-xs text-ink-subtle">Zahlung über Stripe: Karte, SEPA-Lastschrift und weitere Methoden.</p>}
@@ -60,6 +75,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
             <button type="submit" className="btn btn-md btn-secondary w-full">Zahlung, Rechnungen, Kündigung</button>
           </form>
         )}
+        {active && <p className="mt-4 text-center text-sm"><Link href="/kuendigen" className="text-ink-muted underline underline-offset-4 hover:text-ink">Verträge hier kündigen</Link></p>}
       </aside>
     </div>
   );

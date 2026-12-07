@@ -296,3 +296,42 @@ revoke update on public.user_postings from authenticated, anon;
 grant update (status) on public.user_postings to authenticated;
 revoke update on public.user_employers from authenticated, anon;
 grant update (active) on public.user_employers to authenticated;
+
+-- ---------------------------------------------------------------- Kontakt und Kündigung (§ 312k BGB)
+create table if not exists public.contact_messages (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  name        text not null,
+  email       text not null,
+  message     text not null,
+  ip_hash     text
+);
+
+create table if not exists public.cancellations (
+  id            uuid primary key default gen_random_uuid(),
+  received_at   timestamptz not null default now(),
+  name          text not null,
+  email         text not null,
+  kind          text not null check (kind in ('ordentlich', 'ausserordentlich')),
+  reason        text,
+  wanted_date   date,               -- null = zum nächstmöglichen Zeitpunkt
+  details       text,
+  user_id       uuid references auth.users (id) on delete set null,
+  effective_at  timestamptz,        -- Vertragsende, wenn automatisch umgesetzt
+  status        text not null default 'received' check (status in ('received', 'applied', 'no_contract', 'manual', 'error')),
+  ip_hash       text
+);
+
+alter table public.contact_messages enable row level security;
+alter table public.cancellations   enable row level security;
+-- keine Policies: nur der Server (Service-Rolle) liest und schreibt
+
+create index if not exists cancellations_ip_idx on public.cancellations (ip_hash, received_at);
+create index if not exists contact_messages_ip_idx on public.contact_messages (ip_hash, created_at);
+
+create or replace function public.user_id_by_email(p_email text)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select id from auth.users where lower(email) = lower(trim(p_email)) limit 1;
+$$;
+revoke all on function public.user_id_by_email(text) from public, anon, authenticated;
+grant execute on function public.user_id_by_email(text) to service_role;

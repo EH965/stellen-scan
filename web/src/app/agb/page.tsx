@@ -1,17 +1,223 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import LegalPage, { Field, Gap, Section } from '@/components/LegalPage';
+import { LEGAL, VAT_NOTE } from '@/lib/legal';
+import { PLANS } from '@/lib/plans';
 
-export const metadata: Metadata = { title: 'AGB und Widerrufsbelehrung', robots: { index: false } };
+export const metadata: Metadata = {
+  title: 'AGB und Widerrufsbelehrung',
+  description: 'Allgemeine Geschäftsbedingungen, Widerrufsbelehrung und Muster-Widerrufsformular von Stellen-Scan.',
+  alternates: { canonical: '/agb' },
+};
 
-export default function Page() {
+const TOC = [
+  ['geltung', 'Geltungsbereich und Anbieter'],
+  ['leistung', 'Leistungen'],
+  ['konto', 'Konto'],
+  ['vertrag', 'Vertragsschluss'],
+  ['preise', 'Preise und Zahlung'],
+  ['laufzeit', 'Laufzeit und Kündigung'],
+  ['pflichten', 'Pflichten der Nutzer'],
+  ['verfuegbarkeit', 'Verfügbarkeit'],
+  ['haftung', 'Haftung'],
+  ['aenderungen', 'Änderungen'],
+  ['schluss', 'Schlussbestimmungen'],
+  ['widerruf', 'Widerrufsbelehrung'],
+  ['formular', 'Muster-Widerrufsformular'],
+];
+
+function Address() {
   return (
-    <div className="section">
-      <div className="mx-auto max-w-3xl">
-        <h1 className="text-4xl font-bold tracking-tight">AGB und Widerrufsbelehrung</h1>
-        <div className="mt-8 rounded-lg bg-warning-soft p-5">
-          <p className="font-bold">Noch nicht ausgefüllt</p>
-          <p className="mt-1 text-sm text-ink-muted">Dieser Text muss vor dem Start ersetzt werden. Enthalten sein müssen: Leistungsbeschreibung des Abos, Laufzeit und Kündigung, Preise, Widerrufsrecht für digitale Dienstleistungen, Haftung.</p>
+    <>
+      <Field value={LEGAL.owner} label="Name" />
+      {LEGAL.tradeName && <>, {LEGAL.tradeName}</>}, <Field value={LEGAL.street} label="Straße" />, <Field value={LEGAL.zip} label="PLZ" />{' '}
+      <Field value={LEGAL.city} label="Ort" />, E-Mail: <Field value={LEGAL.email} label="E-Mail" />
+    </>
+  );
+}
+
+export default function AgbPage() {
+  return (
+    <LegalPage title="AGB und Widerrufsbelehrung" intro={<p>Die wichtigsten Punkte kurz: Der Startscan ist kostenlos. Das Abo kostet einen festen Betrag pro Monat und ist jederzeit zum Ende des bezahlten Monats kündbar, auch online über <Link href="/kuendigen" className="font-medium text-ink underline underline-offset-4">Verträge hier kündigen</Link>.</p>}>
+      <nav aria-label="Inhalt" className="mt-10 rounded-lg border border-line bg-surface-muted p-6">
+        <p className="text-sm font-semibold text-ink">Inhalt</p>
+        <ol className="mt-3 grid gap-1.5 text-sm sm:grid-cols-2">
+          {TOC.map(([id, label], i) => (
+            <li key={id}><a href={`#${id}`} className="text-ink-muted hover:text-ink">{i < 11 ? `§ ${i + 1} ` : ''}{label}</a></li>
+          ))}
+        </ol>
+      </nav>
+
+      <Section id="geltung" title="§ 1 Geltungsbereich und Anbieter">
+        <p>
+          Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge über die Nutzung von Stellen-Scan unter stellen-scan.de. Anbieter ist <Address />{' '}
+          (im Folgenden „wir“). Abweichende Bedingungen der Nutzer gelten nicht.
+        </p>
+        <p>Unser Angebot richtet sich an Verbraucher und Unternehmer. Vertragssprache ist Deutsch.</p>
+      </Section>
+
+      <Section id="leistung" title="§ 2 Leistungen">
+        <p>
+          Stellen-Scan sucht anhand des Suchprofils (Rollen, Ort, Umkreis und weitere Angaben) Arbeitgeber in der Region und liest deren öffentlich
+          zugängliche Karriereseiten sowie öffentliche Stellenbörsen aus. Passende Stellen werden im Dashboard angezeigt und im Abo per E-Mail gemeldet.
+        </p>
+        <ul>
+          <li><strong>Startscan:</strong> Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch und zeigen die Ergebnisse im Dashboard.</li>
+          <li><strong>Abo:</strong> Wir prüfen die Karriereseiten der ausgewählten Firmen regelmäßig in der gewählten Frequenz und schicken neue passende Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.</li>
+        </ul>
+        <p>
+          Wir bemühen uns um vollständige und passende Ergebnisse, schulden aber keinen bestimmten Erfolg: Wir können nicht garantieren, dass jede offene
+          Stelle gefunden wird, dass Angaben der Arbeitgeber richtig und aktuell sind oder dass eine Bewerbung erfolgreich ist. Die Einordnung von Stellen
+          erfolgt teilweise automatisch mithilfe von KI und kann im Einzelfall danebenliegen. Wir vermitteln keine Arbeitsverhältnisse und sind nicht
+          Vertragspartner von Arbeitgebern.
+        </p>
+      </Section>
+
+      <Section id="konto" title="§ 3 Konto">
+        <p>
+          Für die Nutzung ist ein Konto mit gültiger E-Mail-Adresse nötig. Die Zugangsdaten sind geheim zu halten. Ein Konto ist persönlich und nicht
+          übertragbar. Du kannst dein Konto jederzeit löschen lassen; ein laufendes Abo ist davon getrennt zu kündigen.
+        </p>
+      </Section>
+
+      <Section id="vertrag" title="§ 4 Vertragsschluss">
+        <p>
+          Mit der Registrierung kommt ein kostenloser Nutzungsvertrag über den Startscan und das Dashboard zustande. Das Abo schließt du im Bereich „Abo“ ab:
+          Du wählst eine Frequenz, bestätigst die Hinweise zum Widerrufsrecht und wirst zum Zahlungsdienst Stripe weitergeleitet. Dort prüfst du deine Angaben
+          und gibst mit dem Klick auf die Bestellschaltfläche ein verbindliches Angebot ab. Der Vertrag kommt zustande, wenn wir die Zahlung annehmen; das
+          bestätigen wir auf der Seite und per E-Mail.
+        </p>
+        <p>Den Vertragstext speichern wir nicht gesondert. Diese AGB kannst du jederzeit hier abrufen, drucken oder speichern.</p>
+      </Section>
+
+      <Section id="preise" title="§ 5 Preise und Zahlung">
+        <ul>
+          {PLANS.map((p) => (
+            <li key={p.frequency}><strong>{p.name}</strong> ({p.schedule}): {p.price} pro Monat</li>
+          ))}
+        </ul>
+        <p>{VAT_NOTE || <Gap>Hinweis zur Umsatzsteuer: Kleinunternehmer nach § 19 UStG oder inklusive Umsatzsteuer</Gap>}</p>
+        <p>
+          Der Preis wird monatlich im Voraus über Stripe abgerechnet, zuerst bei Abschluss und danach jeweils zum Beginn eines neuen Monats. Du kannst die
+          Zahlungsarten nutzen, die Stripe im Bestellvorgang anbietet. Rechnungen findest du im Kundenportal unter „Abo“.
+        </p>
+        <p>
+          Wechselst du während eines Monats die Frequenz, gilt die neue Frequenz ab dem nächsten Lauf. Der Preisunterschied wird für den Rest des Monats
+          anteilig verrechnet.
+        </p>
+      </Section>
+
+      <Section id="laufzeit" title="§ 6 Laufzeit und Kündigung">
+        <p>
+          Das Abo läuft jeweils einen Monat und verlängert sich automatisch um einen weiteren Monat, wenn es nicht gekündigt wird. Du kannst jederzeit zum
+          Ende des laufenden Monats kündigen, ohne Frist. Bis dahin bleibt der Dienst nutzbar; bereits gezahlte Beträge für den laufenden Monat werden nicht
+          anteilig erstattet.
+        </p>
+        <p>Kündigen kannst du</p>
+        <ul>
+          <li>online über <Link href="/kuendigen">Verträge hier kündigen</Link> (auch ohne Anmeldung),</li>
+          <li>im Dashboard unter „Abo“ über das Kundenportal oder</li>
+          <li>per E-Mail an <Field value={LEGAL.email} label="E-Mail" />.</li>
+        </ul>
+        <p>
+          Das Recht beider Seiten zur außerordentlichen Kündigung aus wichtigem Grund bleibt unberührt. Ein wichtiger Grund für uns liegt insbesondere vor, wenn
+          der Dienst missbräuchlich genutzt wird (§ 7) oder du mit der Zahlung von zwei Monatsbeiträgen in Verzug bist.
+        </p>
+      </Section>
+
+      <Section id="pflichten" title="§ 7 Pflichten der Nutzer">
+        <p>Bitte mach im Suchprofil nur zutreffende Angaben. Nicht erlaubt ist insbesondere,</p>
+        <ul>
+          <li>den Dienst automatisiert abzufragen, die Ergebnisse systematisch auszulesen oder weiterzuverkaufen,</li>
+          <li>den Zugang mit anderen zu teilen oder mehrere Konten anzulegen, um Begrenzungen zu umgehen,</li>
+          <li>als eigene Firma Seiten einzutragen, deren Abruf rechtswidrig wäre oder Dritte schädigen könnte.</li>
+        </ul>
+      </Section>
+
+      <Section id="verfuegbarkeit" title="§ 8 Verfügbarkeit">
+        <p>
+          Wir halten den Dienst so gut wie möglich erreichbar, können aber keine ständige Verfügbarkeit zusagen. Wartungen, Störungen bei Dienstleistern und
+          Änderungen an den Karriereseiten der Arbeitgeber können dazu führen, dass ein Lauf ausfällt, sich verschiebt oder einzelne Seiten zeitweise nicht
+          gelesen werden können. Fällt ein Lauf aus, holen wir ihn nach Möglichkeit nach.
+        </p>
+      </Section>
+
+      <Section id="haftung" title="§ 9 Haftung">
+        <p>
+          Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit, bei der Verletzung von Leben, Körper oder Gesundheit, nach dem Produkthaftungsgesetz
+          und soweit wir eine Garantie übernommen haben.
+        </p>
+        <p>
+          Bei leichter Fahrlässigkeit haften wir nur für die Verletzung wesentlicher Vertragspflichten, also solcher Pflichten, deren Erfüllung die
+          ordnungsgemäße Durchführung des Vertrags erst ermöglicht und auf deren Einhaltung du regelmäßig vertrauen darfst. In diesem Fall ist die Haftung
+          auf den vorhersehbaren, vertragstypischen Schaden begrenzt. Im Übrigen ist die Haftung bei leichter Fahrlässigkeit ausgeschlossen.
+        </p>
+        <p>Für Inhalte der Stellenanzeigen und der verlinkten Seiten von Arbeitgebern sind diese selbst verantwortlich.</p>
+      </Section>
+
+      <Section id="aenderungen" title="§ 10 Änderungen">
+        <p>
+          Wir können den Dienst weiterentwickeln, solange der vereinbarte Kern der Leistung erhalten bleibt. Änderungen dieser AGB oder der Preise eines
+          laufenden Abos teilen wir mindestens sechs Wochen vorher per E-Mail mit. Sie gelten nur, wenn du ausdrücklich zustimmst. Stimmst du nicht zu, läuft
+          das Abo zu den bisherigen Bedingungen weiter; beide Seiten können es dann zum Monatsende kündigen.
+        </p>
+      </Section>
+
+      <Section id="schluss" title="§ 11 Schlussbestimmungen">
+        <p>
+          Es gilt das Recht der Bundesrepublik Deutschland unter Ausschluss des UN-Kaufrechts. Bist du Verbraucher, gilt diese Rechtswahl nur, soweit dir
+          dadurch nicht der Schutz zwingender Vorschriften des Staates entzogen wird, in dem du deinen gewöhnlichen Aufenthalt hast.
+        </p>
+        <p>
+          Wir sind nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen. Datenschutz:
+          siehe <Link href="/datenschutz">Datenschutzerklärung</Link>.
+        </p>
+        <p>Sollte eine Bestimmung dieser AGB unwirksam sein, bleiben die übrigen Bestimmungen wirksam.</p>
+      </Section>
+
+      <Section id="widerruf" title="Widerrufsbelehrung">
+        <p className="text-sm">Für Verbraucher gilt das folgende Widerrufsrecht. Die Belehrung folgt dem gesetzlichen Muster und ist daher in der Sie-Form gehalten.</p>
+        <h3>Widerrufsrecht</h3>
+        <p>Sie haben das Recht, binnen vierzehn Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen.</p>
+        <p>Die Widerrufsfrist beträgt vierzehn Tage ab dem Tag des Vertragsabschlusses.</p>
+        <p>
+          Um Ihr Widerrufsrecht auszuüben, müssen Sie uns (<Address />) mittels einer eindeutigen Erklärung (z. B. ein mit der Post versandter Brief oder
+          E-Mail) über Ihren Entschluss, diesen Vertrag zu widerrufen, informieren. Sie können dafür das beigefügte Muster-Widerrufsformular verwenden, das
+          jedoch nicht vorgeschrieben ist.
+        </p>
+        <p>Zur Wahrung der Widerrufsfrist reicht es aus, dass Sie die Mitteilung über die Ausübung des Widerrufsrechts vor Ablauf der Widerrufsfrist absenden.</p>
+        <h3>Folgen des Widerrufs</h3>
+        <p>
+          Wenn Sie diesen Vertrag widerrufen, haben wir Ihnen alle Zahlungen, die wir von Ihnen erhalten haben, einschließlich der Lieferkosten (mit Ausnahme
+          der zusätzlichen Kosten, die sich daraus ergeben, dass Sie eine andere Art der Lieferung als die von uns angebotene, günstigste Standardlieferung
+          gewählt haben), unverzüglich und spätestens binnen vierzehn Tagen ab dem Tag zurückzuzahlen, an dem die Mitteilung über Ihren Widerruf dieses
+          Vertrags bei uns eingegangen ist. Für diese Rückzahlung verwenden wir dasselbe Zahlungsmittel, das Sie bei der ursprünglichen Transaktion eingesetzt
+          haben, es sei denn, mit Ihnen wurde ausdrücklich etwas anderes vereinbart; in keinem Fall werden Ihnen wegen dieser Rückzahlung Entgelte berechnet.
+        </p>
+        <p>
+          Haben Sie verlangt, dass die Dienstleistungen während der Widerrufsfrist beginnen sollen, so haben Sie uns einen angemessenen Betrag zu zahlen, der
+          dem Anteil der bis zu dem Zeitpunkt, zu dem Sie uns von der Ausübung des Widerrufsrechts hinsichtlich dieses Vertrags unterrichten, bereits
+          erbrachten Dienstleistungen im Vergleich zum Gesamtumfang der im Vertrag vorgesehenen Dienstleistungen entspricht.
+        </p>
+        <p className="text-sm">Ende der Widerrufsbelehrung</p>
+      </Section>
+
+      <Section id="formular" title="Muster-Widerrufsformular">
+        <p className="text-sm">(Wenn Sie den Vertrag widerrufen wollen, dann füllen Sie bitte dieses Formular aus und senden Sie es zurück.)</p>
+        <div className="rounded-lg border border-line p-5">
+          <p>An <Address /></p>
+          <p>
+            Hiermit widerrufe(n) ich/wir (*) den von mir/uns (*) abgeschlossenen Vertrag über den Kauf der folgenden Waren (*)/die Erbringung der folgenden
+            Dienstleistung (*)
+          </p>
+          <p>Bestellt am (*)/erhalten am (*)</p>
+          <p>Name des/der Verbraucher(s)</p>
+          <p>Anschrift des/der Verbraucher(s)</p>
+          <p>Unterschrift des/der Verbraucher(s) (nur bei Mitteilung auf Papier)</p>
+          <p>Datum</p>
+          <p className="text-sm">(*) Unzutreffendes streichen.</p>
         </div>
-      </div>
-    </div>
+      </Section>
+    </LegalPage>
   );
 }

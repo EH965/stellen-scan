@@ -11,6 +11,9 @@ export async function POST(request: NextRequest) {
 
   const form = await request.formData();
   const frequency = String(form.get('frequency') ?? '') as Frequency;
+  // Ausdrückliches Verlangen des sofortigen Beginns samt Kenntnis der Wertersatzpflicht (§ 356 Abs. 4, § 357a Abs. 2 BGB)
+  if (form.get('consent') !== 'on') return back('consent');
+  const consentAt = new Date().toISOString();
 
   // Nur lokal zum Testen, solange Stripe nicht eingerichtet ist: Abo ohne Zahlung als Freizugang freischalten und
   // die erste Prüfung gleich fällig machen. In Produktion (oder sobald ein Stripe-Schlüssel da ist) nie.
@@ -51,7 +54,9 @@ export async function POST(request: NextRequest) {
       customer: customerId,
       client_reference_id: user.id,
       line_items: [{ price, quantity: 1 }],
-      subscription_data: { metadata: { user_id: user.id } },
+      subscription_data: { metadata: { user_id: user.id, early_start_consent_at: consentAt } },
+      metadata: { user_id: user.id, early_start_consent_at: consentAt },
+      custom_text: { submit: { message: 'Monatlich kündbar. Du hast verlangt, dass das Abo sofort beginnt; bei einem Widerruf zahlst du anteilig für die erbrachte Zeit.' } },
       allow_promotion_codes: true,
       billing_address_collection: 'auto',
       locale: 'de',

@@ -20,7 +20,7 @@ const TOC = [
   ['zahlung', 'Abo und Zahlung'],
   ['cookies', 'Cookies und lokale Speicherung'],
   ['quellen', 'Öffentliche Datenquellen und Firmenlogos'],
-  ['kontakt', 'Kontakt per E-Mail'],
+  ['kontakt', 'Kontakt und Kündigung'],
   ['empfaenger', 'Empfänger und Übermittlung in Drittländer'],
   ['dauer', 'Speicherdauer'],
   ['rechte', 'Deine Rechte'],
@@ -186,11 +186,23 @@ export default function DatenschutzPage() {
         </p>
       </Section>
 
-      <Section id="kontakt" title="11. Kontakt per E-Mail">
+      <Section id="kontakt" title="11. Kontakt und Kündigung">
         <p>
-          Wenn du uns schreibst, verarbeiten wir deine Adresse und deine Nachricht, um dir zu antworten. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO, wenn es
-          um deinen Vertrag geht, sonst unser berechtigtes Interesse an der Beantwortung von Anfragen (Art. 6 Abs. 1 lit. f DSGVO). Wir löschen die Nachrichten,
-          wenn die Anfrage erledigt ist und keine Aufbewahrungspflicht besteht.
+          Wenn du uns per E-Mail oder über das <Link href="/kontakt">Kontaktformular</Link> schreibst, verarbeiten wir deinen Namen, deine Adresse und deine
+          Nachricht, um dir zu antworten. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO, wenn es um deinen Vertrag geht, sonst unser berechtigtes Interesse an
+          der Beantwortung von Anfragen (Art. 6 Abs. 1 lit. f DSGVO). Wir löschen die Nachrichten, wenn die Anfrage erledigt ist und keine Aufbewahrungspflicht
+          besteht, spätestens nach zwei Jahren.
+        </p>
+        <p>
+          Wenn du über <Link href="/kuendigen">Verträge hier kündigen</Link> kündigst, speichern wir die Angaben aus dem Formular (Name, E-Mail-Adresse, Art und
+          Zeitpunkt der Kündigung, gegebenenfalls Grund und weitere Angaben) zusammen mit Datum und Uhrzeit des Eingangs. Wir brauchen sie, um die Kündigung
+          umzusetzen, sie dir zu bestätigen und sie nachweisen zu können (Art. 6 Abs. 1 lit. b und c DSGVO, § 312k BGB). Die Bestätigung schicken wir über
+          Resend an die angegebene Adresse. Die Daten bewahren wir bis zum Ablauf der Verjährungsfrist auf, in der Regel drei Jahre nach Ende des Jahres der
+          Kündigung.
+        </p>
+        <p>
+          Zum Schutz vor Missbrauch speichern wir bei beiden Formularen zusätzlich einen verkürzten, nicht rückrechenbaren Wert deiner IP-Adresse (Hash) für
+          höchstens 30 Tage (Art. 6 Abs. 1 lit. f DSGVO).
         </p>
       </Section>
 
@@ -219,6 +231,7 @@ export default function DatenschutzPage() {
           <li><strong>Konto, Suchprofil und Ergebnisse:</strong> solange dein Konto besteht. Wenn du dein Konto löschst, löschen wir diese Daten innerhalb von 30 Tagen.</li>
           <li><strong>Abo- und Rechnungsdaten:</strong> so lange, wie es gesetzliche Aufbewahrungspflichten verlangen (je nach Unterlage bis zu zehn Jahre nach Ende des Kalenderjahres).</li>
           <li><strong>Server-Logdateien:</strong> in der Regel höchstens 30 Tage.</li>
+          <li><strong>Kontaktanfragen:</strong> bis die Anfrage erledigt ist, höchstens zwei Jahre. <strong>Kündigungen:</strong> drei Jahre nach Ende des Jahres der Kündigung.</li>
           <li><strong>Daten bei OpenAI:</strong> höchstens 30 Tage zur Missbrauchserkennung.</li>
         </ul>
       </Section>

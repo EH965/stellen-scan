@@ -22,7 +22,7 @@ export default function Footer() {
           <div>
             <h2 className="mb-4 text-lg font-semibold">Rechtliches</h2>
             <ul className="space-y-3 text-sm">
-              {[['/impressum', 'Impressum'], ['/datenschutz', 'Datenschutz'], ['/agb', 'AGB und Widerruf']].map(([href, label]) => (
+              {[['/impressum', 'Impressum'], ['/datenschutz', 'Datenschutz'], ['/agb', 'AGB und Widerruf'], ['/kontakt', 'Kontakt'], ['/kuendigen', 'Verträge hier kündigen']].map(([href, label]) => (
                 <li key={href}><Link href={href} className="text-ink-inverse-muted transition-colors hover:text-ink-inverse">{label}</Link></li>
               ))}
             </ul>

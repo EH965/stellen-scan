@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import LegalPage, { Field, Section } from '@/components/LegalPage';
 import { LEGAL } from '@/lib/legal';
 
@@ -14,6 +15,7 @@ export default function ImpressumPage() {
       <Section title="Angaben gemäß § 5 DDG">
         <p>
           <strong><Field value={LEGAL.owner} label="Name bzw. Firmenname" /></strong>
+          {LEGAL.tradeName && <><br />{LEGAL.tradeName}</>}
           {LEGAL.representative && <><br />{LEGAL.representative}</>}
           <br />
           <Field value={LEGAL.street} label="Straße und Hausnummer" />
@@ -28,7 +30,8 @@ export default function ImpressumPage() {
         <p>
           E-Mail: {LEGAL.email ? <a href={`mailto:${LEGAL.email}`}>{LEGAL.email}</a> : <Field value="" label="E-Mail-Adresse" />}
           <br />
-          Telefon: <Field value={LEGAL.phone} label="Telefonnummer" />
+          Kontaktformular: <Link href="/kontakt">stellen-scan.de/kontakt</Link>
+          {LEGAL.phone && <><br />Telefon: {LEGAL.phone}</>}
         </p>
       </Section>
 
