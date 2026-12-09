@@ -9,6 +9,14 @@ import { fetchPublic } from '@/lib/safe-fetch';
  * 404, wenn beides fehlt; die Liste zeigt dann ein Gebäude-Symbol.
  */
 async function loadImage(url: string) {
+  // Manche Seiten betten ihr Logo direkt ein (data:image/png;base64,…): ohne Abruf auslesen, nur Rastergrafiken
+  const inline = url.match(/^data:(image\/(?:png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon));base64,([A-Za-z0-9+/=]+)$/);
+  if (inline) {
+    const body = Buffer.from(inline[2], 'base64');
+    if (body.byteLength > 300_000 || body.byteLength < 50) return null;
+    return { body: new Uint8Array(body).buffer, type: inline[1] };
+  }
+  if (url.startsWith('data:')) return null;
   try {
     const { res } = await fetchPublic(url, { timeoutMs: 8_000, accept: 'image/*' });
     const type = res.headers.get('content-type') ?? '';

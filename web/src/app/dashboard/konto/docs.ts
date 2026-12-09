@@ -4,7 +4,7 @@ export const BUCKET = 'unterlagen';
 export const DOC_KINDS = ['lebenslauf', 'anschreiben'] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 export const MAX_BYTES = 5 * 1024 * 1024;
-export const MAX_LETTERS = 10;
+export const MAX_LETTERS = 3;
 
 /** Anzeigename aus dem gespeicherten Namen (ohne vorangestellten Zeitstempel). */
 export function displayName(stored: string) {

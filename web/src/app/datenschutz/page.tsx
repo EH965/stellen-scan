@@ -93,6 +93,19 @@ export default function DatenschutzPage() {
           in Frankfurt am Main (Deutschland). Supabase ist unser Auftragsverarbeiter. Der Zugriff ist so eingerichtet, dass jede Person nur ihre eigenen Daten
           sehen und ändern kann.
         </p>
+        <p>
+          <strong>Unterlagen (freiwillig):</strong> Unter „Konto“ kannst du einen Lebenslauf und bis zu drei Anschreiben hochladen. Wir speichern diese
+          Dateien in einem nicht öffentlichen Speicher von Supabase in Frankfurt am Main; nur du kommst nach der Anmeldung an sie heran. Wir werten sie derzeit
+          nicht aus und geben sie nicht weiter, auch nicht an Arbeitgeber oder an OpenAI. Sollten wir sie später für eine Funktion nutzen, etwa für Entwürfe
+          von Anschreiben, beschreiben wir das vorher hier, und du entscheidest selbst, ob du die Funktion nutzt. Rechtsgrundlage ist die Erfüllung des
+          Nutzungsvertrags (Art. 6 Abs. 1 lit. b DSGVO). Enthalten deine Unterlagen besondere Kategorien von Daten (etwa Angaben zur Gesundheit, Religion oder
+          ein Foto, aus dem solche Angaben hervorgehen), verarbeiten wir sie aufgrund deiner ausdrücklichen Einwilligung, die du mit dem Hochladen erteilst
+          (Art. 9 Abs. 2 lit. a DSGVO). Du kannst die Dateien jederzeit selbst löschen.
+        </p>
+        <p>
+          <strong>Konto löschen:</strong> Du kannst dein Konto unter „Konto“ jederzeit selbst löschen. Dabei beenden wir ein laufendes Abo und löschen
+          Suchprofil, Firmenliste, Ergebnisse und Unterlagen.
+        </p>
       </Section>
 
       <Section id="suchprofil" title="5. Suchprofil und Stellenscan">
@@ -229,6 +242,7 @@ export default function DatenschutzPage() {
       <Section id="dauer" title="13. Speicherdauer">
         <ul>
           <li><strong>Konto, Suchprofil und Ergebnisse:</strong> solange dein Konto besteht. Wenn du dein Konto löschst, löschen wir diese Daten innerhalb von 30 Tagen.</li>
+          <li><strong>Lebenslauf und Anschreiben:</strong> bis du sie löschst, spätestens mit der Löschung deines Kontos.</li>
           <li><strong>Abo- und Rechnungsdaten:</strong> so lange, wie es gesetzliche Aufbewahrungspflichten verlangen (je nach Unterlage bis zu zehn Jahre nach Ende des Kalenderjahres).</li>
           <li><strong>Server-Logdateien:</strong> in der Regel höchstens 30 Tage.</li>
           <li><strong>Kontaktanfragen:</strong> bis die Anfrage erledigt ist, höchstens zwei Jahre. <strong>Kündigungen:</strong> drei Jahre nach Ende des Jahres der Kündigung.</li>

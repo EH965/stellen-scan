@@ -109,7 +109,7 @@ export default async function AccountPage() {
       <section className="card sm:p-7" aria-labelledby="konto-unterlagen">
         <h2 id="konto-unterlagen" className="text-lg font-bold">Unterlagen</h2>
         <p className="mt-1 text-sm text-ink-muted">
-          Dein Lebenslauf und Anschreiben, die du schon geschrieben hast. Nur du siehst sie; wir geben sie nicht weiter. Du kannst sie jederzeit löschen.
+          Dein Lebenslauf und Anschreiben, die du schon geschrieben hast. Nur du siehst sie; wir geben sie nicht weiter und du kannst sie jederzeit löschen. Mehr dazu in der{' '}<Link href="/datenschutz#konto" className="font-semibold text-ink underline underline-offset-2">Datenschutzerklärung</Link>.
         </p>
 
         <h3 className="mb-3 mt-6 text-sm font-semibold">Lebenslauf</h3>

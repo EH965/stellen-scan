@@ -8,6 +8,7 @@ const tabs = [
   { href: '/dashboard/firmen', label: 'Firmen' },
   { href: '/dashboard/profil', label: 'Suchprofil' },
   { href: '/dashboard/abo', label: 'Abo & Zahlung' },
+  { href: '/dashboard/konto', label: 'Konto' },
 ];
 
 export default function DashboardTabs() {

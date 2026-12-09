@@ -1,24 +1,36 @@
 import { Check } from 'lucide-react';
 import { PLANS, type Frequency } from '@/lib/plans';
 
-export default function FrequencyPicker({ value }: { value?: Frequency }) {
-  const selected = value ?? 'every3';
+/**
+ * Auswahl des Abos als drei Karten mit Termin, Preis und Leistungen.
+ * `current` markiert das laufende Abo ("Dein Abo"); ausgewählt ist anfangs `value`.
+ */
+export default function FrequencyPicker({ value, current, legend = 'Wie oft sollen wir prüfen?' }: { value?: Frequency; current?: Frequency; legend?: string }) {
+  const selected = value ?? current ?? 'every3';
   return (
     <fieldset>
-      <legend className="label mb-3">Wie oft sollen wir prüfen?</legend>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <legend className="label mb-3">{legend}</legend>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {[...PLANS].reverse().map((p) => (
           <label
             key={p.frequency}
-            className="group flex cursor-pointer flex-col gap-1 rounded-lg border border-line-control bg-surface-raised p-4 transition-colors hover:border-ink has-[:checked]:border-primary has-[:checked]:bg-primary has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
+            className="group relative flex cursor-pointer flex-col rounded-lg border border-line-control bg-surface-raised p-5 transition-colors hover:border-ink has-[:checked]:border-ink has-[:checked]:shadow-[0_0_0_1px_var(--ink)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
           >
             <input type="radio" name="frequency" value={p.frequency} defaultChecked={p.frequency === selected} className="sr-only" />
-            <span className="flex items-center justify-between font-semibold text-ink group-has-[:checked]:text-primary-on">
-              {p.name}
-              <Check className="hidden h-4 w-4 group-has-[:checked]:block" aria-hidden="true" />
+            <span className="flex items-start justify-between gap-3">
+              <span className="font-bold text-ink">{p.name}</span>
+              <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-[1.5px] border-line-control group-has-[:checked]:border-ink group-has-[:checked]:bg-ink">
+                <Check className="hidden h-3 w-3 text-ink-inverse group-has-[:checked]:block" strokeWidth={3} aria-hidden="true" />
+              </span>
             </span>
-            <span className="text-sm text-ink-muted group-has-[:checked]:text-primary-on">{p.schedule}.</span>
-            <span className="mt-2 text-sm font-semibold text-ink group-has-[:checked]:text-primary-on">{p.price} / Monat</span>
+            <span className="mt-1 text-sm text-ink-muted">{p.schedule}</span>
+            <span className="mt-4 text-2xl font-bold tracking-tight text-ink">{p.price}<span className="text-sm font-normal text-ink-muted"> / Monat</span></span>
+            <ul className="mt-4 space-y-1.5 border-t border-line pt-4 text-sm text-ink-muted">
+              {p.features.map((f) => <li key={f}>{f}</li>)}
+            </ul>
+            {p.frequency === current
+              ? <span className="absolute -top-2.5 left-4 rounded-full bg-ink px-2.5 py-0.5 text-xs font-semibold text-ink-inverse">Dein Abo</span>
+              : p.featured && !current && <span className="absolute -top-2.5 left-4 rounded-full bg-silver-soft px-2.5 py-0.5 text-xs font-semibold text-ink">Beliebt</span>}
           </label>
         ))}
       </div>
