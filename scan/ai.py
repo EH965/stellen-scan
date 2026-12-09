@@ -172,13 +172,30 @@ INDUSTRY_SCOPE = {
 }
 
 
+# Öffentliche Stellenseiten der Bewerbersysteme, die kleine Firmen und Start-ups nutzen. Dort stehen Firmen, die auf
+# keiner Jobbörse und in keiner Rangliste auftauchen (z. B. Robotik-Start-ups mit Ashby oder Personio).
+ATS_SITES = ["jobs.ashbyhq.com", "jobs.personio.de", "jobs.personio.com", "join.com/companies", "jobs.lever.co",
+             "boards.greenhouse.io", "job-boards.greenhouse.io", "recruitee.com", "softgarden.io",
+             "jobs.smartrecruiters.com", "teamtailor.com"]
+
+
 def research_industry(industry: str, place: str, radius: int, known: list[str], searches: int, limit: int = 40,
-                      niche: bool = False, towns: list[str] | None = None) -> list[dict]:
+                      niche: bool = False, towns: list[str] | None = None, ats: bool = False) -> list[dict]:
     """Arbeitgeber einer Branche im Umkreis, unabhängig von einzelnen Rollen. Das Ergebnis kommt in den gemeinsamen
-    Firmenkatalog und wird für alle Nutzer in der Region wiederverwendet."""
+    Firmenkatalog und wird für alle Nutzer in der Region wiederverwendet.
+    niche: zweite Suche nach kleinen Firmen. ats: dritte Suche über die Stellenseiten der Bewerbersysteme."""
     schema = _obj({"employers": {"type": "array", "items": _EMP_ITEM}})
     scope = f" ({INDUSTRY_SCOPE[industry]})" if industry in INDUSTRY_SCOPE else ""
-    if niche:  # zweite Suche: was breite Suchen übersehen
+    if ats:
+        places = ", ".join([place] + [t for t in (towns or []) if t.lower() != place.lower()][:12])
+        task = (f"Finde bis zu {limit} Arbeitgeber dieser Branche, deren Stellen auf den öffentlichen Seiten von "
+                f"Bewerbersystemen stehen und die einen Standort in der Region haben. Suche mit site:-Anfragen auf "
+                f"diesen Seiten: {', '.join(ATS_SITES)}, kombiniert mit Orten der Region ({places}) und Begriffen der "
+                f"Branche, zum Beispiel: site:jobs.ashbyhq.com Garching Robotik. Nimm nur Firmen auf, deren "
+                f"Stellenanzeige oder Firmenseite dort einen Ort in der Region nennt. careers_url ist die Übersicht "
+                f"aller Stellen der Firma in diesem Bewerbersystem (z. B. https://jobs.ashbyhq.com/firma), nicht eine "
+                f"einzelne Anzeige.\n")
+    elif niche:  # zweite Suche: was breite Suchen übersehen
         where = f" Suche auch gezielt in diesen Orten: {', '.join(towns)}." if towns else ""
         task = (f"Finde bis zu {limit} kleinere Arbeitgeber dieser Branche mit Standort in der Region, die man über "
                 f"Ranglisten nicht findet: Start-ups, junge Technologiefirmen, Ingenieur- und Konstruktionsbüros, "

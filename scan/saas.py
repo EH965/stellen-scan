@@ -87,6 +87,7 @@ MAX_AI_LOOKUPS = int(os.environ.get("SCAN_MAX_AI_LOOKUPS", 80))     # Karrierese
 RESEARCH_SEARCHES = int(os.environ.get("SCAN_AI_RESEARCH_SEARCHES", 30))  # Websuchen der KI-Recherche je Startscan
 CATALOG_DAYS = 120        # so lange gilt die Recherche einer Branche in einer Region als aktuell
 NICHE = " · Nischen"      # Kennung im Katalog: zweite Recherche je Branche nach kleinen Firmen und Start-ups
+ATS = " · Bewerbersysteme"  # dritte Recherche je Branche: Stellenseiten von Ashby, Personio, JOIN usw. nach Ort
 TOP_FILE = Path(__file__).resolve().parent / "top_arbeitgeber.csv"
 BROWSER_WORKERS = int(os.environ.get("SCAN_BROWSER_WORKERS", 4))
 DRY = False
@@ -687,6 +688,9 @@ def ensure_employers(d: DB, found: dict) -> dict:
     existing = {r["name_norm"]: r for r in get_in(d, "employers", "name_norm", found.keys(), EMP_COLS)}
     new = [{"name": f["name"][:200], "name_norm": key, "city": f.get("city"), "plz": f.get("plz"),
             "website": f.get("website"), "source": f.get("source") or "arbeitsagentur",
+            # Karriereseite aus der Recherche gleich mitnehmen; falsche fallen beim Lesen auf und werden repariert
+            "careers_url": f["careers_url"] if is_real_careers(f.get("careers_url"))
+            and str(f["careers_url"]).startswith(("https://", "http://")) else None,
             "lat": f.get("lat"), "lon": f.get("lon"), "industries": f.get("industries") or [],
             "size": f.get("size") or None, "wikidata_id": f.get("wikidata_id")}
            for key, f in found.items() if key not in existing]
@@ -1151,10 +1155,10 @@ def top_employers(center: tuple, radius: int) -> dict:
 
 
 def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple, radius: int, known: list[str],
-                     niche: list[str] | None = None) -> dict:
+                     niche: list[str] | None = None, ats: list[str] | None = None) -> dict:
     """Branchen, die in dieser Region noch nicht recherchiert sind, mit der KI recherchieren und in den Katalog legen.
     niche: Branchen, für die zusätzlich nach kleinen Firmen, Start-ups und Ingenieurbüros gesucht wird."""
-    jobs = [(i, False) for i in industries] + [(i, True) for i in (niche or [])]
+    jobs = [(i, "") for i in industries] + [(i, NICHE) for i in (niche or [])] + [(i, ATS) for i in (ats or [])]
     if not jobs:
         return {}
     per = max(4, RESEARCH_SEARCHES // len(jobs))
@@ -1163,9 +1167,10 @@ def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple,
              if p.get("ort") and not str(p["ort"]).isdigit() and 2 <= (p.get("km") or 0) <= radius][:15]
 
     def one(job):
-        industry, small = job
+        industry, mode = job
         try:
-            found = ai.research_industry(industry, place, max(radius, 25), known, searches=per, niche=small, towns=towns)
+            found = ai.research_industry(industry, place, max(radius, 25), known, searches=per, niche=mode == NICHE,
+                                         towns=towns, ats=mode == ATS)
         except Exception as e:  # noqa: BLE001
             print(f"  Recherche {industry} übersprungen: {e}")
             return job, {}
@@ -1179,15 +1184,15 @@ def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple,
             if km is not None and km > max(radius, 25) * 1.2:
                 continue
             out[key] = {"name": e["name"], "city": e.get("city") or None, "website": e.get("website") or None,
-                        "careers_url": e.get("careers_url") or None, "size": e.get("size") or None, "km": km,
+                        "careers_url": D.board_root(e.get("careers_url")) or None, "size": e.get("size") or None, "km": km,
                         "lat": pos[0] if pos else None, "lon": pos[1] if pos else None, "industries": [industry],
                         "source": "katalog", "info": industry}
         return job, out
 
     result: dict = {}
     with ThreadPoolExecutor(max_workers=3) as ex:
-        for (industry, small), out in ex.map(one, jobs):
-            print(f"  Katalog {industry}{NICHE if small else ''}: {len(out)} Firmen")
+        for (industry, mode), out in ex.map(one, jobs):
+            print(f"  Katalog {industry}{mode}: {len(out)} Firmen")
             if DRY:
                 result |= out
                 continue
@@ -1205,7 +1210,7 @@ def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple,
                     upd["size"] = f["size"]
                 if upd:
                     d.patch("employers", f"id=eq.{e['id']}", upd)
-            d.insert_ignore("catalog_runs", [{"industry": industry + (NICHE if small else ""), "lat": center[0], "lon": center[1],
+            d.insert_ignore("catalog_runs", [{"industry": industry + mode, "lat": center[0], "lon": center[1],
                                               "radius_km": max(radius, 25), "employers": len(out)}], "id")
             result |= {k: f for k, f in out.items() if f["km"] is None or f["km"] <= radius}
     return result
@@ -1336,9 +1341,10 @@ def start_scan(d: DB, scan: dict):
             if industries:
                 todo = [i for i in industries if DRY or not catalog_covered(d, i, center, radius)]
                 small = [i for i in industries if DRY or not catalog_covered(d, i + NICHE, center, radius)]
-                if todo or small:
-                    print(f"  Neue Recherche für: {', '.join(todo + [i + NICHE for i in small])}")
-                    research_job = bg.submit(research_catalog, d, todo, profile, center, radius, [], small)
+                boards = [i for i in industries if DRY or not catalog_covered(d, i + ATS, center, radius)]
+                if todo or small or boards:
+                    print(f"  Neue Recherche für: {', '.join(todo + [i + NICHE for i in small] + [i + ATS for i in boards])}")
+                    research_job = bg.submit(research_catalog, d, todo, profile, center, radius, [], small, boards)
             else:
                 research_job = bg.submit(lambda: {
                     norm_name(e["name"]): {"name": e["name"], "city": e.get("city") or None, "size": e.get("size") or None,
@@ -1807,12 +1813,22 @@ HARD_FAIL = re.compile(r"HTTP 404|HTTP 410|ERR_NAME_NOT_RESOLVED|ERR_CERT|nicht 
 
 
 def settle_stuck(d: DB, links: list, employers: dict):
-    """Firmen, die seit einem abgebrochenen Startscan auf "queued/searching/checking" stehen, auf einen echten Stand
-    bringen: Karriereseite bekannt -> ok, sonst missing (dann sucht repair_missing sie neu)."""
+    """Den Stand der Firmenliste angleichen: Firmen, die seit einem abgebrochenen Startscan auf
+    "queued/searching/checking" stehen, und Firmen ohne Karriereseite, für die es inzwischen eine gibt.
+    Karriereseite bekannt -> ok, sonst missing (dann sucht repair_missing sie neu)."""
     old = (now() - timedelta(hours=6)).isoformat()
     for l in links:
         e = employers.get(l["employer_id"])
-        if not e or l.get("careers_status") not in ("queued", "searching", "checking") or l["created_at"] > old:
+        if not e:
+            continue
+        if l.get("careers_status") == "missing" and is_real_careers(e.get("careers_url")):
+            # Karriereseite inzwischen bekannt (nachgetragen, repariert, von einem anderen Nutzer gefunden)
+            values = {"careers_status": "ok", "careers_url": e["careers_url"], "careers_note": None}
+            l.update(values)
+            if not DRY:
+                d.patch("user_employers", f"user_id=eq.{l['user_id']}&employer_id=eq.{l['employer_id']}", values)
+            continue
+        if l.get("careers_status") not in ("queued", "searching", "checking") or l["created_at"] > old:
             continue
         url = l.get("careers_url") if is_real_careers(l.get("careers_url")) else e.get("careers_url")
         values = ({"careers_status": "ok", "careers_url": url, "careers_note": None} if is_real_careers(url)
