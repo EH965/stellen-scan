@@ -233,7 +233,12 @@ def successfactors(company, url):
     out, seen, start = [], set(), 0
     while start < 1000:
         params["startrow"] = [str(start)]
-        r = _get(f"{base}/search/?{urlencode(params, doseq=True)}")
+        try:
+            r = _get(f"{base}/search/?{urlencode(params, doseq=True)}")
+        except SourceError:
+            if start:
+                raise
+            break  # keine klassische Suchseite (z. B. careers.uniper.energy): gleich die neuere Schnittstelle
         soup = BeautifulSoup(r.text, "lxml")
         found = 0
         # Variante 1: Tabelle
@@ -272,6 +277,43 @@ def successfactors(company, url):
         out = _successfactors_unify(company, base)
         if not out:
             raise SourceError("SuccessFactors: keine Stellen im HTML gefunden")
+    return out
+
+
+UMLAUT_SPELLING = (("ae", "ä"), ("oe", "ö"), ("ue", "ü"), ("Ae", "Ä"), ("Oe", "Ö"), ("Ue", "Ü"))
+
+
+def _with_umlauts(place: str) -> str:
+    """'Muenchen' -> 'Muenchen (München)': beide Schreibweisen, damit der Ortsabgleich greift, ohne echte
+    Schreibweisen wie Soest oder Itzehoe zu verfälschen."""
+    alt = place
+    for a, b in UMLAUT_SPELLING:
+        alt = alt.replace(a, b)
+    return place if alt == place else f"{place} ({alt})"
+
+
+def capgemini(company, url, limit=1000):
+    """Capgemini: Die Jobsuche auf capgemini.com lädt ihre Liste aus einer offenen JSON-Schnittstelle (ohne
+    Schlüssel); dieselbe Schnittstelle lesen wir, Land aus der Adresse (de-de, sonst Deutschland)."""
+    m = re.search(r"capgemini\.com/([a-z]{2}-[a-z]{2})/", url)
+    country = m[1] if m else "de-de"
+    out, page = [], 1
+    while len(out) < limit:
+        r = _get("https://cg-jobstream-api.azurewebsites.net/api/job-search",
+                 params={"page": page, "size": 100, "country_code": country})
+        data = r.json()
+        rows = data.get("data") or []
+        for j in rows:
+            link = j.get("apply_job_url") or ""
+            if j.get("title") and link.startswith("http"):
+                out.append(Job(company, _clean(j["title"]), link, _with_umlauts(_clean(j.get("location") or "")),
+                               parse_date(j.get("updated_at")), "Capgemini"))
+        if not rows or page * 100 >= (data.get("count") or 0):
+            break
+        page += 1
+        time.sleep(0.3)
+    if not out:
+        raise SourceError("Capgemini: keine Stellen")
     return out
 
 
@@ -677,6 +719,8 @@ def generic_browser(company, url, browser: Browser):
                     jobs, final = more, page.url
             except Exception:  # noqa: BLE001
                 pass
+        if len(jobs) >= 5 and not portal:
+            _follow_pages(page, company, jobs)
         if not jobs and not portal:
             body = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
             if NO_JOBS.search(body):
@@ -685,6 +729,43 @@ def generic_browser(company, url, browser: Browser):
         return list(jobs.values()), final, portal
     finally:
         page.context.close()
+
+
+# Link zur nächsten Seite einer Stellenliste (job.deloitte.com/search?page=2 usw.)
+NEXT_PAGE_JS = """() => {
+  const sel = ['a[rel="next"]', 'a[aria-label*="chste Seite" i]', 'a[aria-label="Next page" i]',
+               'a[aria-label="Next" i]', 'a[title*="chste Seite" i]'];
+  for (const s of sel) { const a = document.querySelector(s); if (a && a.href) return a.href; }
+  for (const a of document.querySelectorAll('a[href]')) {
+    const t = (a.innerText || '').trim();
+    if (/^(weiter|nächste seite|nächste|next page|next)$/i.test(t)) return a.href;
+  }
+  return '';
+}"""
+MAX_PAGES = 25
+
+
+def _follow_pages(page, company, jobs: dict, max_pages: int = MAX_PAGES):
+    """Seitenweise Stellenlisten bis zum Ende lesen (höchstens max_pages Folgeseiten, nur auf derselben Domain).
+    Hört auf, sobald eine Seite keine neuen Stellen bringt."""
+    seen = {page.url.split("#")[0]}
+    for _ in range(max_pages):
+        try:
+            nxt = (page.evaluate(NEXT_PAGE_JS) or "").split("#")[0]
+        except Exception:  # noqa: BLE001
+            return
+        if not nxt.startswith("http") or nxt in seen or urlparse(nxt).netloc != urlparse(page.url).netloc:
+            return
+        seen.add(nxt)
+        try:
+            _load(page, nxt)
+            more, _ = _extract(page, company, nxt)
+        except Exception:  # noqa: BLE001
+            return
+        new = {k: v for k, v in more.items() if k not in jobs}
+        if not new:
+            return
+        jobs.update(new)
 
 
 # Seiten, auf denen die Regeln keine Stelle erkannt haben: Text und Links für die KI (saas.rescue_empty).
@@ -783,6 +864,8 @@ def detect(url: str) -> str:
         return "smartrecruiters"
     if "myworkdayjobs.com" in u:
         return "workday"
+    if "capgemini.com" in u and re.search(r"/(careers|karriere|jobs?)\b|job-search", u):
+        return "capgemini"
     if "/search/?" in u and ("locationsearch" in u or "q=" in u):
         return "successfactors"
     return "browser"
@@ -857,6 +940,8 @@ def _read(kind: str, company: str, url: str, browser: Browser):
         return smartrecruiters(company, url)
     if kind == "workday":
         return workday(company, url, browser)
+    if kind == "capgemini":
+        return capgemini(company, url)
     raise SourceError(f"unbekannte Art {kind}")
 
 
@@ -866,16 +951,21 @@ def _read_url(company: str, url: str, browser: Browser):
     kind = detect(url)
     forced = url.endswith("#browser")
     url = re.sub(r"\s*#browser$", "", url)
+    original, sniffed = url, False
     if kind == "browser" and not forced and sniff(url) == "successfactors":
         p = urlparse(url)
-        kind, url = "successfactors", f"{p.scheme}://{p.netloc}/search/?q=&locationsearch="
+        kind, url, sniffed = "successfactors", f"{p.scheme}://{p.netloc}/search/?q=&locationsearch=", True
     notes, final = [], url
-    if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday"):
+    if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday", "capgemini"):
         jobs = _read(kind, company, url, browser)
     elif kind == "successfactors":
         try:
             jobs = successfactors(company, url)
         except SourceError as e:
+            if sniffed:
+                # Seite verlinkt nur auf SuccessFactors, zeigt ihre Stellen aber selbst (careers.uniper.energy):
+                # die ursprüngliche Seite ganz normal lesen
+                return _read_url(company, original + " #browser", browser)
             if "keine Stellen im HTML" not in str(e):
                 raise
             # Seite lädt per JavaScript: im echten Browser öffnen

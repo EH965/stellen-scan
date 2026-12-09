@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { dateTime } from '@/lib/format';
-import ScanField, { LivePing } from './ScanField';
+import ScanField from './ScanField';
 
 /**
- * Gegenstück zur Abo-Aufforderung für Nutzer mit Abo: dieselbe schwarze Karte mit Lauflicht und Scan-Linie,
- * zeigt, dass die Überwachung läuft, wann die nächste Prüfung ist und wie viele neue Stellen warten.
+ * Gegenstück zur Abo-Aufforderung für Nutzer mit Abo: dieselbe schwarze Karte; Lauflicht und Scan-Linie bewegen
+ * sich nur, solange die Maus darüber ist. Zeigt, wann die nächste Prüfung ist und wie viele neue Stellen warten.
  */
 export default function MonitorActive({ employers, pages, schedule, nextScanAt, running, newCount }: {
   employers: number;
@@ -21,11 +21,8 @@ export default function MonitorActive({ employers, pages, schedule, nextScanAt, 
         <ScanField />
 
         <div className="relative max-w-xl sm:max-w-[min(36rem,56%)]">
-          <p className="flex items-center gap-2 text-sm font-semibold text-silver">
-            <LivePing />
-            {running ? 'Wird gerade geprüft' : 'Überwachung läuft'}
-          </p>
-          <h2 id="monitor-title" className="mt-3 text-2xl font-bold text-ink-inverse sm:text-3xl">
+          {running && <p className="text-sm font-semibold text-silver">Wird gerade geprüft</p>}
+          <h2 id="monitor-title" className={`${running ? 'mt-3 ' : ''}text-2xl font-bold text-ink-inverse sm:text-3xl`}>
             Wir behalten {employers} Firmen für dich im Blick
           </h2>
           <p className="mt-3 text-ink-inverse-muted">

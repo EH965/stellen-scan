@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { PLANS } from '@/lib/plans';
-import ScanField, { LivePing } from './ScanField';
+import ScanField from './ScanField';
 
 /**
  * Aufforderung, nach dem Startscan die Überwachung per Abo einzuschalten.
- * Schwarze Karte mit silbernem Lauflicht am Rand und einer Scan-Linie über dem Punkteraster:
- * fällt auf, ohne Warnfarbe, und passt zum Erkennungsmotiv der Startseite.
+ * Schwarze Karte mit Punkteraster wie auf der Startseite; Lauflicht am Rand und Scan-Linie laufen nur,
+ * solange die Maus darüber ist (sonst lenkt die Bewegung von den Stellen ab).
  */
 export default function MonitorCta({ employers, pages, href, planName }: { employers: number; pages: number; href: string; planName?: string }) {
   const cheapest = PLANS.reduce((a, b) => (parseFloat(a.price.replace(',', '.')) <= parseFloat(b.price.replace(',', '.')) ? a : b));
@@ -16,10 +16,7 @@ export default function MonitorCta({ employers, pages, href, planName }: { emplo
         <ScanField />
 
         <div className="relative max-w-xl sm:max-w-[min(36rem,56%)]">
-          <p className="flex items-center gap-2 text-sm font-semibold text-silver">
-            <LivePing />
-            Startscan fertig
-          </p>
+          <p className="text-sm font-semibold text-silver">Startscan fertig</p>
           <h2 id="monitor-title" className="mt-3 text-2xl font-bold text-ink-inverse sm:text-3xl">Jetzt die Überwachung einschalten</h2>
           <p className="mt-3 text-ink-inverse-muted">
             Wir prüfen deine <strong className="font-semibold text-ink-inverse">{employers} Firmen</strong>

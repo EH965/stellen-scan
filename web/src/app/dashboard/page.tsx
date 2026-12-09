@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Check, List, Map as MapIcon, Pencil, X } from 'lucide-react';
+import { List, Map as MapIcon, Pencil } from 'lucide-react';
 import { getUser } from '@/lib/supabase/server';
 import ScanStatus from '@/components/dashboard/ScanStatus';
 import JobList from '@/components/dashboard/JobList';
@@ -12,6 +12,7 @@ import LiveScan from '@/components/dashboard/LiveScan';
 import StartScanCard from '@/components/dashboard/StartScanCard';
 import MonitorCta from '@/components/dashboard/MonitorCta';
 import MonitorActive from '@/components/dashboard/MonitorActive';
+import CompanySummary from '@/components/dashboard/CompanySummary';
 import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
 import { dateTime } from '@/lib/format';
 import { COMPANY_SELECT, POSTING_SELECT, type CompanyRow, type Scan, type SearchProfile, type Subscription, type UserPosting } from '@/lib/types';
@@ -179,16 +180,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </section>
 
         <aside className="space-y-6">
-          <article className="card">
-            <h2 className="text-xl font-bold">Deine Firmen</h2>
-            <p className="mt-2 text-ink-muted">{employerCount} Firmen in deiner Liste{lockedEmployers ? `, ${lockedEmployers} davon mit dem Abo sichtbar` : ''}.</p>
-            <div className="mt-4 flex gap-6 text-sm">
-              <span className="flex items-center gap-1.5"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-positive-soft text-positive"><Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" /></span><strong className="tabular-nums">{okCount ?? 0}</strong> mit Karriereseite</span>
-              <span className="flex items-center gap-1.5"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-danger-soft text-danger"><X className="h-3 w-3" strokeWidth={3} aria-hidden="true" /></span><strong className="tabular-nums">{missingCount ?? 0}</strong> ohne</span>
-            </div>
-            {missingCount ? <p className="mt-4 text-sm text-ink-muted">Kennst du die Karriereseite einer dieser Firmen? Trag sie ein, dann prüfen wir sie mit.</p> : null}
-            <Link href={missingCount ? '/dashboard/firmen?filter=ohne' : '/dashboard/firmen'} className={`btn btn-md mt-5 w-full ${missingCount ? 'btn-primary' : 'btn-secondary'}`}>{missingCount ? 'Fehlende Karriereseiten ergänzen' : 'Firmenliste ansehen'}</Link>
-          </article>
+          <CompanySummary total={employerCount} withPage={okCount ?? 0} without={missingCount ?? 0} locked={lockedEmployers} />
           <ScanStatus scan={scan} nextScanAt={active ? profile.next_scan_at : null} />
         </aside>
       </div>
