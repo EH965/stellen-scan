@@ -15,7 +15,7 @@ export default function CompanySummary({ total, withPage, without, locked }: {
     <article className="card">
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="text-lg font-bold">Deine Firmen</h2>
-        <Link href="/dashboard/firmen" className="flex items-center gap-1 text-sm font-semibold text-ink hover:underline">
+        <Link href="/dashboard/firmen" className="flex items-center gap-1 text-sm font-semibold text-accent hover:underline">
           Liste <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>

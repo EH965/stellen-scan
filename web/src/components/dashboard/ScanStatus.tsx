@@ -54,7 +54,7 @@ export default function ScanStatus({ scan, nextScanAt }: { scan: Scan | null; ne
 
       {live && (
         <div className="mt-5 h-1 overflow-hidden rounded-full bg-silver-soft" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Fortschritt des Scans">
-          <div className="h-full rounded-full bg-ink transition-[width] duration-500" style={{ width: `${pct}%` }} />
+          <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${pct}%` }} />
         </div>
       )}
 

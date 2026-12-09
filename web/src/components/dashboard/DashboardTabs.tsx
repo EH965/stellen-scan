@@ -22,7 +22,7 @@ export default function DashboardTabs() {
             key={t.href}
             href={t.href}
             aria-current={active ? 'page' : undefined}
-            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-3 text-sm transition-colors ${active ? 'border-ink font-semibold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'}`}
+            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-3 text-sm transition-colors ${active ? 'border-accent font-semibold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'}`}
           >
             {t.label}
           </Link>

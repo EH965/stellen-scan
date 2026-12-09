@@ -17,6 +17,7 @@ const config: Config = {
         positive: { DEFAULT: v("positive"), soft: v("positive-soft") },
         warning: { DEFAULT: v("warning"), soft: v("warning-soft") },
         danger: { DEFAULT: v("danger"), soft: v("danger-soft") },
+        accent: { DEFAULT: v("accent"), soft: v("accent-soft") },
       },
       borderRadius: { md: "6px", lg: "8px" },
       boxShadow: { menu: v("shadow-menu") },

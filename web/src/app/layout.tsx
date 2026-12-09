@@ -23,7 +23,11 @@ export const viewport: Viewport = { themeColor: '#0b0c0e' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="de" data-scroll-behavior="smooth">
+    <html lang="de" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head>
+        {/* Markiert, dass JavaScript läuft: erst dann blendet die Startseite Abschnitte beim Scrollen ein */}
+        <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
+      </head>
       <body className={`${inter.variable} flex min-h-screen flex-col font-sans`}>
         <Header />
         <main className="flex-grow">{children}</main>

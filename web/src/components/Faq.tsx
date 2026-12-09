@@ -6,9 +6,8 @@ export const faqs = [
   ['Wie oft bekomme ich eine Mail?', 'So oft, wie du es im Abo wählst: unter der Woche (montags bis freitags), zweimal pro Woche (dienstags und freitags) oder wöchentlich (freitags), immer um 18 Uhr. Eine Mail kommt nur, wenn es neue passende Stellen gibt.'],
   ['Was heißt „neu“?', 'Beim ersten Lesen einer Firma merken wir uns alle bestehenden Stellen. Gemeldet wird danach nur, was seit dem letzten Lauf dazugekommen ist. Stellen, die nur umbenannt wurden, erkennen wir in den meisten Fällen.'],
   ['Kann ich eigene Firmen hinzufügen?', 'Ja. Im Suchprofil kannst du Wunschfirmen angeben, und im Dashboard unter „Firmen“ trägst du Name und Karriereseite ein. Ab dem nächsten Lauf ist die Firma dabei.'],
-  ['Was passiert, wenn eine Karriereseite nicht lesbar ist?', 'Du siehst es im Dashboard bei der Firma und kannst die richtige Seite selbst eintragen. Wir versuchen es beim nächsten Lauf erneut und melden uns nicht mit Fehlalarmen.'],
+  ['Warum wird eine Karriereseite manchmal nicht erkannt?', 'Manche Firmen verstecken ihre Stellen hinter einem Bewerbersystem, das nur im Browser lädt, haben keine eigene Karriereseite oder schützen ihre Seite vor automatischen Abrufen. Dann prüfen wir die Firma über die Jobbörse der Bundesagentur für Arbeit mit. Kennst du die richtige Seite, trägst du sie im Dashboard unter „Firmen“ ein, und ab dem nächsten Lauf lesen wir sie direkt.'],
   ['Werden Zeitarbeit und Vermittler gemeldet?', 'Nein. Personaldienstleister, Zeitarbeitsfirmen und private Vermittler filtern wir heraus.'],
-  ['Wie kündige ich?', 'Unter „Abo & Zahlung“ im Dashboard, jederzeit zum Ende des laufenden Monats.'],
 ];
 
 export default function Faq() {

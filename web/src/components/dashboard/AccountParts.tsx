@@ -40,7 +40,7 @@ export function FileCard({ doc, extra }: { doc: Doc; extra?: React.ReactNode }) 
 /** Abschnitt im Stil einer Einstellungsseite: links Titel und Erklärung, rechts der Inhalt. */
 export function Section({ id, title, text, children }: { id: string; title: string; text?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={id} className="grid gap-4 border-t border-line pt-8 md:grid-cols-[240px_minmax(0,1fr)] md:gap-10">
+    <section aria-labelledby={id} className="grid gap-4 px-6 py-8 sm:px-8 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
       <div>
         <h2 id={id} className="font-bold">{title}</h2>
         {text && <p className="mt-1 text-sm text-ink-muted">{text}</p>}

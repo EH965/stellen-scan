@@ -58,8 +58,9 @@ export default async function AccountPage() {
   return (
     <div className="mx-auto max-w-4xl">
       {/* Kopf: wer ist angemeldet, welches Abo, wie vollständig sind die Unterlagen */}
-      <header className="card flex flex-col gap-5 sm:flex-row sm:items-center sm:p-7">
-        <span className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-full bg-ink text-xl font-bold text-ink-inverse" aria-hidden="true">
+      <div className="overflow-hidden rounded-lg border border-line bg-surface-raised">
+      <header className="flex flex-col gap-5 border-b border-line bg-surface-muted px-6 py-7 sm:flex-row sm:items-center sm:px-8">
+        <span className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-full bg-accent text-xl font-bold text-surface" aria-hidden="true">
           {initials(profile?.full_name, email)}
         </span>
         <div className="min-w-0 flex-1">
@@ -78,7 +79,7 @@ export default async function AccountPage() {
         </dl>
       </header>
 
-      <div className="mt-10 space-y-10">
+      <div className="divide-y divide-line">
         <Section
           id="unterlagen"
           title="Unterlagen"
@@ -121,12 +122,13 @@ export default async function AccountPage() {
         </Section>
 
         <Section id="passwort" title="Passwort" text="Zur Sicherheit fragen wir dein aktuelles Passwort ab.">
-          <div className="rounded-lg border border-line bg-surface-raised p-5">{email && <PasswordForm email={email} />}</div>
+          <div className="max-w-xl">{email && <PasswordForm email={email} />}</div>
         </Section>
 
         <Section id="loeschen" title="Konto löschen" text="Dein Konto und alle Daten daran endgültig entfernen.">
-          <div className="rounded-lg border border-line bg-surface-raised p-5"><DeleteAccount hasSubscription={active} /></div>
+          <div className="max-w-xl"><DeleteAccount hasSubscription={active} /></div>
         </Section>
+      </div>
       </div>
     </div>
   );
