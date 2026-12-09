@@ -19,8 +19,8 @@ export const PLANS: Plan[] = [
     audience: 'Für den ruhigen Überblick',
     price: '4,90 €',
     schedule: 'Freitags um 18 Uhr',
-    employerLimit: 100,
-    features: ['Bis zu 100 Firmen', 'Eine Mail pro Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    employerLimit: null,
+    features: ['Unbegrenzt viele Firmen', 'Eine Mail pro Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
   },
   {
     frequency: 'every3',
@@ -28,8 +28,8 @@ export const PLANS: Plan[] = [
     audience: 'Für die aktive Suche',
     price: '7,90 €',
     schedule: 'Dienstags und freitags um 18 Uhr',
-    employerLimit: 300,
-    features: ['Bis zu 300 Firmen', 'Mail dienstags und freitags, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    employerLimit: null,
+    features: ['Unbegrenzt viele Firmen', 'Mail dienstags und freitags, nur bei Neuem', 'Eigene Firmen hinzufügen'],
     featured: true,
   },
   {

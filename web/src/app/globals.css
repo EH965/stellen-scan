@@ -140,7 +140,7 @@ a { color: inherit; text-decoration: none; }
   50% { opacity: 1; }
 }
 /* In der Karte laufen Lauflicht, Scan-Linie und Treffer einmal beim Öffnen der Seite durch und bleiben dann stehen */
-.cta-ring, .cta-ring .cta-sweep, .cta-ring .cta-hit { animation-iteration-count: 1; animation-fill-mode: both; }
+.cta-ring, .cta-sweep, .cta-hit { animation-iteration-count: 1; animation-fill-mode: both; }
 .cta-ping { animation: cta-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
 @keyframes cta-ping {
   75%, 100% { transform: scale(2.2); opacity: 0; }
