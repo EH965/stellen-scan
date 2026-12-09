@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getUser } from '@/lib/supabase/server';
 import ProfileForm from '@/components/dashboard/ProfileForm';
@@ -26,7 +27,7 @@ export default async function ProfilePage() {
           <div><dt className="text-ink-subtle">E-Mail</dt><dd className="font-medium">{user.email}</dd></div>
           <div><dt className="text-ink-subtle">Mitglied seit</dt><dd className="font-medium">{new Date(user.created_at).toLocaleDateString('de-DE')}</dd></div>
         </dl>
-        <p className="mt-6 text-sm text-ink-muted">Konto löschen: schreib uns über die Adresse im Impressum. Abos kündigst du unter „Abo &amp; Zahlung“.</p>
+        <Link href="/dashboard/konto" className="mt-6 inline-flex text-sm font-semibold text-ink underline underline-offset-2">Konto verwalten</Link>
       </aside>
     </div>
   );

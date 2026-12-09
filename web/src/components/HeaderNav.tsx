@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CreditCard, Building2, LayoutDashboard, LogOut, Menu, UserRound, X } from 'lucide-react';
+import { ChevronDown, CreditCard, Building2, LayoutDashboard, LogOut, Menu, Settings, UserRound, X } from 'lucide-react';
 import Logo from './Logo';
 import { createClient } from '@/lib/supabase/client';
 
@@ -17,6 +17,7 @@ const accountLinks = [
   { href: '/dashboard/profil', label: 'Suchprofil', icon: UserRound },
   { href: '/dashboard/firmen', label: 'Firmen', icon: Building2 },
   { href: '/dashboard/abo', label: 'Abo & Zahlung', icon: CreditCard },
+  { href: '/dashboard/konto', label: 'Konto', icon: Settings },
 ];
 
 export default function HeaderNav({ authenticated }: { authenticated: boolean }) {

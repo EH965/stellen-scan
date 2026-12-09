@@ -5,13 +5,14 @@ import CompanyLogo from './CompanyLogo';
 import LockedTeaser from './LockedTeaser';
 import type { UserPosting } from '@/lib/types';
 
-function Action({ url, status, label, icon: Icon }: { url: string; status: string; label: string; icon: typeof Bookmark }) {
+function Action({ url, status, label, icon: Icon, active = false }: { url: string; status: string; label: string; icon: typeof Bookmark; active?: boolean }) {
   return (
     <form action={setPostingStatus}>
       <input type="hidden" name="url" value={url} />
       <input type="hidden" name="status" value={status} />
-      <button type="submit" className="flex h-8 w-8 items-center justify-center rounded-md text-ink-subtle hover:bg-surface-muted hover:text-ink" aria-label={label} title={label}>
-        <Icon className="h-4 w-4" aria-hidden="true" />
+      <button type="submit" aria-pressed={active || undefined} aria-label={label} title={label}
+        className={`flex h-8 w-8 items-center justify-center rounded-md hover:bg-surface-muted ${active ? 'text-[#c98a00]' : 'text-ink-subtle hover:text-ink'}`}>
+        <Icon className={`h-4 w-4 ${active ? 'fill-[#f5b800]' : ''}`} aria-hidden="true" />
       </button>
     </form>
   );
@@ -43,13 +44,17 @@ export default function JobList({ items, empty, locked = 0 }: { items: UserPosti
             <div className="flex flex-shrink-0 flex-col items-end gap-2">
               <div className="flex gap-2">
                 {isNew && <span className="badge badge-new">Neu</span>}
-                {item.status === 'gemerkt' && <span className="badge">Gemerkt</span>}
                 {border && <span className="badge badge-warning">Grenzfall Ort</span>}
               </div>
               {p.posted_date && <span className="text-xs text-ink-subtle">veröffentlicht am {new Date(p.posted_date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}</span>}
-              <div className="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                {item.status === 'gemerkt' ? <Action url={item.posting_url} status="gesehen" label="Nicht mehr merken" icon={RotateCcw} /> : <Action url={item.posting_url} status="gemerkt" label="Merken" icon={Bookmark} />}
-                {item.status === 'ausgeblendet' ? <Action url={item.posting_url} status="gesehen" label="Wieder einblenden" icon={RotateCcw} /> : <Action url={item.posting_url} status="ausgeblendet" label="Ausblenden" icon={EyeOff} />}
+              <div className="flex gap-1">
+                {/* Gemerkt: gelb gefülltes Lesezeichen, immer sichtbar; ein Klick nimmt es wieder von der Merkliste */}
+                {item.status === 'gemerkt'
+                  ? <Action url={item.posting_url} status="gesehen" label="Gemerkt, nicht mehr merken" icon={Bookmark} active />
+                  : <span className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><Action url={item.posting_url} status="gemerkt" label="Merken" icon={Bookmark} /></span>}
+                <span className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                  {item.status === 'ausgeblendet' ? <Action url={item.posting_url} status="gesehen" label="Wieder einblenden" icon={RotateCcw} /> : <Action url={item.posting_url} status="ausgeblendet" label="Ausblenden" icon={EyeOff} />}
+                </span>
               </div>
             </div>
           </li>

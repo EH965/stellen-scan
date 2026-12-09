@@ -16,7 +16,7 @@ export default function PaywallPreview() {
   ];
   const items: UserPosting[] = sample.map(([title, company, location], i) => ({
     posting_url: `https://example.com/${i}`,
-    status: 'neu',
+    status: i === 1 ? 'gemerkt' : 'neu',  // ein gemerkter Eintrag zum Ansehen
     match_note: null,
     origin: 'startscan',
     found_at: new Date().toISOString(),
