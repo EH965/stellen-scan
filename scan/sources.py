@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -23,6 +24,41 @@ UA = (
 HTTP = requests.Session()
 HTTP.headers.update({"User-Agent": UA, "Accept-Language": "de-DE,de;q=0.9,en;q=0.8"})
 TIMEOUT = 40
+
+# Früher Abbruch (nur im regelmäßigen Lauf): Große Listen (SuccessFactors, Workday) lesen wir nicht jedes Mal ganz.
+# Abgebrochen wird erst, wenn alles Folgende ohnehin nie gemeldet würde:
+#   - jede bisher gelesene Stelle hat ein Datum, und die Daten fallen von oben nach unten (sonst: ganz lesen),
+#   - mehrere Seiten am Stück enthalten nur Stellen, die wir schon kennen,
+#   - und deren Datum liegt mehr als EARLY_AGE_DAYS zurück. Ältere Stellen mailt saas.py nicht (MAX_AGE_MAIL_DAYS 14).
+# Freitags liest der Lauf alles ganz (KNOWN leer), damit auch still nachgetragene Stellen gespeichert werden.
+KNOWN: set[str] = set()
+EARLY_AGE_DAYS = 16
+EARLY_NOTE = "INFO: Früh beendet"
+_early = threading.local()
+
+
+class _Stopper:
+    def __init__(self, pages: int = 2):
+        self.need, self.streak, self.last, self.off, self.seen = pages, 0, None, not KNOWN, 0
+
+    def done(self, jobs) -> bool:
+        """Nach jeder gelesenen Seite mit deren Stellen aufrufen: True heißt, der Rest darf ungelesen bleiben."""
+        jobs = [j for j in jobs if j.url]
+        if self.off or not jobs:
+            return False
+        for j in jobs:
+            self.seen += 1
+            if j.posted is None or (self.last and j.posted > self.last):
+                self.off = True  # ohne Datum oder nicht sortiert: diese Liste ganz lesen
+                return False
+            if self.seen > 3:  # die ersten drei dürfen angepinnt sein (Workday zeigt manche Stellen oben an)
+                self.last = j.posted
+        old = (date.today() - self.last).days > EARLY_AGE_DAYS
+        self.streak = self.streak + 1 if old and all(j.url in KNOWN for j in jobs) else 0
+        if self.streak >= self.need:
+            _early.flag = True
+            return True
+        return False
 
 
 @dataclass
@@ -231,6 +267,7 @@ def successfactors(company, url):
     params.setdefault("sortDirection", ["desc"])
     params.setdefault("q", [""])
     out, seen, start = [], set(), 0
+    stop = _Stopper(2)
     while start < 1000:
         params["startrow"] = [str(start)]
         try:
@@ -269,7 +306,7 @@ def successfactors(company, url):
             dt = tile.select_one("[id$='desktop-section-date-value']")
             out.append(Job(company, _clean(a.get_text()), href, _clean(loc.get_text() if loc else "") or _sf_place(href),
                            parse_date(_clean(dt.get_text()) if dt else None), "SuccessFactors"))
-        if found == 0:
+        if found == 0 or stop.done(out[-found:]):
             break
         start += 25
         time.sleep(0.5)
@@ -322,6 +359,7 @@ def _successfactors_unify(company, base, limit=1000):
     JSON-Schnittstelle; im HTML steht dann keine einzige Stelle."""
     for locale in ("de_DE", "en_US"):
         out, page, total = [], 0, None
+        stop = _Stopper(3)
         while len(out) < limit:
             body = {"locale": locale, "pageNumber": page, "sortBy": "date", "keywords": "", "location": "",
                     "facetFilters": {}, "brand": "", "skills": [], "categoryId": 0, "alertId": "", "rcmCandidateId": ""}
@@ -344,7 +382,7 @@ def _successfactors_unify(company, base, limit=1000):
                                parse_date(j.get("unifiedStandardStart")) if locale == "de_DE" else None,
                                "SuccessFactors"))
             page += 1
-            if not rows or page * 10 >= total:
+            if not rows or page * 10 >= total or stop.done(out[-len(rows):]):
                 break
             time.sleep(0.3)
         if out:
@@ -502,6 +540,7 @@ def workday(company, url, browser: Browser):
         page.wait_for_timeout(3000)
         api = f"/wday/cxs/{tenant}/{site}/jobs"
         out, offset, total = [], 0, None
+        stop = _Stopper(2)
         if not facets:  # große Portale (z. B. Airbus weltweit): nur Stellen in Deutschland abfragen
             res = page.evaluate(
                 """async ([api]) => {
@@ -530,13 +569,14 @@ def workday(company, url, browser: Browser):
             data = json.loads(res["body"])
             if total is None:
                 total = data.get("total", 0)
+            n_before = len(out)
             for j in data.get("jobPostings", []):
                 out.append(Job(company, _clean(j.get("title")),
                                f"{parsed.scheme}://{parsed.netloc}/{lang}/{site}{j.get('externalPath')}",
                                _clean(j.get("locationsText")), parse_relative(j.get("postedOn") or ""),
                                "Workday", {"postedOn": j.get("postedOn")}))
             offset += 20
-            if offset >= total or offset >= 1500:
+            if offset >= total or offset >= 1500 or stop.done(out[n_before:]):
                 break
             page.wait_for_timeout(400)
         return out
@@ -892,7 +932,9 @@ def sniff(url: str) -> str | None:
     return kind
 
 
-def _worker(company, careers_url, q):
+def _worker(company, careers_url, q, known=None):
+    if known:
+        KNOWN.update(known)
     b = Browser()
     try:
         q.put((*fetch_company(company, careers_url, b), SNAPSHOTS))
@@ -910,7 +952,10 @@ def fetch_company_isolated(company: str, careers_url: str, timeout: int = 150):
     import multiprocessing as mp
     ctx = mp.get_context("spawn")
     q = ctx.Queue()
-    p = ctx.Process(target=_worker, args=(company, careers_url, q), daemon=True)
+    hosts = {urlparse(u.strip().split(" ")[0]).netloc for u in careers_url.split("|") if u.strip()} - {""}
+    # nur die Adressen, die dieser Firma gehören können (eigene Hosts, dazu Workday hinter einer Karriereseite)
+    known = {u for u in KNOWN if (h := urlparse(u).netloc) in hosts or h.endswith("myworkdayjobs.com")} if KNOWN else None
+    p = ctx.Process(target=_worker, args=(company, careers_url, q, known), daemon=True)
     p.start()
     try:
         res = q.get(timeout=timeout)
@@ -956,6 +1001,7 @@ def _read_url(company: str, url: str, browser: Browser):
         p = urlparse(url)
         kind, url, sniffed = "successfactors", f"{p.scheme}://{p.netloc}/search/?q=&locationsearch=", True
     notes, final = [], url
+    _early.flag = False
     if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday", "capgemini"):
         jobs = _read(kind, company, url, browser)
     elif kind == "successfactors":
@@ -987,6 +1033,8 @@ def _read_url(company: str, url: str, browser: Browser):
                     jobs, final, kind = more, portal, f"browser>{pk}"
             except Exception as e:  # noqa: BLE001
                 notes.append(f"INFO: Portal {portal} nicht lesbar: {str(e)[:100]}")
+    if getattr(_early, "flag", False):
+        notes.append(f"{EARLY_NOTE}: {len(jobs)} Stellen gelesen, der Rest war schon bekannt")
     return jobs, kind, notes, final
 
 

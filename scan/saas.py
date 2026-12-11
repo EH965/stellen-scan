@@ -67,6 +67,7 @@ import ai  # noqa: E402
 import config as C  # noqa: E402
 import discover as D  # noqa: E402
 from main import DB, norm_title  # noqa: E402
+import sources  # noqa: E402
 from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect, fetch_company,  # noqa: E402
                      fetch_company_isolated, fetch_text)
 from mail import mail_html  # noqa: E402
@@ -80,7 +81,7 @@ SCAN_DAYS = {"daily": {0, 1, 2, 3, 4},   # unter der Woche
 ACTIVE = {"active", "trialing", "past_due"}
 MAX_ROLES = 14            # Rollen (mit ähnlichen Jobtiteln) je Profil, die bei der Arbeitsagentur gesucht werden
 AA_PAGES = 3              # Seiten à 100 Treffer je Rolle im Startscan
-MAX_AGE_MAIL_DAYS = 14    # ältere Stellen (mit Datum) werden nicht mehr gemailt
+MAX_AGE_MAIL_DAYS = 14    # ältere Stellen (mit Datum) werden nicht mehr gemailt; sources.EARLY_AGE_DAYS muss größer sein
 NEW_DAYS = 30             # nur Stellen, die höchstens so alt sind, gelten im Dashboard als "neu"
 MAX_EMPLOYERS = int(os.environ.get("SCAN_MAX_EMPLOYERS", 300))      # Firmen je Startscan
 MAX_AI_LOOKUPS = int(os.environ.get("SCAN_MAX_AI_LOOKUPS", 80))     # Karriereseiten-Suchen mit KI je Startscan
@@ -1928,6 +1929,23 @@ def repair_missing(d: DB, links: list, employers: dict):
           + ", ".join(employers[eid]["name"] for eid in list(found)[:12]))
 
 
+FULL_READ_WEEKDAY = 4  # freitags lesen wir alle Listen ganz (an dem Tag laufen alle Abos)
+
+
+def known_for_early_stop(d: DB, employers: dict):
+    """Bekannte Stellen der Firmen an die Leser geben, damit nach Datum sortierte Listen (SuccessFactors, Workday)
+    aufhören dürfen, sobald nur noch Bekanntes kommt. Nur für Firmen, die schon einmal sauber gelesen wurden.
+    Freitags (und mit SCAN_FULL_READ=1) wird alles gelesen, als Sicherheitsnetz, falls eine Liste doch anders
+    sortiert ist; dann bleibt KNOWN leer."""
+    sources.KNOWN.clear()
+    if date.today().weekday() == FULL_READ_WEEKDAY or os.environ.get("SCAN_FULL_READ") == "1":
+        print("Heute werden alle Listen ganz gelesen")
+        return
+    eids = [eid for eid, e in employers.items() if e.get("baseline_at") and (e.get("crawler_status") or "ok") == "ok"]
+    sources.KNOWN.update(r["url"] for r in get_in(d, "postings", "employer_id", eids, "url"))
+    print(f"Bekannte Stellen für den frühen Abbruch: {len(sources.KNOWN)}")
+
+
 def regular_run(d: DB):
     users = due_users(d)
     print(f"Fällige Nutzer: {len(users)}")
@@ -1948,9 +1966,11 @@ def regular_run(d: DB):
             l["url"] = link_url(l, e)
             targets[l["url"]] = e["name"]
     print(f"Seiten zu lesen: {len(targets)}")
+    known_for_early_stop(d, employers)
     t0 = time.time()
     pages = read_pages(list(targets.items()), use_browser=has_browser())
-    print(f"Gelesen in {time.time() - t0:.0f}s")
+    early = {url for url, (_j, _k, errors) in pages.items() if any(x.startswith(sources.EARLY_NOTE) for x in errors)}
+    print(f"Gelesen in {time.time() - t0:.0f}s" + (f", {len(early)} Listen früh beendet" if early else ""))
 
     # Stellen speichern und Zustand je Firma
     rows = []
@@ -1970,6 +1990,8 @@ def regular_run(d: DB):
             problem = "0 Stellen erkannt"
         values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
                   "crawler_checked_at": now().isoformat()}
+        if url in early:
+            del values["crawler_count"]  # nur der neueste Teil gelesen: die Gesamtzahl bleibt vom letzten vollen Lauf
         if not problem and not e.get("baseline_at"):
             values["baseline_at"] = now().isoformat()
         d.patch("employers", f"id=eq.{eid}", values)
@@ -1981,7 +2003,7 @@ def regular_run(d: DB):
 
     # Karriereseiten ohne oder (Konzern) mit auffällig wenigen Stellen: zusätzlich die Jobbörse nach dem Firmennamen
     firms = [(l.get("url"), e["name"], e.get("city"), e.get("size")) for l in links
-             for e in [employers.get(l["employer_id"])] if e and is_real_careers(l.get("url"))]
+             for e in [employers.get(l["employer_id"])] if e and is_real_careers(l.get("url")) and l.get("url") not in early]
     for url, jobs in aa_fill(pages, firms).items():
         old = pages.get(url, ([], "", []))
         pages[url] = (old[0] + jobs, old[1], old[2])
