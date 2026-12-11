@@ -657,10 +657,28 @@ def in_list(values) -> str:
     return "(" + ",".join('"' + str(v).replace('"', '\\"') + '"' for v in values) + ")"
 
 
+MAX_IN_CHARS = 6000  # Länge der kodierten Liste je Anfrage; zu lange Adressen beantwortet die Datenbank mit 500
+
+
+def in_chunks(values, max_items=150, max_chars=MAX_IN_CHARS):
+    """Werte für `in.(...)`-Filter in Gruppen teilen: höchstens max_items je Gruppe und höchstens max_chars
+    kodierte Zeichen. Lange Stellen-Adressen (Capgemini, SuccessFactors) sprengen sonst die URL."""
+    part, size = [], 0
+    for v in values:
+        n = len(quote('"' + str(v) + '",'))
+        if part and (len(part) >= max_items or size + n > max_chars):
+            yield part
+            part, size = [], 0
+        part.append(v)
+        size += n
+    if part:
+        yield part
+
+
 def get_in(d: DB, table: str, column: str, values, select="*", extra=""):
-    out, values = [], list(values)
-    for i in range(0, len(values), 150):
-        out += d.get(table, f"select={select}&{column}=in.{quote(in_list(values[i:i + 150]))}{extra}")
+    out = []
+    for part in in_chunks(values):
+        out += d.get(table, f"select={select}&{column}=in.{quote(in_list(part))}{extra}")
     return out
 
 
