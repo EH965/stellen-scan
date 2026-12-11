@@ -5,7 +5,7 @@ import AuthForm from '@/components/auth/AuthForm';
 
 export const metadata: Metadata = {
   title: 'Kostenlos registrieren',
-  description: 'Konto anlegen, Suchprofil ausfüllen und den kostenlosen Stellenscan für deine Region starten.',
+  description: 'Konto anlegen, Suchprofil ausfüllen und mit dem kostenlosen Unternehmensscan die passenden Firmen in deiner Nähe finden.',
   alternates: { canonical: '/registrieren' },
 };
 

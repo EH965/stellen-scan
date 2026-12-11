@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 export const faqs = [
+  ['Was ist anders als bei einem Jobportal?', 'Ein Jobportal zeigt dir die Firmen, die dort Anzeigen schalten. Stellen-Scan geht vom Ort aus: Wir suchen alle Firmen in deinem Umkreis, die Leute mit deinem Profil einstellen, auch kleine und mittlere, die selten in Portalen inserieren, und lesen ihre Stellen direkt auf ihrer Karriereseite. So findest du Arbeitgeber, nach denen du nie gesucht hättest.'],
   ['Was ist der Unternehmensscan?', 'Nach dem Anlegen deines Suchprofils suchen wir die Firmen im gewählten Umkreis, die zu deinen Rollen und Branchen passen, und lesen ihre aktuellen Angebote. Du siehst live, welche Firmen wir finden und ob ihre Karriereseite erreichbar ist. Der Startscan ist kostenlos.'],
   ['Woher kommen die Firmen und Stellen?', 'Die Firmen finden wir über eine Liste großer Arbeitgeber, eine KI-Recherche je Branche und Region und über die offene Schnittstelle der Jobbörse der Bundesagentur für Arbeit. Die Stellen lesen wir direkt von den Karriereseiten der Firmen, auch aus Bewerbersystemen wie Personio, Workday, SAP SuccessFactors, Greenhouse oder SmartRecruiters.'],
   ['Wie oft bekomme ich eine Mail?', 'So oft, wie du es im Abo wählst: unter der Woche (montags bis freitags), zweimal pro Woche (dienstags und freitags) oder wöchentlich (freitags), immer um 18 Uhr. Eine Mail kommt nur, wenn es neue passende Stellen gibt.'],
