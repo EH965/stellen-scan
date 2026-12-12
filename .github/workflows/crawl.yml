@@ -1,0 +1,44 @@
+name: Zentraler Abruf (Karriereseiten)
+
+# Jeden Morgen um 6 bzw. 7 Uhr deutscher Zeit: liest die Karriereseiten aller Firmen im Katalog, einmal für alle
+# Nutzer. Startscans nehmen bis zu 12 Stunden alte Seiten aus der Datenbank (SCAN_FRESH_HOURS) und sind dadurch in
+# bekannten Regionen in wenigen Minuten fertig. Der Abendlauf um 18 Uhr liest die Seiten der Abonnenten trotzdem
+# frisch: neue Stellen am selben Tag sind das Versprechen an zahlende Nutzer.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Höchstens so viele Seiten (leer = alle)"
+        required: false
+        default: ""
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      SAAS_SUPABASE_URL: ${{ secrets.SAAS_SUPABASE_URL }}
+      SAAS_SUPABASE_SERVICE_KEY: ${{ secrets.SAAS_SUPABASE_SERVICE_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Browser installieren
+        run: python -m playwright install --with-deps chromium
+      - name: Abruf
+        run: |
+          if [ -n "${{ inputs.limit }}" ]; then
+            python scan/saas.py crawl --limit "${{ inputs.limit }}"
+          else
+            python scan/saas.py crawl
+          fi

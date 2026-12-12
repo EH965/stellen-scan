@@ -91,6 +91,8 @@ NICHE = " · Nischen"      # Kennung im Katalog: zweite Recherche je Branche nac
 ATS = " · Bewerbersysteme"  # dritte Recherche je Branche: Stellenseiten von Ashby, Personio, JOIN usw. nach Ort
 TOP_FILE = Path(__file__).resolve().parent / "top_arbeitgeber.csv"
 BROWSER_WORKERS = int(os.environ.get("SCAN_BROWSER_WORKERS", 4))
+FRESH_HOURS = float(os.environ.get("SCAN_FRESH_HOURS", 12))  # so alt darf eine gelesene Karriereseite im Startscan sein
+CRAWL_MIN_HOURS = 8       # zentraler Abruf: Seiten, die jünger sind, liest er nicht noch einmal (Wiederanlauf)
 DRY = False
 
 
@@ -708,7 +710,8 @@ def claim_scan(d: DB, scan_id: str) -> bool:
     return r.ok and bool(r.json())
 
 
-EMP_COLS = "id,name,name_norm,careers_url,website,logo_url,city,baseline_at,industries,lat,lon,size"
+EMP_COLS = ("id,name,name_norm,careers_url,website,logo_url,city,baseline_at,industries,lat,lon,size,"
+            "crawler_status,crawler_checked_at")
 
 
 def ensure_employers(d: DB, found: dict) -> dict:
@@ -1077,6 +1080,55 @@ PHASES = ["Suchprofil wird ausgewertet", "Firmen werden gesucht", "Karriereseite
           "Stellen werden gelesen", "Passende Stellen werden ausgewählt", "Ergebnis wird verschickt"]
 
 
+def _ts(v) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+    except ValueError:
+        return None
+
+
+def read_recently(e: dict | None, url: str | None = None) -> bool:
+    """Wurde die Karriereseite der Firma in den letzten FRESH_HOURS Stunden ganz und fehlerfrei gelesen (zentraler
+    Abruf oder Startscan eines anderen Nutzers)? Dann nimmt der Startscan ihre Stellen aus der Datenbank."""
+    e = e or {}
+    t = _ts(e.get("crawler_checked_at"))
+    if e.get("crawler_status") != "ok" or not t or not is_real_careers(e.get("careers_url")):
+        return False
+    if url and url != e["careers_url"]:
+        return False
+    return now() - t < timedelta(hours=FRESH_HOURS)
+
+
+def cached_jobs(d: DB, employers: list[dict]) -> dict[str, list]:
+    """Stellen der letzten Lesung je Karriereseite aus der Datenbank: careers_url -> [Job]. Zur letzten Lesung gehört,
+    was dabei gesehen wurde (last_seen kurz vor oder nach crawler_checked_at); was älter ist, stand nicht mehr auf der
+    Seite. Gesucht wird über alle Firmeneinträge mit derselben Karriereseite: eine Stelle hängt an dem Eintrag, der
+    sie zuerst gelesen hat. Stellen aus der Jobbörse zählen nicht, hier geht es nur um die Karriereseite."""
+    since = {e["careers_url"]: _ts(e.get("crawler_checked_at")) - timedelta(minutes=45) for e in employers}
+    out: dict[str, list] = {url: [] for url in since}
+    if not since:
+        return out
+    url_of = {e["id"]: e["careers_url"] for e in get_in(d, "employers", "careers_url", since.keys(), "id,careers_url")}
+    seen_urls = set()
+    for r in get_in(d, "postings", "employer_id", url_of.keys(),
+                    "url,company,title,location,posted_date,source,link_url,employer_id,last_seen"):
+        page = url_of.get(r["employer_id"])
+        seen = _ts(r.get("last_seen"))
+        if (r.get("source") == "Arbeitsagentur" or not seen or page not in since or seen < since[page]
+                or not r.get("title") or r["url"] in seen_urls):
+            continue
+        seen_urls.add(r["url"])
+        try:
+            posted = date.fromisoformat(r["posted_date"]) if r.get("posted_date") else None
+        except ValueError:
+            posted = None
+        j = Job(company=r.get("company") or "", title=r["title"], url=r["url"], location=r.get("location") or "",
+                posted=posted, source=r.get("source") or "")
+        j.extra["link"] = r.get("link_url")
+        out[page].append(j)
+    return out
+
+
 def resolve_careers(item: dict) -> dict:
     """Karriereseite einer Firma ohne KI finden und prüfen.
     item: {name, website?, careers_url?, logo_url?}. Ergebnis: {website, logo_url, careers_url, ok, note, need_ai}."""
@@ -1437,8 +1489,13 @@ def start_scan(d: DB, scan: dict):
             r = live.rows[key]
             e = r["employer"]
             live.set(key, careers_status="searching")
-            res = resolve_careers({"name": e["name"], "website": r["website"], "logo_url": e.get("logo_url"),
-                                   "careers_url": r["hint"] or e.get("careers_url")})
+            if read_recently(e) and (not r["hint"] or D.board_root(r["hint"]) == e["careers_url"]):
+                # in den letzten Stunden fehlerfrei gelesen: die Seite gibt es, keine neue Prüfung
+                res = {"website": r["website"] or e.get("website"), "logo_url": e.get("logo_url"),
+                       "careers_url": e["careers_url"], "ok": True, "note": "", "need_ai": False}
+            else:
+                res = resolve_careers({"name": e["name"], "website": r["website"], "logo_url": e.get("logo_url"),
+                                       "careers_url": r["hint"] or e.get("careers_url")})
             r["res"] = res
             r["url"], r["ok"] = res["careers_url"], res["ok"]
             emp_update = {k: v for k, v in (("website", res["website"]), ("logo_url", res["logo_url"])) if v and not e.get(k)}
@@ -1508,7 +1565,7 @@ def start_scan(d: DB, scan: dict):
 
         # 3 Stellen lesen
         if not DRY:
-            mine = d.get("user_employers", f"select=employer_id,careers_url,careers_status,employers(id,name,city,careers_url,website,size)"
+            mine = d.get("user_employers", f"select=employer_id,careers_url,careers_status,employers(id,name,city,careers_url,website,size,crawler_status,crawler_checked_at,crawler_count)"
                                             f"&user_id=eq.{uid}&active=eq.true")
         else:
             mine = [{"employer_id": r["employer"]["id"], "careers_url": (r.get("res") or {}).get("careers_url"),
@@ -1545,22 +1602,41 @@ def start_scan(d: DB, scan: dict):
         feed.add(rows, cands)
         update_scan(d, sid, postings_found=len(feed.hits))
 
-        def on_batch(batch: dict):
+        def on_batch(batch: dict, store: bool = True):
             rows, cands = [], []
             for url, (jobs, _kind, _errs) in batch.items():
                 for j in jobs:
                     if not j.title or not j.url:
                         continue
-                    rows.append(posting_row(j, eid_of.get(url)))
+                    if store:  # Stellen aus dem Seitenspeicher nicht neu speichern: last_seen bliebe sonst falsch
+                        rows.append(posting_row(j, eid_of.get(url)))
                     c = classify(j, profile, places, city_of.get(url))
                     if c:
                         cands.append((j, *c))
             feed.add(rows, cands)
             update_scan(d, sid, postings_found=len(feed.hits))
 
-        pages = read_pages([(m["careers_url"], m["employers"]["name"]) for m in readable]
+        # Seitenspeicher: Karriereseiten, die in den letzten FRESH_HOURS Stunden gelesen wurden (zentraler Abruf,
+        # andere Nutzer), kommen aus der Datenbank. Nur der Rest wird jetzt gelesen.
+        recent = [m for m in readable if read_recently(m["employers"], m["careers_url"])]
+        stored = cached_jobs(d, [m["employers"] for m in recent]) if recent and not DRY else {}
+        # Sicherung: liefert der Speicher deutlich weniger, als beim Lesen gezählt wurde (Stellen hängen an einem
+        # doppelten Firmeneintrag), wird die Seite doch gelesen
+        cached = {m["careers_url"]: (stored.get(m["careers_url"], []), "gespeichert", []) for m in recent
+                  if len(stored.get(m["careers_url"]) or []) >= 0.8 * (m["employers"].get("crawler_count") or 0)}
+        items = list(cached.items())
+        for i in range(0, len(items), 15):
+            on_batch(dict(items[i:i + 15]), store=False)
+            update_scan(d, sid, pages_read=min(i + 15, len(items)))
+        if cached:
+            print(f"  {len(cached)} Karriereseiten aus dem Speicher ({sum(len(v[0]) for v in cached.values())} Stellen, "
+                  f"{time.time() - t0:.0f}s)")
+        sources.KNOWN.clear()  # der Startscan braucht alle Stellen, kein früher Abbruch
+        pages = read_pages([(m["careers_url"], m["employers"]["name"]) for m in readable if m["careers_url"] not in cached]
                            + [(url, m["employers"]["name"]) for url, m in via_aa.items()], use_browser=has_browser(),
-                           progress=lambda n: update_scan(d, sid, pages_read=min(n, n_read)), on_batch=on_batch)
+                           progress=lambda n: update_scan(d, sid, pages_read=min(len(cached) + n, n_read)),
+                           on_batch=on_batch)
+        pages.update(cached)
         extra = aa_fill(pages, [(m["careers_url"], m["employers"]["name"], m["employers"].get("city"),
                                  m["employers"].get("size")) for m in readable])
         if extra:
@@ -1588,7 +1664,7 @@ def start_scan(d: DB, scan: dict):
             portal = portal_of(errs)
             if portal and jobs:
                 d.patch("user_employers", f"user_id=eq.{uid}&employer_id=eq.{m['employer_id']}", {"careers_url": portal})
-            if m["careers_url"] == m["employers"].get("careers_url"):
+            if m["careers_url"] == m["employers"].get("careers_url") and m["careers_url"] not in cached:
                 values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
                           "crawler_checked_at": now().isoformat()}
                 if not problem:
@@ -1978,6 +2054,64 @@ def known_for_early_stop(d: DB, employers: dict):
     print(f"Bekannte Stellen für den frühen Abbruch: {len(sources.KNOWN)}")
 
 
+def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set):
+    """Gelesene Stellen speichern und je Firma den Lesestand festhalten. Früh beendete Listen (nur der neueste Teil
+    gelesen) bekommen keinen neuen Lesezeitpunkt: der Startscan nimmt Stellen nur aus ganz gelesenen Seiten."""
+    rows = []
+    for url, (jobs, kind, errors) in pages.items():
+        eid = url_to_eid.get(url)
+        for j in jobs:
+            if j.title and j.url:
+                rows.append(posting_row(j, eid))
+        e = employers.get(eid)
+        if DRY or not e or url != e.get("careers_url"):
+            continue
+        problem = "; ".join(x for x in errors if not x.startswith("INFO"))
+        if not jobs and not errors:
+            problem = "0 Stellen erkannt"
+        values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
+                  "crawler_checked_at": now().isoformat()}
+        if url in early:
+            del values["crawler_count"]  # nur der neueste Teil gelesen: die Gesamtzahl bleibt vom letzten vollen Lauf
+            del values["crawler_checked_at"]
+        if not problem and not e.get("baseline_at"):
+            values["baseline_at"] = now().isoformat()
+        d.patch("employers", f"id=eq.{eid}", values)
+    # erst die Stellen, dann ist last_seen nie älter als der Lesezeitpunkt minus Lesedauer
+    store_postings(d, rows)
+    for url, (jobs, _kind, errors) in pages.items():
+        portal = portal_of(errors)
+        if portal and jobs:
+            move_careers_url(d, url, portal)
+
+
+def central_crawl(d: DB, limit: int | None = None):
+    """Zentraler Abruf: liest die Karriereseiten aller Firmen im Katalog, einmal für alle Nutzer, unabhängig davon,
+    wer sie gerade braucht. Danach kommt der Startscan in bekannten Regionen fast ohne eigenes Lesen aus.
+    Seiten, die in den letzten CRAWL_MIN_HOURS Stunden gelesen wurden, bleiben liegen (Wiederanlauf nach Abbruch).
+    Listen werden ganz gelesen (kein früher Abbruch), damit der Seitenspeicher vollständig ist."""
+    t0 = time.time()
+    rows = d.get("employers", "select=id,name,careers_url,website,logo_url,city,baseline_at,crawler_count,size,"
+                              "crawler_status,crawler_checked_at,careers_repair_at&careers_url=not.is.null")
+    cutoff = now() - timedelta(hours=CRAWL_MIN_HOURS)
+    due = [e for e in rows if is_real_careers(e.get("careers_url")) and not D.not_careers(e["careers_url"])
+           and not ((_ts(e.get("crawler_checked_at")) or cutoff) > cutoff)]
+    # zuerst, was am längsten nicht gelesen wurde; Seiten, die zuletzt Fehler hatten, zum Schluss
+    due.sort(key=lambda e: ((e.get("crawler_status") or "ok") != "ok", _ts(e.get("crawler_checked_at")) or datetime.min.replace(tzinfo=timezone.utc)))
+    if limit:
+        due = due[:limit]
+    print(f"Zentraler Abruf: {len(due)} von {len(rows)} Karriereseiten fällig")
+    if not due:
+        return
+    sources.KNOWN.clear()
+    pages = read_pages([(e["careers_url"], e["name"]) for e in due], use_browser=has_browser())
+    employers = {e["id"]: e for e in due}
+    save_pages(d, pages, {e["careers_url"]: e["id"] for e in due}, employers, set())
+    ok = sum(1 for _j, _k, errs in pages.values() if not [x for x in errs if not x.startswith("INFO")])
+    print(f"Zentraler Abruf fertig: {ok} von {len(due)} Seiten fehlerfrei, "
+          f"{sum(len(j) for j, _k, _e in pages.values())} Stellen ({time.time() - t0:.0f}s)")
+
+
 def regular_run(d: DB):
     users = due_users(d)
     print(f"Fällige Nutzer: {len(users)}")
@@ -2005,33 +2139,10 @@ def regular_run(d: DB):
     print(f"Gelesen in {time.time() - t0:.0f}s" + (f", {len(early)} Listen früh beendet" if early else ""))
 
     # Stellen speichern und Zustand je Firma
-    rows = []
     url_to_eid = {}
     for l in links:
         url_to_eid.setdefault(l.get("url"), l["employer_id"])
-    for url, (jobs, kind, errors) in pages.items():
-        eid = url_to_eid.get(url)
-        for j in jobs:
-            if j.title and j.url:
-                rows.append(posting_row(j, eid))
-        e = employers.get(eid)
-        if DRY or not e or url != e.get("careers_url"):
-            continue
-        problem = "; ".join(x for x in errors if not x.startswith("INFO"))
-        if not jobs and not errors:
-            problem = "0 Stellen erkannt"
-        values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
-                  "crawler_checked_at": now().isoformat()}
-        if url in early:
-            del values["crawler_count"]  # nur der neueste Teil gelesen: die Gesamtzahl bleibt vom letzten vollen Lauf
-        if not problem and not e.get("baseline_at"):
-            values["baseline_at"] = now().isoformat()
-        d.patch("employers", f"id=eq.{eid}", values)
-    store_postings(d, rows)
-    for url, (jobs, _kind, errors) in pages.items():
-        portal = portal_of(errors)
-        if portal and jobs:
-            move_careers_url(d, url, portal)
+    save_pages(d, pages, url_to_eid, employers, early)
 
     # Karriereseiten ohne oder (Konzern) mit auffällig wenigen Stellen: zusätzlich die Jobbörse nach dem Firmennamen
     firms = [(l.get("url"), e["name"], e.get("city"), e.get("size")) for l in links
@@ -2294,14 +2405,14 @@ def probe(location: str, roles: list[str], radius: int, limit: int, industries: 
 def main():
     global DRY
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["start", "run", "worker", "probe", "pending"])
+    ap.add_argument("mode", choices=["start", "run", "worker", "probe", "pending", "crawl"])
     ap.add_argument("--scan-id")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--regular", action="store_true")
     ap.add_argument("--location", default="Neubiberg")
     ap.add_argument("--roles", default="Konstrukteur")
     ap.add_argument("--radius", type=int, default=25)
-    ap.add_argument("--limit", type=int, default=16)
+    ap.add_argument("--limit", type=int, default=16)  # probe: Firmen; crawl: höchstens so viele Seiten (ohne Angabe alle)
     ap.add_argument("--industries", default="")
     ap.add_argument("--ai", action="store_true")
     args = ap.parse_args()
@@ -2317,6 +2428,8 @@ def main():
     d = db()
     if args.mode == "pending":
         return pending(d)
+    if args.mode == "crawl":
+        return central_crawl(d, args.limit if "--limit" in sys.argv else None)
     query = f"id=eq.{args.scan_id}" if args.scan_id else "status=eq.queued&kind=eq.start&order=created_at.asc&limit=20"
     for scan in d.get("scans", query):
         if scan["status"] == "queued" and (DRY or claim_scan(d, scan["id"])):
