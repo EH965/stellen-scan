@@ -64,9 +64,9 @@ export default function HomePage() {
             <div className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-silver">
               <ScanSearch className="h-4 w-4" aria-hidden="true" /> Karriereseiten im Blick
             </div>
-            <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-7xl">Neue Stellen, bevor andere sie sehen</h1>
+            <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-7xl">Neue Stellen kommen zu dir</h1>
             <p className="mt-5 max-w-2xl text-lg leading-8 text-ink-inverse-muted sm:text-xl">
-              Wir finden die Firmen, die zu deinem Profil passen, prüfen ihre Karriereseiten und schicken dir nur, was neu ist.
+              Wir finden die Firmen, die zu deinem Profil passen, prüfen ihre Karriereseiten und schicken dir neue Stellen per Mail.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link href="/registrieren" className="btn btn-inverse">
@@ -90,7 +90,7 @@ export default function HomePage() {
               <Reveal key={step.title} delay={i * 120} className="h-full">
               <article className="card group transition duration-200 ease-out hover:-translate-y-1.5 hover:scale-[1.02] hover:border-accent hover:shadow-menu motion-reduce:transform-none h-full">
                 <div className="mb-6 flex items-center justify-between">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-accent-soft text-accent transition-colors duration-200 group-hover:bg-accent group-hover:text-surface"><step.icon className="h-5 w-5" aria-hidden="true" /></span>
+                  <span className="flex h-11 w-11 items-center justify-center rounded-lg border border-accent bg-accent text-surface transition-colors duration-200 group-hover:bg-surface-raised group-hover:text-accent"><step.icon className="h-5 w-5" aria-hidden="true" /></span>
                   <span className="text-sm font-bold text-ink-subtle transition-colors group-hover:text-accent" aria-hidden="true">0{i + 1}</span>
                 </div>
                 <h3 className="text-xl font-bold">{step.title}</h3>

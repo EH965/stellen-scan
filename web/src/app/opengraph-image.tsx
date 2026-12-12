@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { BrandMark } from '@/lib/brand-mark';
 
-export const alt = 'Stellen-Scan – Neue Stellen, bevor andere sie sehen';
+export const alt = 'Stellen-Scan – Neue Stellen kommen zu dir';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -27,9 +27,9 @@ export default function OpengraphImage() {
           <div style={{ fontSize: 40, fontWeight: 700, color: '#ffffff' }}>Stellen-Scan</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 720 }}>
-          <div style={{ fontSize: 72, fontWeight: 700, color: '#ffffff', lineHeight: 1.05 }}>Neue Stellen, bevor andere sie sehen</div>
+          <div style={{ fontSize: 72, fontWeight: 700, color: '#ffffff', lineHeight: 1.05 }}>Neue Stellen kommen zu dir</div>
           <div style={{ marginTop: 28, fontSize: 30, color: '#b9bfc7', lineHeight: 1.35 }}>
-            Wir prüfen die Karriereseiten der Firmen in deiner Region und schicken dir nur, was neu ist.
+            Wir finden die Firmen, die zu deinem Profil passen, und schicken dir neue Stellen per Mail.
           </div>
         </div>
       </div>
