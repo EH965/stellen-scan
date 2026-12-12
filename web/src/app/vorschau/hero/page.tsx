@@ -196,12 +196,69 @@ function HeroPhone() {
   );
 }
 
+
+/* D: Kombination – heller Hintergrund aus B, Handy aus C (in echter Handyform), Karten fliegen herein wie in A,
+   Bewerbersysteme stehen ruhig im Hintergrund */
+const staticSystems = [
+  { n: 'Personio', x: 61, y: 10 }, { n: 'Workday', x: 89, y: 8 }, { n: 'Lever', x: 59, y: 31 },
+  { n: 'Greenhouse', x: 93, y: 27 }, { n: 'SuccessFactors', x: 93, y: 50 }, { n: 'Recruitee', x: 59, y: 69 },
+  { n: 'SmartRecruiters', x: 91, y: 73 }, { n: 'Ashby', x: 63, y: 90 },
+];
+
+function HeroCombined() {
+  return (
+    <section className="relative overflow-hidden rounded-lg border border-[#e3e8f2] px-6 py-12 sm:px-10 lg:px-16" style={{ background: 'linear-gradient(160deg, #f3f6fc 0%, #ffffff 55%, #fff8e6 100%)' }}>
+      {staticSystems.map((s) => (
+        <span key={s.n} className="pointer-events-none absolute hidden -translate-x-1/2 whitespace-nowrap rounded-full border border-[#dbe2ef] bg-white/70 px-3 py-1 text-xs font-semibold text-[#7a8494] lg:block"
+          style={{ left: `${s.x}%`, top: `${s.y}%` }}>{s.n}</span>
+      ))}
+      <div className="relative grid min-h-[72vh] items-center gap-12 lg:grid-cols-[1.15fr_1fr]">
+        <div className="text-[#0b0c0e]">
+          <p className="text-sm font-semibold uppercase tracking-[.18em] text-[#1f3a68]">Jobsuche ohne Suchen</p>
+          <h1 className="mt-5 text-4xl font-bold leading-[1.05] tracking-tight sm:text-5xl lg:text-7xl">
+            Neue Stellen kommen <span className="hv-marker">zu dir</span>
+          </h1>
+          <p className="mt-6 max-w-xl text-lg leading-8 text-[#4b5360] sm:text-xl">{SUB}</p>
+          <Buttons light />
+        </div>
+        <div className="hv-float relative mx-auto flex h-[600px] w-[292px] flex-col overflow-hidden rounded-[46px] border-[10px] border-[#0b0c0e] bg-[#f6f7f9] shadow-[0_40px_80px_-24px_rgba(31,58,104,.45)]">
+          <div className="flex items-center justify-between px-6 pt-3 text-[11px] font-semibold text-[#0b0c0e]">
+            <span>18:00</span>
+            <span className="h-6 w-24 rounded-full bg-[#0b0c0e]" />
+            <span className="flex items-center gap-1"><span className="h-2 w-3 rounded-[2px] bg-[#0b0c0e]" /><span className="h-2.5 w-5 rounded-[3px] border-[1.5px] border-[#0b0c0e]" /></span>
+          </div>
+          <div className="flex-1 px-3 pt-5">
+            <p className="px-1 text-xl font-bold text-[#0b0c0e]">Posteingang</p>
+            <div className="hv-card mt-3 rounded-2xl bg-white p-3 shadow-sm" style={{ animationDelay: '.2s' }}>
+              <p className="flex items-center justify-between text-xs"><strong className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-[#1f3a68]" />Stellen-Scan</strong><span className="text-[#5b6370]">18:00</span></p>
+              <p className="mt-1 text-sm font-semibold">4 neue Stellen für dich</p>
+              <p className="text-xs text-[#5b6370]">Aus 214 geprüften Karriereseiten</p>
+            </div>
+            {jobs.map((j, i) => (
+              <div key={j.title} className="hv-card mt-2 flex items-center gap-3 rounded-2xl bg-white p-3 shadow-[0_8px_20px_-12px_rgba(31,58,104,.35)]" style={{ animationDelay: `${0.7 + i * 0.45}s` }}>
+                <Logo j={j} size={34} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-semibold">{j.title}</p>
+                  <p className="truncate text-xs text-[#5b6370]">{j.company} · {j.place}</p>
+                </div>
+                <span className="rounded-full bg-[#ffd84d] px-1.5 py-0.5 text-[10px] font-bold text-[#3d2f00]">Neu</span>
+              </div>
+            ))}
+          </div>
+          <div className="mx-auto mb-2 h-1 w-28 rounded-full bg-[#0b0c0e]" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function HeroPreview() {
   if (process.env.NODE_ENV !== 'development') notFound();
   return (
     <main className="mx-auto max-w-container space-y-16 px-4 py-10 sm:px-6">
       <style>{css}</style>
       {[
+        ['D: Kombination', 'Hintergrund aus B, Handy aus C in echter Handyform, die Stellen fliegen herein wie in A. Die Bewerbersysteme stehen ruhig im Hintergrund.', <HeroCombined key="d" />],
         ['A: Postfach-Strom', 'Dunkelblau mit Lichtschein. Neue Stellen fliegen als Karten herein, ein grüner Punkt pulsiert. Bleibt nah am heutigen Stil, wirkt aber warm und bewegt.', <HeroInbox key="a" />],
         ['B: Radar', 'Hell und freundlich. Die Firmen der Region als bunte Punkte, ein Suchstrahl kreist um „Du“. Erklärt das Produkt auf einen Blick.', <HeroRadar key="b" />],
         ['C: Farbe und Handy', 'Kräftiger Verlauf mit wandernden Farbflächen, Handy mit der Mail, Bewerbersysteme steigen im Hintergrund auf. Am mutigsten.', <HeroPhone key="c" />],
