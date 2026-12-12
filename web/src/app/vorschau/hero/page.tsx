@@ -197,8 +197,8 @@ function HeroPhone() {
 }
 
 
-/* D: Kombination – heller Hintergrund aus B, Handy aus C (in echter Handyform), Karten fliegen herein wie in A,
-   Bewerbersysteme stehen ruhig im Hintergrund */
+/* D: Kombination – dunkelblauer Hintergrund mit Punkten aus A, Handy aus C (in echter Handyform), Karten fliegen
+   herein wie in A, Bewerbersysteme stehen ruhig im Hintergrund */
 const staticSystems = [
   { n: 'Personio', x: 61, y: 10 }, { n: 'Workday', x: 89, y: 8 }, { n: 'Lever', x: 59, y: 31 },
   { n: 'Greenhouse', x: 93, y: 27 }, { n: 'SuccessFactors', x: 93, y: 50 }, { n: 'Recruitee', x: 59, y: 69 },
@@ -207,21 +207,25 @@ const staticSystems = [
 
 function HeroCombined() {
   return (
-    <section className="relative overflow-hidden rounded-lg border border-[#e3e8f2] px-6 py-12 sm:px-10 lg:px-16" style={{ background: 'linear-gradient(160deg, #f3f6fc 0%, #ffffff 55%, #fff8e6 100%)' }}>
+    <section
+      className="relative overflow-hidden rounded-lg px-6 py-12 sm:px-10 lg:px-16"
+      style={{ background: 'radial-gradient(circle at 85% 15%, rgba(96,150,255,.40), transparent 45%), radial-gradient(circle at 5% 110%, rgba(255,200,40,.20), transparent 40%), linear-gradient(135deg, #0a1428 0%, #132a52 55%, #1f3a68 100%)' }}
+    >
+      <div className="pointer-events-none absolute inset-0 opacity-[.15]" style={{ backgroundImage: 'radial-gradient(#ffffff 1px, transparent 1px)', backgroundSize: '22px 22px' }} />
       {staticSystems.map((s) => (
-        <span key={s.n} className="pointer-events-none absolute hidden -translate-x-1/2 whitespace-nowrap rounded-full border border-[#dbe2ef] bg-white/70 px-3 py-1 text-xs font-semibold text-[#7a8494] lg:block"
+        <span key={s.n} className="pointer-events-none absolute hidden -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold text-white/55 backdrop-blur-[2px] lg:block"
           style={{ left: `${s.x}%`, top: `${s.y}%` }}>{s.n}</span>
       ))}
       <div className="relative grid min-h-[72vh] items-center gap-12 lg:grid-cols-[1.15fr_1fr]">
-        <div className="text-[#0b0c0e]">
-          <p className="text-sm font-semibold uppercase tracking-[.18em] text-[#1f3a68]">Jobsuche ohne Suchen</p>
+        <div className="text-white">
+          <p className="text-sm font-semibold uppercase tracking-[.18em] text-[#ffd84d]">Jobsuche ohne Suchen</p>
           <h1 className="mt-5 text-4xl font-bold leading-[1.05] tracking-tight sm:text-5xl lg:text-7xl">
-            Neue Stellen kommen <span className="hv-marker">zu dir</span>
+            Neue Stellen <span className="hv-grad">kommen zu dir</span>
           </h1>
-          <p className="mt-6 max-w-xl text-lg leading-8 text-[#4b5360] sm:text-xl">{SUB}</p>
-          <Buttons light />
+          <p className="mt-6 max-w-xl text-lg leading-8 text-[#c7d3ea] sm:text-xl">{SUB}</p>
+          <Buttons />
         </div>
-        <div className="hv-float relative mx-auto flex h-[600px] w-[292px] flex-col overflow-hidden rounded-[46px] border-[10px] border-[#0b0c0e] bg-[#f6f7f9] shadow-[0_40px_80px_-24px_rgba(31,58,104,.45)]">
+        <div className="hv-float relative mx-auto flex h-[600px] w-[292px] flex-col overflow-hidden rounded-[46px] border-[10px] border-[#05080f] bg-[#f6f7f9] shadow-[0_40px_90px_-20px_rgba(0,0,0,.7)] ring-1 ring-white/10">
           <div className="flex items-center justify-between px-6 pt-3 text-[11px] font-semibold text-[#0b0c0e]">
             <span>18:00</span>
             <span className="h-6 w-24 rounded-full bg-[#0b0c0e]" />
@@ -258,7 +262,7 @@ export default function HeroPreview() {
     <main className="mx-auto max-w-container space-y-16 px-4 py-10 sm:px-6">
       <style>{css}</style>
       {[
-        ['D: Kombination', 'Hintergrund aus B, Handy aus C in echter Handyform, die Stellen fliegen herein wie in A. Die Bewerbersysteme stehen ruhig im Hintergrund.', <HeroCombined key="d" />],
+        ['D: Kombination', 'Dunkelblauer Hintergrund mit Punkten aus A, Handy aus C in echter Handyform, die Stellen fliegen herein wie in A. Die Bewerbersysteme stehen ruhig im Hintergrund.', <HeroCombined key="d" />],
         ['A: Postfach-Strom', 'Dunkelblau mit Lichtschein. Neue Stellen fliegen als Karten herein, ein grüner Punkt pulsiert. Bleibt nah am heutigen Stil, wirkt aber warm und bewegt.', <HeroInbox key="a" />],
         ['B: Radar', 'Hell und freundlich. Die Firmen der Region als bunte Punkte, ein Suchstrahl kreist um „Du“. Erklärt das Produkt auf einen Blick.', <HeroRadar key="b" />],
         ['C: Farbe und Handy', 'Kräftiger Verlauf mit wandernden Farbflächen, Handy mit der Mail, Bewerbersysteme steigen im Hintergrund auf. Am mutigsten.', <HeroPhone key="c" />],
