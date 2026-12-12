@@ -12,6 +12,9 @@ from datetime import date
 SITE = os.environ.get("SITE_URL", "https://stellen-scan.site").rstrip("/")
 
 INK, MUTED, SUBTLE, LINE = "#0b0c0e", "#4b5058", "#6b7078", "#e6e8eb"
+# Markenfarbe wie auf der Webseite: dunkles Blau mit Verlauf. Outlook kennt keine Verläufe und nimmt dann BRAND.
+BRAND, BRAND_DARK = "#1f3a68", "#0a1428"
+BRAND_GRADIENT = f"linear-gradient(135deg,{BRAND_DARK} 0%,#132a52 55%,{BRAND} 100%)"
 FONT = 'Inter,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'  # doppelte Anführungszeichen: style steht in einfachen
 
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
@@ -40,7 +43,8 @@ def today_text() -> str:
 
 
 def _button(label: str, href: str) -> str:
-    return (f"<a href='{_e(href)}' style='display:inline-block;background:{INK};color:#ffffff;padding:11px 18px;"
+    return (f"<a href='{_e(href)}' style='display:inline-block;background-color:{BRAND};background-image:{BRAND_GRADIENT};"
+            f"color:#ffffff;padding:11px 18px;"
             f"border-radius:8px;font-weight:600;font-size:15px;line-height:20px;text-decoration:none'>{_e(label)}</a>")
 
 
@@ -57,7 +61,7 @@ def _company(company: str, items: list) -> str:
             + "</td></tr>")
     return (
         f"<tr><td style='padding:18px 0 2px;border-top:1px solid {LINE}'>"
-        f"<div style='font-size:13px;line-height:18px;font-weight:700;color:{MUTED}'>{_e(company)}</div>"
+        f"<div style='font-size:13px;line-height:18px;font-weight:700;color:{BRAND}'>{_e(company)}</div>"
         f"<table role='presentation' width='100%' cellspacing='0' cellpadding='0' border='0'>{''.join(rows)}</table>"
         f"</td></tr>")
 
@@ -74,9 +78,11 @@ def mail_html(title: str, intro: str, jobs: list, footer: str, *, status: str = 
     label, path = cta or ("Alle im Dashboard ansehen", "/dashboard")
 
     head = (
-        f"<tr><td class='ss-pad' style='padding:28px 32px 0'>"
+        f"<tr><td style='padding:0'><div style='height:4px;line-height:4px;font-size:0;border-radius:4px;"
+        f"background-color:{BRAND};background-image:{BRAND_GRADIENT}'>&nbsp;</div></td></tr>"
+        f"<tr><td class='ss-pad' style='padding:24px 32px 0'>"
         f"<div style='font-size:13px;line-height:18px;color:{SUBTLE}'>"
-        f"<a href='{SITE}' style='color:{INK};font-weight:700;text-decoration:none'>Stellen-Scan</a>"
+        f"<a href='{SITE}' style='color:{BRAND};font-weight:700;text-decoration:none'>Stellen-Scan</a>"
         f" &nbsp;·&nbsp; {today_text()}</div>"
         f"<h1 style='margin:18px 0 0;font-size:22px;line-height:29px;font-weight:700;color:{INK}'>{_e(title)}</h1>"
         f"<p style='margin:8px 0 0;font-size:15px;line-height:23px;color:{MUTED}'>{_e(intro)}</p>"
@@ -99,10 +105,10 @@ def mail_html(title: str, intro: str, jobs: list, footer: str, *, status: str = 
         uhead, text, link = upsell
         extra = (
             f"<tr><td class='ss-pad' style='padding:26px 32px 0'>"
-            f"<div style='border:1px solid {LINE};border-radius:10px;padding:16px 18px'>"
+            f"<div style='border:1px solid #d5deed;background:#f3f6fb;border-radius:10px;padding:16px 18px'>"
             f"<div style='font-size:15px;line-height:21px;font-weight:700;color:{INK}'>{_e(uhead)}</div>"
             f"<div style='margin-top:4px;font-size:14px;line-height:21px;color:{MUTED}'>{_e(text)}</div>"
-            f"<div style='margin-top:10px'><a href='{_e(SITE + link)}' style='color:{INK};font-weight:600;"
+            f"<div style='margin-top:10px'><a href='{_e(SITE + link)}' style='color:{BRAND};font-weight:600;"
             f"font-size:14px'>Abo wählen &rarr;</a></div></div></td></tr>")
 
     return (

@@ -5,7 +5,7 @@ import ScanField from './ScanField';
 
 /**
  * Aufforderung, nach dem Startscan die Überwachung per Abo einzuschalten.
- * Schwarze Karte mit Punkteraster wie auf der Startseite; Lauflicht am Rand und Scan-Linie laufen nur,
+ * Dunkelblaue Karte mit Punkteraster wie auf der Startseite; Lauflicht am Rand und Scan-Linie laufen nur,
  * solange die Maus darüber ist (sonst lenkt die Bewegung von den Stellen ab).
  */
 export default function MonitorCta({ employers, pages, href, planName }: { employers: number; pages: number; href: string; planName?: string }) {

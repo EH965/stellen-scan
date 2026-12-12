@@ -3,25 +3,32 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Tokens aus design-system/project/tokens.json */
+/* Tokens aus design-system/project/tokens.json. Markenfarbe ist seit Dezember 2026 ein dunkles Blau mit Verlauf
+   (wie der Hero); Schrift bleibt fast schwarz. */
 :root {
+  --brand-900: #0a1428;
+  --brand-800: #132a52;
+  --brand-700: #1f3a68;
+  --brand-500: #3a64b0;
+  --brand-gradient: linear-gradient(135deg, #0a1428 0%, #132a52 55%, #1f3a68 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #132a52 0%, #1f3a68 55%, #2b4f8c 100%);
   --surface: #ffffff;
   --surface-muted: #f4f5f6;
   --surface-raised: #ffffff;
-  --surface-inverse: #0b0c0e;
+  --surface-inverse: #0e1d3a;
   --ink: #0b0c0e;
   --ink-muted: #4b5058;
   --ink-subtle: #646a73;
   --ink-inverse: #ffffff;
-  --ink-inverse-muted: #b9bfc7;
+  --ink-inverse-muted: #c3cee4;
   --silver: #c9ced4;
   --silver-soft: #e8eaed;
   --line: #e3e5e8;
   --line-control: #868c95;
-  --primary: #0b0c0e;
-  --primary-hover: #2a2d32;
+  --primary: #1f3a68;
+  --primary-hover: #132a52;
   --on-primary: #ffffff;
-  --focus-ring: #0b0c0e;
+  --focus-ring: #1f3a68;
   /* Akzent: dunkles Blau, sparsam (Überschriften-Labels, Symbole, Auswahl, aktive Reiter) */
   --accent: #1f3a68;
   --accent-soft: #e9eef7;
@@ -40,17 +47,17 @@
     --surface: #0e0f11;
     --surface-muted: #16181b;
     --surface-raised: #1c1f23;
-    --surface-inverse: #050607;
+    --surface-inverse: #0a1428;
     --ink: #f4f5f6;
     --ink-muted: #aab0b8;
     --ink-subtle: #8b919a;
     --silver-soft: #2a2e33;
     --line: #2a2e33;
     --line-control: #6f7680;
-    --primary: #f4f5f6;
-    --primary-hover: #d5d9de;
-    --on-primary: #0b0c0e;
-    --focus-ring: #f4f5f6;
+    --primary: #2c5296;
+    --primary-hover: #3a64b0;
+    --on-primary: #ffffff;
+    --focus-ring: #9db6e3;
     --accent: #9db6e3;
     --accent-soft: #18223a;
     --positive: #6fd3a2;
@@ -86,20 +93,22 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   .btn { @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-transparent px-6 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:border-transparent disabled:bg-silver-soft disabled:text-ink-subtle; height: 48px; }
   .btn-md { height: 44px; @apply px-5; }
   .btn-sm { height: 40px; @apply px-4 text-sm; }
-  .btn-primary { @apply bg-primary text-primary-on hover:bg-primary-hover; }
+  .btn-primary { @apply bg-primary text-primary-on; background-image: var(--brand-gradient); }
+  .btn-primary:hover:not(:disabled) { background-image: var(--brand-gradient-hover); }
+  .btn-primary:disabled { background-image: none; }
   .btn-secondary { @apply border-line-control bg-surface-raised text-ink hover:border-ink; }
   .btn-quiet { @apply bg-transparent px-3 text-ink-muted hover:bg-surface-muted hover:text-ink; }
   .btn-inverse { @apply bg-ink-inverse text-surface-inverse hover:bg-silver; }
   .btn-ghost-inverse { @apply border-white/35 bg-white/10 text-ink-inverse hover:bg-white/15; }
 
-  .input { @apply w-full rounded-lg border border-line-control bg-surface-raised px-3 text-base text-ink outline-none transition placeholder:text-ink-subtle focus:border-ink focus:shadow-[0_0_0_1px_var(--ink)] disabled:bg-surface-muted disabled:text-ink-subtle; height: 44px; }
+  .input { @apply w-full rounded-lg border border-line-control bg-surface-raised px-3 text-base text-ink outline-none transition placeholder:text-ink-subtle focus:border-accent focus:shadow-[0_0_0_1px_var(--accent)] disabled:bg-surface-muted disabled:text-ink-subtle; height: 44px; }
   textarea.input { @apply h-auto py-3; }
   .label { @apply mb-2 block text-sm font-semibold text-ink; }
   .hint { @apply mt-2 text-xs text-ink-subtle; }
 
   .card { @apply rounded-lg border border-line bg-surface-raised p-6; }
   .badge { @apply inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full bg-silver-soft px-3 text-xs font-semibold text-ink; }
-  .badge-new { @apply bg-primary text-primary-on; }
+  .badge-new { @apply bg-primary text-primary-on; background-image: var(--brand-gradient); }
   .badge-positive { @apply bg-positive-soft text-positive; }
   .badge-warning { @apply bg-warning-soft text-warning; }
   .badge-danger { @apply bg-danger-soft text-danger; }
@@ -162,18 +171,18 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .jobmap-pin.is-hot { z-index: 5; }
 .jobmap-face {
   position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9999px;
-  border: 2px solid #0b0c0e; background: #fff; box-shadow: 0 1px 4px rgba(11, 12, 14, 0.35);
+  border: 2px solid #1f3a68; background: #fff; box-shadow: 0 1px 4px rgba(11, 12, 14, 0.35);
   transition: transform 120ms ease-out, box-shadow 120ms ease-out;
 }
 .jobmap-face img { width: 28px; height: 28px; object-fit: contain; border-radius: 4px; }
-.jobmap-initials { font: 700 12px/1 system-ui, sans-serif; color: #0b0c0e; letter-spacing: 0.02em; }
+.jobmap-initials { font: 700 12px/1 system-ui, sans-serif; color: #1f3a68; letter-spacing: 0.02em; }
 .jobmap-pin.is-hot .jobmap-face { transform: scale(1.18); box-shadow: 0 0 0 4px rgba(11, 12, 14, 0.22), 0 1px 4px rgba(11, 12, 14, 0.35); }
 .jobmap-count {
   position: absolute; right: -8px; bottom: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px;
-  border: 1.5px solid #fff; background: #0b0c0e; color: #fff; font: 700 10.5px/16px system-ui, sans-serif; text-align: center;
+  border: 1.5px solid #fff; background: #1f3a68; color: #fff; font: 700 10.5px/16px system-ui, sans-serif; text-align: center;
 }
 .jobmap-cluster {
-  display: grid; place-items: center; padding: 0; border-radius: 9999px; border: 3px solid #fff; background: #0b0c0e;
+  display: grid; place-items: center; padding: 0; border-radius: 9999px; border: 3px solid #fff; background: #1f3a68;
   color: #fff; font: 700 13px/1 system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); cursor: pointer;
   transition: box-shadow 120ms ease-out;
 }
@@ -206,4 +215,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .hero-float { animation: hero-float 6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .hero-card, .hero-float { animation: none; }
+}
+
+/* Dunkle Flächen (Fußzeile, Abo-Karten, Beispiel-Mail) im Markenverlauf wie der Hero */
+.on-inverse.bg-surface-inverse { background-image: var(--brand-gradient); }
+.text-brand { background: linear-gradient(135deg, #0a1428 0%, #1f3a68 55%, #3a64b0 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@media (prefers-color-scheme: dark) {
+  .text-brand { background: linear-gradient(135deg, #ffffff 0%, #9db6e3 100%); -webkit-background-clip: text; background-clip: text; }
 }

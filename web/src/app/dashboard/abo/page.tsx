@@ -106,7 +106,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
           <h2 className="text-lg font-bold">Zahlung und Rechnungen</h2>
           <ul className="mt-4 space-y-3 text-sm">
             {['Monatlich kündbar, ohne Mindestlaufzeit', 'Zahlung sicher über Stripe', 'Rechnungen jederzeit zum Herunterladen'].map((t) => (
-              <li key={t} className="flex gap-3 text-ink-muted"><span className="mt-2 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-ink" aria-hidden="true" />{t}</li>
+              <li key={t} className="flex gap-3 text-ink-muted"><span className="mt-2 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-accent" aria-hidden="true" />{t}</li>
             ))}
           </ul>
           {sub?.stripe_customer_id && (

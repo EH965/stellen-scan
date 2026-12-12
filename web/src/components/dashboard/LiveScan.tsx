@@ -162,7 +162,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
             <JobList items={jobs} locked={lockedJobs} empty="" />
           ) : (
             <div className="flex items-center justify-center gap-3 px-6 py-16 text-ink-muted">
-              <span className="h-2 w-2 animate-ping rounded-full bg-ink" aria-hidden="true" />
+              <span className="h-2 w-2 animate-ping rounded-full bg-accent" aria-hidden="true" />
               Die ersten passenden Stellen erscheinen gleich hier.
             </div>
           )}
@@ -184,7 +184,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
           </ul>
         ) : (
           <div className="flex items-center justify-center gap-3 px-6 py-16 text-ink-muted">
-            <span className="h-2 w-2 animate-ping rounded-full bg-ink" aria-hidden="true" />
+            <span className="h-2 w-2 animate-ping rounded-full bg-accent" aria-hidden="true" />
             Die ersten Firmen erscheinen gleich hier.
           </div>
         )}

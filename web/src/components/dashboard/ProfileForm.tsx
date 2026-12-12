@@ -8,9 +8,9 @@ import { ENTRY_OPTIONS, EXPERIENCE_OPTIONS, INDUSTRIES, type SearchProfile } fro
 
 const RADII = [10, 25, 50, 100];
 const CHOICE =
-  'flex cursor-pointer items-center gap-2 rounded-lg border border-line-control bg-surface-raised px-3 text-sm font-medium text-ink transition-colors hover:border-ink has-[:checked]:border-ink has-[:checked]:bg-surface-muted has-[:checked]:shadow-[0_0_0_1px_var(--ink)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2';
+  'flex cursor-pointer items-center gap-2 rounded-lg border border-line-control bg-surface-raised px-3 text-sm font-medium text-ink transition-colors hover:border-accent has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:shadow-[0_0_0_1px_var(--accent)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2';
 const CHIP =
-  'inline-flex cursor-pointer items-center gap-2 rounded-full border border-line-control bg-surface-raised px-3 py-1.5 text-sm text-ink transition-colors hover:border-ink has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-surface-raised has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2';
+  'inline-flex cursor-pointer items-center gap-2 rounded-full border border-line-control bg-surface-raised px-3 py-1.5 text-sm text-ink transition-colors hover:border-accent has-[:checked]:border-primary has-[:checked]:bg-primary has-[:checked]:text-primary-on has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2';
 const KNOWN_INDUSTRIES = new Set<string>(INDUSTRIES);
 
 function Optional() {
