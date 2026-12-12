@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/service';
 import { fetchPublic } from '@/lib/safe-fetch';
 
 /**
@@ -41,19 +41,18 @@ function faviconUrl(website: string | null) {
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  // Für viele Logos je Seite: Token lokal prüfen statt bei jedem Bild den Auth-Server zu fragen
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getClaims();
-  if (!auth?.claims?.sub) return new NextResponse(null, { status: 401 });
-  const { data } = await supabase.from('employers').select('logo_url, website').eq('id', id).maybeSingle();
+  // Öffentlich (auch für die Landingpages): Firmenlogos sind keine persönlichen Daten. Abgerufen werden nur die
+  // gespeicherten Adressen der Firma, nie eine Adresse aus der Anfrage; das CDN hält die Bilder eine Woche vor.
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return new NextResponse(null, { status: 404 });
+  const { data } = await createServiceClient().from('employers').select('logo_url, website').eq('id', id).maybeSingle();
   if (!data) return new NextResponse(null, { status: 404 });
 
   let image = data.logo_url ? await loadImage(data.logo_url) : null;
   const fallback = faviconUrl(data.website);
   if (!image && fallback) image = await loadImage(fallback);
-  if (!image) return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'private, max-age=86400' } });
+  if (!image) return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'public, max-age=86400, s-maxage=86400' } });
 
   return new NextResponse(image.body, {
-    headers: { 'Content-Type': image.type, 'Cache-Control': 'private, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff' },
+    headers: { 'Content-Type': image.type, 'Cache-Control': 'public, max-age=604800, s-maxage=604800, immutable', 'X-Content-Type-Options': 'nosniff' },
   });
 }

@@ -94,6 +94,13 @@ export default function DatenschutzPage() {
           sehen und ändern kann.
         </p>
         <p>
+          <strong>Anmeldung mit Google (freiwillig):</strong> Wenn du „Weiter mit Google“ wählst, leiten wir dich zu Google (Google Ireland Ltd., Irland;
+          verbundene Unternehmen u. a. in den USA) weiter. Google bestätigt uns deine E-Mail-Adresse und übermittelt Name und Profilbild; ein Passwort speichern
+          wir dann nicht. Google erfährt dabei, dass du dich bei Stellen-Scan anmeldest. Rechtsgrundlage ist die Erfüllung des Nutzungsvertrags (Art. 6
+          Abs. 1 lit. b DSGVO); die Anmeldung per E-Mail und Passwort bleibt jederzeit möglich. Für die Verarbeitung bei Google gilt die{' '}
+          <a href="https://policies.google.com/privacy?hl=de" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von Google</a>.
+        </p>
+        <p>
           <strong>Unterlagen (freiwillig):</strong> Unter „Konto“ kannst du einen Lebenslauf und bis zu drei Anschreiben hochladen. Wir speichern diese
           Dateien in einem nicht öffentlichen Speicher von Supabase in Frankfurt am Main; nur du kommst nach der Anmeldung an sie heran. Wir werten sie derzeit
           nicht aus und geben sie nicht weiter, auch nicht an Arbeitgeber oder an OpenAI. Sollten wir sie später für eine Funktion nutzen, etwa für Entwürfe
@@ -234,6 +241,7 @@ export default function DatenschutzPage() {
           <li>Hosting der Webseite: {LEGAL.hosting}</li>
           <li>Server des Scan-Workers: <Field value={LEGAL.workerHosting} label="Anbieter" /></li>
           <li>Datenbank und Anmeldung: Supabase, Inc. (Speicherort Frankfurt am Main)</li>
+          <li>Anmeldung mit Google (nur wenn du sie wählst): Google Ireland Ltd. (Irland)</li>
           <li>KI: OpenAI Ireland Ltd. / OpenAI, L.L.C. (USA)</li>
           <li>Mailversand: Resend, Inc. (USA; Versand über Server in Irland)</li>
           <li>Kartenbilder (nur beim Öffnen der Karte): OpenFreeMap</li>

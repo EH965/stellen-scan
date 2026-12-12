@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import GoogleButton, { GOOGLE_LOGIN } from './GoogleButton';
 
 type Mode = 'login' | 'register' | 'reset-request' | 'reset';
 
@@ -65,6 +66,8 @@ export default function AuthForm({ mode, next = '/dashboard' }: { mode: Mode; ne
   }
 
   return (
+    <>
+    {GOOGLE_LOGIN && (mode === 'login' || mode === 'register') && <GoogleButton next={next} />}
     <form onSubmit={submit} className="space-y-6">
       {error && <div className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">{error}</div>}
       {mode !== 'reset' && (
@@ -98,5 +101,6 @@ export default function AuthForm({ mode, next = '/dashboard' }: { mode: Mode; ne
       </button>
       {mode === 'register' && <p className="text-center text-xs text-ink-subtle">Der Startscan ist kostenlos. Keine Zahlungsdaten nötig.</p>}
     </form>
+    </>
   );
 }
