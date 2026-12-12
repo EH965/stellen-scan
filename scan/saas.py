@@ -91,7 +91,8 @@ NICHE = " · Nischen"      # Kennung im Katalog: zweite Recherche je Branche nac
 ATS = " · Bewerbersysteme"  # dritte Recherche je Branche: Stellenseiten von Ashby, Personio, JOIN usw. nach Ort
 TOP_FILE = Path(__file__).resolve().parent / "top_arbeitgeber.csv"
 BROWSER_WORKERS = int(os.environ.get("SCAN_BROWSER_WORKERS", 4))
-FRESH_HOURS = float(os.environ.get("SCAN_FRESH_HOURS", 12))  # so alt darf eine gelesene Karriereseite im Startscan sein
+FRESH_HOURS = float(os.environ.get("SCAN_FRESH_HOURS", 24))  # so alt darf eine gelesene Karriereseite im Startscan sein
+RUN_FRESH_HOURS = 4       # Abendlauf: Seiten aus dem zentralen Abruf am Nachmittag nicht noch einmal lesen
 CRAWL_MIN_HOURS = 8       # zentraler Abruf: Seiten, die jünger sind, liest er nicht noch einmal (Wiederanlauf)
 DRY = False
 
@@ -1087,7 +1088,7 @@ def _ts(v) -> datetime | None:
         return None
 
 
-def read_recently(e: dict | None, url: str | None = None) -> bool:
+def read_recently(e: dict | None, url: str | None = None, hours: float = FRESH_HOURS) -> bool:
     """Wurde die Karriereseite der Firma in den letzten FRESH_HOURS Stunden ganz und fehlerfrei gelesen (zentraler
     Abruf oder Startscan eines anderen Nutzers)? Dann nimmt der Startscan ihre Stellen aus der Datenbank."""
     e = e or {}
@@ -1096,7 +1097,7 @@ def read_recently(e: dict | None, url: str | None = None) -> bool:
         return False
     if url and url != e["careers_url"]:
         return False
-    return now() - t < timedelta(hours=FRESH_HOURS)
+    return now() - t < timedelta(hours=hours)
 
 
 def cached_jobs(d: DB, employers: list[dict]) -> dict[str, list]:
@@ -2122,7 +2123,7 @@ def regular_run(d: DB):
                    "user_id,employer_id,created_at,updated_at,active,careers_url,careers_status", "&active=eq.true")
     employers = {e["id"]: e for e in get_in(d, "employers", "id", {l["employer_id"] for l in links},
                                             "id,name,careers_url,website,logo_url,city,baseline_at,crawler_count,size,"
-                                            "crawler_status,careers_repair_at")}
+                                            "crawler_status,crawler_checked_at,careers_repair_at")}
     settle_stuck(d, links, employers)
     repair_missing(d, links, employers)
     targets = {}
@@ -2131,10 +2132,20 @@ def regular_run(d: DB):
         if e:
             l["url"] = link_url(l, e)
             targets[l["url"]] = e["name"]
-    print(f"Seiten zu lesen: {len(targets)}")
+    # Seiten, die der zentrale Abruf am Nachmittag schon gelesen hat, kommen aus der Datenbank: frisch genug für die
+    # Mail um 18 Uhr, ohne jede Seite zweimal am Tag zu lesen
+    emp_of = {}
+    for l in links:
+        e = employers.get(l["employer_id"])
+        if e and l.get("url") and read_recently(e, l["url"], RUN_FRESH_HOURS):
+            emp_of[l["url"]] = e
+    stored = cached_jobs(d, list({e["id"]: e for e in emp_of.values()}.values())) if emp_of and not DRY else {}
+    cached = {url: (stored.get(url, []), "gespeichert", []) for url, e in emp_of.items()
+              if len(stored.get(url) or []) >= 0.8 * (e.get("crawler_count") or 0)}
+    print(f"Seiten zu lesen: {len(targets) - len(cached)}, aus dem zentralen Abruf: {len(cached)}")
     known_for_early_stop(d, employers)
     t0 = time.time()
-    pages = read_pages(list(targets.items()), use_browser=has_browser())
+    pages = read_pages([(u, n) for u, n in targets.items() if u not in cached], use_browser=has_browser())
     early = {url for url, (_j, _k, errors) in pages.items() if any(x.startswith(sources.EARLY_NOTE) for x in errors)}
     print(f"Gelesen in {time.time() - t0:.0f}s" + (f", {len(early)} Listen früh beendet" if early else ""))
 
@@ -2143,6 +2154,7 @@ def regular_run(d: DB):
     for l in links:
         url_to_eid.setdefault(l.get("url"), l["employer_id"])
     save_pages(d, pages, url_to_eid, employers, early)
+    pages.update(cached)  # erst nach dem Speichern: gespeicherte Stellen bekommen kein neues last_seen
 
     # Karriereseiten ohne oder (Konzern) mit auffällig wenigen Stellen: zusätzlich die Jobbörse nach dem Firmennamen
     firms = [(l.get("url"), e["name"], e.get("city"), e.get("size")) for l in links
