@@ -46,7 +46,18 @@ class DB:
                 return out
             start += 1000
 
+    @staticmethod
+    def _unique(rows, on_conflict):
+        """Doppelte Schlüssel in einer Sendung lehnt Postgres ab ("cannot affect row a second time"): je Schlüssel
+        bleibt die letzte Zeile, wie es bei zwei Sendungen nacheinander auch wäre."""
+        keys = [k.strip() for k in on_conflict.split(",")]
+        seen = {}
+        for row in rows:
+            seen[tuple(row.get(k) for k in keys)] = row
+        return list(seen.values())
+
     def upsert(self, table, rows, on_conflict):
+        rows = self._unique(rows, on_conflict)
         for i in range(0, len(rows), 500):
             r = requests.post(f"{self.base}/{table}?on_conflict={on_conflict}",
                               headers=self.h | {"Prefer": "resolution=merge-duplicates,return=minimal"},
@@ -55,6 +66,7 @@ class DB:
                 raise RuntimeError(f"Supabase {table}: {r.status_code} {r.text[:300]}")
 
     def insert_ignore(self, table, rows, on_conflict):
+        rows = self._unique(rows, on_conflict)
         for i in range(0, len(rows), 500):
             r = requests.post(f"{self.base}/{table}?on_conflict={on_conflict}",
                               headers=self.h | {"Prefer": "resolution=ignore-duplicates,return=minimal"},

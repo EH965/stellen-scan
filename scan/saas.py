@@ -481,7 +481,8 @@ def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
         return f"{k}@{n[0]:.1f},{n[1]:.1f}" if k and n else k
 
     keys = {r["url"]: key(r) for r in rows}
-    cache = {g["name"]: g for g in get_in(d, "geo_places", "name", {k for k in keys.values() if k}, "name,lat,lon")}
+    names = {k for k in keys.values() if k}
+    cache = {g["name"]: g for g in get_in(d, "geo_places", "name", names | {f"welt:{k}" for k in names}, "name,lat,lon")}
     fresh = []
     for r in rows:
         k = keys[r["url"]]
@@ -489,11 +490,21 @@ def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
             p = D.geocode_cached(place_key(r["location"]), near(r))  # höchstens eine Anfrage pro Sekunde
             cache[k] = {"name": k, "lat": p[0] if p else None, "lon": p[1] if p else None}
             fresh.append(cache[k])
+        # In Deutschland nicht gefunden: weltweit suchen. Ein Ort im Ausland ("San Antonio") darf nicht still den
+        # Firmensitz bekommen, sonst sieht die Stelle aus, als läge sie im Umkreis.
+        if k and cache[k].get("lat") is None and f"welt:{k}" not in cache:
+            p = D.geocode_cached(place_key(r["location"]), None, country=None)
+            cache[f"welt:{k}"] = {"name": f"welt:{k}", "lat": p[0] if p else None, "lon": p[1] if p else None}
+            fresh.append(cache[f"welt:{k}"])
     if fresh:
         d.upsert("geo_places", fresh, "name")
     out = []
     for r in rows:
-        g = cache.get(keys[r["url"]]) or {}
+        k = keys[r["url"]]
+        g = cache.get(k) or {}
+        if g.get("lat") is None:
+            g = cache.get(f"welt:{k}") or {}
+        # Firmensitz nur, wenn die Anzeige keinen Ort nennt oder er nirgends zu finden ist
         p = (g["lat"], g["lon"]) if g.get("lat") is not None else near(r)
         if p:
             pos[r["url"]] = p
@@ -1324,6 +1335,7 @@ def start_scan(d: DB, scan: dict):
     sid, uid = scan["id"], scan["user_id"]
     print(f"Startscan {sid} für {uid}")
     t0 = time.time()
+    used0 = dict(ai.USAGE)
     update_scan(d, sid, status="running", step=0, phase=PHASES[0], started_at=now().isoformat(), error=None)
     try:
         profile = d.get("search_profiles", f"user_id=eq.{uid}")[0]
@@ -1586,6 +1598,8 @@ def start_scan(d: DB, scan: dict):
         # 4 Auswahl
         update_scan(d, sid, step=4, phase=PHASES[4])
         hits = feed.finish()
+        # Wer während des Scans abonniert, sieht gesperrte Zeilen sofort (RLS); Mail ohne Werbung fürs Abo
+        free = free and not premium(d, uid)
         if free:
             lock_employers(d, uid)
         update_scan(d, sid, postings_found=len(hits))
@@ -1625,6 +1639,22 @@ def start_scan(d: DB, scan: dict):
     except Exception as e:  # noqa: BLE001
         print(f"  Fehler: {e}")
         update_scan(d, sid, status="failed", error=str(e)[:300], finished_at=now().isoformat())
+    finally:
+        print(f"  {ai_cost(used0)} ({time.time() - t0:.0f}s)")
+
+
+def ai_cost(before: dict) -> str:
+    """Verbrauch seit `before` für das Protokoll. Preise je 1 Mio. Tokens in US-Dollar aus AI_PRICE_IN / AI_PRICE_OUT
+    (Preisliste des Anbieters); ohne Preise nur die Tokens."""
+    t_in = ai.USAGE["in"] - before.get("in", 0)
+    t_out = ai.USAGE["out"] - before.get("out", 0)
+    text = f"KI-Verbrauch: {t_in:,} Tokens rein, {t_out:,} raus".replace(",", ".")
+    try:
+        p_in, p_out = float(os.environ["AI_PRICE_IN"]), float(os.environ["AI_PRICE_OUT"])
+        text += f", etwa {(t_in * p_in + t_out * p_out) / 1e6:.2f} $"
+    except (KeyError, ValueError):
+        pass
+    return text
 
 
 FREE_JOBS = 10        # ohne Abo: so viele Stellen des Startscans sind sichtbar

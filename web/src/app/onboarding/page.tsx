@@ -16,7 +16,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
 
   return (
     <div className="min-h-[calc(100vh-72px)] bg-surface-muted px-4 py-12 sm:px-6 lg:py-16">
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-4xl">
         <ol className="mb-8 flex gap-6 text-sm" aria-label="Fortschritt">
           {['Suchprofil', 'Stellenscan', 'Abo wählen'].map((s, i) => (
             <li key={s} className={`flex items-center gap-2 ${i === 0 ? 'font-semibold text-ink' : 'text-ink-subtle'}`} aria-current={i === 0 ? 'step' : undefined}>

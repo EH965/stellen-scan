@@ -40,13 +40,31 @@ export default function StartScanCard({ profile, again, error }: { profile: Sear
     <section className="rounded-lg border border-line bg-surface-raised p-6 sm:p-9" aria-labelledby="start-title">
       <p className="eyebrow">Schritt 2 von 3</p>
       <h1 id="start-title" className="mt-2 text-3xl font-bold sm:text-4xl">{again ? 'Neuer Stellenscan' : 'Bereit für deinen Stellenscan'}</h1>
-      <p className="mt-3 max-w-2xl text-ink-muted">
-        Wir suchen nach <strong className="text-ink">{profile.roles.join(', ')}</strong> im Umkreis von{' '}
-        <strong className="text-ink">{profile.radius_km} km um {profile.location}</strong>.
-        {profile.industries.length ? <> Branchen: <strong className="text-ink">{profile.industries.join(', ')}</strong>.</> : null}
-        {exp ? <> Stellen: <strong className="text-ink">{exp}</strong>.</> : null}{' '}
-        <Link href="/dashboard/profil" className="underline underline-offset-2 hover:text-ink">Ändern</Link>
-      </p>
+      <dl className="mt-5 max-w-2xl space-y-1.5 text-ink-muted">
+        <div>
+          <dt className="inline">Wir suchen nach </dt>
+          <dd className="inline font-semibold text-ink">{profile.roles.join(', ')}</dd>
+        </div>
+        <div>
+          <dt className="inline">im Umkreis von </dt>
+          <dd className="inline font-semibold text-ink">{profile.radius_km} km um {profile.location}</dd>
+        </div>
+        {profile.industries.length ? (
+          <div>
+            <dt className="inline">Branchen: </dt>
+            <dd className="inline font-semibold text-ink">{profile.industries.join(', ')}</dd>
+          </div>
+        ) : null}
+        {exp ? (
+          <div>
+            <dt className="inline">Stellen: </dt>
+            <dd className="inline font-semibold text-ink">{exp}</dd>
+          </div>
+        ) : null}
+      </dl>
+      <Link href="/dashboard/profil" className="btn btn-md btn-secondary mt-5">
+        Suchprofil ändern
+      </Link>
 
       <ul className="mt-8 grid gap-4 sm:grid-cols-2">
         {WHAT.map(({ icon: Icon, text }) => (

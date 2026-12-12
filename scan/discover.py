@@ -67,9 +67,12 @@ def get(url: str, timeout=TIMEOUT):
 
 # ---------------------------------------------------------------- Ort und Umkreis
 
-def geocode(place: str, near: tuple[float, float] | None = None) -> tuple[float, float] | None:
-    """near: gleichnamige Orte in dieser Gegend bevorzugen ("Taufkirchen" bei München, nicht an der Vils)."""
-    params = {"q": place, "countrycodes": "de", "format": "json", "limit": 1}
+def geocode(place: str, near: tuple[float, float] | None = None, country: str | None = "de") -> tuple[float, float] | None:
+    """near: gleichnamige Orte in dieser Gegend bevorzugen ("Taufkirchen" bei München, nicht an der Vils).
+    country=None sucht weltweit (Arbeitsorte im Ausland: "San Antonio", "Port San Antonio")."""
+    params = {"q": place, "format": "json", "limit": 1}
+    if country:
+        params["countrycodes"] = country
     if near:
         lat, lon = near
         params.update({"viewbox": f"{lon - 0.8},{lat + 0.5},{lon + 0.8},{lat - 0.5}", "bounded": 0})
@@ -95,18 +98,20 @@ _geo_last = [0.0]
 _geo_lock = threading.Lock()
 
 
-def geocode_cached(place: str, near: tuple[float, float] | None = None) -> tuple[float, float] | None:
+def geocode_cached(place: str, near: tuple[float, float] | None = None, country: str | None = "de") -> tuple[float, float] | None:
     """Wie geocode(), aber mit Zwischenspeicher und höchstens einer Anfrage pro Sekunde (Regeln von Nominatim)."""
     key = (place or "").strip().lower()
     if not key:
         return None
     key_near = f"{key}@{near[0]:.1f},{near[1]:.1f}" if near else key
+    if not country:
+        key_near = f"welt:{key_near}"
     with _geo_lock:
         if key_near not in _geo_cache:
             wait = 1.1 - (time.time() - _geo_last[0])
             if wait > 0:
                 time.sleep(wait)
-            _geo_cache[key_near] = geocode(place, near)
+            _geo_cache[key_near] = geocode(place, near, country)
             _geo_last[0] = time.time()
         return _geo_cache[key_near]
 
