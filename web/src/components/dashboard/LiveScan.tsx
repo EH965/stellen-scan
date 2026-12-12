@@ -129,7 +129,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
         </div>
 
         <div className="mt-6 h-2 overflow-hidden rounded-full bg-silver-soft" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Fortschritt des Stellenscans">
-          <div className={`h-full rounded-full bg-primary transition-[width] duration-700 ${live ? 'animate-pulse' : ''}`} style={{ width: `${pct}%` }} />
+          <div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${pct}%` }} />
         </div>
         <ol className="mt-4 hidden gap-2 text-xs sm:grid sm:grid-cols-6">
           {SCAN_STEPS.map((label, i) => {
@@ -138,7 +138,6 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
               <li key={label} className={`flex items-center gap-1.5 ${state === 'active' ? 'font-semibold text-ink' : state === 'done' ? 'text-ink-muted' : 'text-ink-subtle'}`}>
                 <span className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full ${state === 'done' ? 'bg-primary text-primary-on' : state === 'active' ? 'border-2 border-ink' : 'border border-line-control'}`}>
                   {state === 'done' && <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />}
-                  {state === 'active' && live && <span className="h-1.5 w-1.5 animate-ping rounded-full bg-ink" aria-hidden="true" />}
                 </span>
                 {label}
               </li>
