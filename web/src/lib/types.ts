@@ -37,7 +37,7 @@ export const INDUSTRIES = [
   'Chemie & Materialien',
   'Medizintechnik',
   'Pharma & Biotech',
-  'Gesundheit & Pflege',
+  'Medizin, Gesundheit & Pflege',
   'Sport, Fitness & Sportwissenschaft',
   'IT & Software',
   'Telekommunikation',
