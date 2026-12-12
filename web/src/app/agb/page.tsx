@@ -76,18 +76,22 @@ export default function AgbPage() {
       <Section id="konto" title="§ 3 Konto">
         <p>
           Für die Nutzung ist ein Konto mit gültiger E-Mail-Adresse nötig. Die Zugangsdaten sind geheim zu halten. Ein Konto ist persönlich und nicht
-          übertragbar. Du kannst dein Konto jederzeit löschen lassen; ein laufendes Abo ist davon getrennt zu kündigen.
+          übertragbar. Du kannst dein Konto jederzeit unter „Konto“ löschen; ein laufendes Abo endet damit ebenfalls.
         </p>
       </Section>
 
       <Section id="vertrag" title="§ 4 Vertragsschluss">
         <p>
           Mit der Registrierung kommt ein kostenloser Nutzungsvertrag über den Startscan und das Dashboard zustande. Das Abo schließt du im Bereich „Abo“ ab:
-          Du wählst eine Frequenz, bestätigst die Hinweise zum Widerrufsrecht und wirst zum Zahlungsdienst Stripe weitergeleitet. Dort prüfst du deine Angaben
-          und gibst mit dem Klick auf die Bestellschaltfläche ein verbindliches Angebot ab. Der Vertrag kommt zustande, wenn wir die Zahlung annehmen; das
-          bestätigen wir auf der Seite und per E-Mail.
+          Du wählst eine Frequenz, siehst Preis, Laufzeit und Kündigungsmöglichkeit, bestätigst den Hinweis zum Widerrufsrecht und klickst auf
+          „Zahlungspflichtig abonnieren“. Bis zu diesem Klick kannst du deine Auswahl jederzeit ändern oder abbrechen. Mit dem Klick gibst du ein
+          verbindliches Angebot ab. Anschließend leiten wir dich zu unserem Zahlungsdienst Stripe weiter, wo du deine Zahlungsart hinterlegst. Der Vertrag
+          kommt zustande, sobald die Zahlung bestätigt ist; brichst du bei Stripe ab, kommt kein Vertrag zustande.
         </p>
-        <p>Den Vertragstext speichern wir nicht gesondert. Diese AGB kannst du jederzeit hier abrufen, drucken oder speichern.</p>
+        <p>
+          Nach Vertragsschluss schicken wir dir eine Bestätigung mit diesen AGB und der Widerrufsbelehrung per E-Mail. Diese AGB kannst du außerdem jederzeit
+          hier abrufen, drucken oder speichern.
+        </p>
       </Section>
 
       <Section id="preise" title="§ 5 Preise und Zahlung">
@@ -102,8 +106,8 @@ export default function AgbPage() {
           Zahlungsarten nutzen, die Stripe im Bestellvorgang anbietet. Rechnungen findest du im Kundenportal unter „Abo“.
         </p>
         <p>
-          Wechselst du während eines Monats die Frequenz, gilt die neue Frequenz ab dem nächsten Lauf. Der Preisunterschied wird für den Rest des Monats
-          anteilig verrechnet.
+          Wechselst du während eines Monats die Frequenz, gilt die neue Frequenz ab dem nächsten Lauf. Der Preisunterschied für den Rest des Monats wird
+          anteilig berechnet und mit der nächsten Monatsrechnung verrechnet.
         </p>
       </Section>
 
@@ -111,7 +115,7 @@ export default function AgbPage() {
         <p>
           Das Abo läuft jeweils einen Monat und verlängert sich automatisch um einen weiteren Monat, wenn es nicht gekündigt wird. Du kannst jederzeit zum
           Ende des laufenden Monats kündigen, ohne Frist. Bis dahin bleibt der Dienst nutzbar; bereits gezahlte Beträge für den laufenden Monat werden nicht
-          anteilig erstattet.
+          anteilig erstattet. Das gesetzliche Widerrufsrecht bleibt davon unberührt.
         </p>
         <p>Kündigen kannst du</p>
         <ul>
@@ -142,7 +146,8 @@ export default function AgbPage() {
         </p>
       </Section>
 
-      <Section id="haftung" title="§ 9 Haftung">
+      <Section id="haftung" title="§ 9 Gewährleistung und Haftung">
+        <p>Es gelten die gesetzlichen Rechte bei Mängeln, für digitale Produkte die §§ 327 ff. BGB.</p>
         <p>
           Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit, bei der Verletzung von Leben, Körper oder Gesundheit, nach dem Produkthaftungsgesetz
           und soweit wir eine Garantie übernommen haben.
@@ -183,14 +188,13 @@ export default function AgbPage() {
         <p>
           Um Ihr Widerrufsrecht auszuüben, müssen Sie uns (<Address />) mittels einer eindeutigen Erklärung (z. B. ein mit der Post versandter Brief oder
           E-Mail) über Ihren Entschluss, diesen Vertrag zu widerrufen, informieren. Sie können dafür das beigefügte Muster-Widerrufsformular verwenden, das
-          jedoch nicht vorgeschrieben ist.
+          jedoch nicht vorgeschrieben ist. Sie können den Widerruf auch über die Widerrufsfunktion auf unserer Webseite erklären:{' '}
+          <Link href="/widerrufen">stellen-scan.site/widerrufen</Link> (Schaltfläche „Widerruf bestätigen“).
         </p>
         <p>Zur Wahrung der Widerrufsfrist reicht es aus, dass Sie die Mitteilung über die Ausübung des Widerrufsrechts vor Ablauf der Widerrufsfrist absenden.</p>
         <h3>Folgen des Widerrufs</h3>
         <p>
-          Wenn Sie diesen Vertrag widerrufen, haben wir Ihnen alle Zahlungen, die wir von Ihnen erhalten haben, einschließlich der Lieferkosten (mit Ausnahme
-          der zusätzlichen Kosten, die sich daraus ergeben, dass Sie eine andere Art der Lieferung als die von uns angebotene, günstigste Standardlieferung
-          gewählt haben), unverzüglich und spätestens binnen vierzehn Tagen ab dem Tag zurückzuzahlen, an dem die Mitteilung über Ihren Widerruf dieses
+          Wenn Sie diesen Vertrag widerrufen, haben wir Ihnen alle Zahlungen, die wir von Ihnen erhalten haben, unverzüglich und spätestens binnen vierzehn Tagen ab dem Tag zurückzuzahlen, an dem die Mitteilung über Ihren Widerruf dieses
           Vertrags bei uns eingegangen ist. Für diese Rückzahlung verwenden wir dasselbe Zahlungsmittel, das Sie bei der ursprünglichen Transaktion eingesetzt
           haben, es sei denn, mit Ihnen wurde ausdrücklich etwas anderes vereinbart; in keinem Fall werden Ihnen wegen dieser Rückzahlung Entgelte berechnet.
         </p>

@@ -20,7 +20,7 @@ const TOC = [
   ['zahlung', 'Abo und Zahlung'],
   ['cookies', 'Cookies und lokale Speicherung'],
   ['quellen', 'Öffentliche Datenquellen und Firmenlogos'],
-  ['kontakt', 'Kontakt und Kündigung'],
+  ['kontakt', 'Kontakt, Kündigung und Widerruf'],
   ['empfaenger', 'Empfänger und Übermittlung in Drittländer'],
   ['dauer', 'Speicherdauer'],
   ['rechte', 'Deine Rechte'],
@@ -146,7 +146,11 @@ export default function DatenschutzPage() {
           verarbeitet. Rechtsgrundlage ist die Erfüllung des Nutzungsvertrags (Art. 6 Abs. 1 lit. b DSGVO). Wie oft du Mails bekommst, stellst du im Abo ein;
           eine Mail kommt nur, wenn es Neues gibt.
         </p>
-        <p>Mails zur Anmeldung (Bestätigung, Passwort zurücksetzen) verschickt unser Datenbankanbieter Supabase.</p>
+        <p>
+          Auch die Mails zur Anmeldung (Bestätigung, Passwort zurücksetzen) gehen über Resend; ausgelöst werden sie von unserem Datenbankanbieter Supabase.
+          Nach Abschluss eines Abos schicken wir dir eine Vertragsbestätigung mit AGB und Widerrufsbelehrung (Art. 6 Abs. 1 lit. b und c DSGVO,
+          § 312f BGB).
+        </p>
         <p>Werbe-Newsletter verschicken wir nicht.</p>
       </Section>
 
@@ -199,7 +203,7 @@ export default function DatenschutzPage() {
         </p>
       </Section>
 
-      <Section id="kontakt" title="11. Kontakt und Kündigung">
+      <Section id="kontakt" title="11. Kontakt, Kündigung und Widerruf">
         <p>
           Wenn du uns per E-Mail oder über das <Link href="/kontakt">Kontaktformular</Link> schreibst, verarbeiten wir deinen Namen, deine Adresse und deine
           Nachricht, um dir zu antworten. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO, wenn es um deinen Vertrag geht, sonst unser berechtigtes Interesse an
@@ -214,7 +218,12 @@ export default function DatenschutzPage() {
           Kündigung.
         </p>
         <p>
-          Zum Schutz vor Missbrauch speichern wir bei beiden Formularen zusätzlich einen verkürzten, nicht rückrechenbaren Wert deiner IP-Adresse (Hash) für
+          Wenn du über <Link href="/widerrufen">Vertrag widerrufen</Link> widerrufst, gilt dasselbe: Wir speichern Name, E-Mail-Adresse, Vertrag,
+          gegebenenfalls Bestelldatum sowie Datum und Uhrzeit des Eingangs, beenden das Abo, bestätigen dir den Eingang per Mail und bewahren die Angaben zum
+          Nachweis bis zum Ablauf der Verjährungsfrist auf (Art. 6 Abs. 1 lit. b und c DSGVO, § 356a BGB).
+        </p>
+        <p>
+          Zum Schutz vor Missbrauch speichern wir bei diesen Formularen zusätzlich einen verkürzten, nicht rückrechenbaren Wert deiner IP-Adresse (Hash) für
           höchstens 30 Tage (Art. 6 Abs. 1 lit. f DSGVO).
         </p>
       </Section>
@@ -226,7 +235,7 @@ export default function DatenschutzPage() {
           <li>Server des Scan-Workers: <Field value={LEGAL.workerHosting} label="Anbieter" /></li>
           <li>Datenbank und Anmeldung: Supabase, Inc. (Speicherort Frankfurt am Main)</li>
           <li>KI: OpenAI Ireland Ltd. / OpenAI, L.L.C. (USA)</li>
-          <li>Mailversand: Resend, Inc. (USA)</li>
+          <li>Mailversand: Resend, Inc. (USA; Versand über Server in Irland)</li>
           <li>Kartenbilder (nur beim Öffnen der Karte): OpenFreeMap</li>
           <li>Zahlung: Stripe Payments Europe, Ltd. (Irland) und verbundene Unternehmen von Stripe (u. a. USA)</li>
         </ul>
@@ -245,7 +254,7 @@ export default function DatenschutzPage() {
           <li><strong>Lebenslauf und Anschreiben:</strong> bis du sie löschst, spätestens mit der Löschung deines Kontos.</li>
           <li><strong>Abo- und Rechnungsdaten:</strong> so lange, wie es gesetzliche Aufbewahrungspflichten verlangen (je nach Unterlage bis zu zehn Jahre nach Ende des Kalenderjahres).</li>
           <li><strong>Server-Logdateien:</strong> in der Regel höchstens 30 Tage.</li>
-          <li><strong>Kontaktanfragen:</strong> bis die Anfrage erledigt ist, höchstens zwei Jahre. <strong>Kündigungen:</strong> drei Jahre nach Ende des Jahres der Kündigung.</li>
+          <li><strong>Kontaktanfragen:</strong> bis die Anfrage erledigt ist, höchstens zwei Jahre. <strong>Kündigungen und Widerrufe:</strong> drei Jahre nach Ende des Jahres des Eingangs.</li>
           <li><strong>Daten bei OpenAI:</strong> höchstens 30 Tage zur Missbrauchserkennung.</li>
         </ul>
       </Section>

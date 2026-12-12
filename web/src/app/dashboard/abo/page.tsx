@@ -84,7 +84,10 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
             <FrequencyPicker value={preselect} current={current?.frequency} legend={active ? 'Abo auswählen' : 'Wie oft sollen wir prüfen?'} />
             {!active && (
               <div className="space-y-3 text-sm text-ink-muted">
-                <p>Preise pro Monat, monatlich kündbar. {VAT_NOTE} Es gelten unsere <Link href="/agb" className="font-medium text-ink underline underline-offset-4">AGB</Link>.</p>
+                <p>
+                  Preis pro Monat, monatlich im Voraus. Laufzeit ein Monat, verlängert sich automatisch um einen Monat, jederzeit zum Monatsende kündbar.{' '}
+                  {VAT_NOTE} Es gelten unsere <Link href="/agb" className="font-medium text-ink underline underline-offset-4">AGB</Link>.
+                </p>
                 <label className="flex items-start gap-3">
                   <input type="checkbox" name="consent" required className="mt-1 h-4 w-4 flex-shrink-0" />
                   <span>
@@ -95,7 +98,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
               </div>
             )}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <button type="submit" className="btn btn-primary">{active ? 'Änderung speichern' : 'Weiter zur Zahlung'}</button>
+              <button type="submit" className="btn btn-primary">{active ? 'Änderung speichern' : 'Zahlungspflichtig abonnieren'}</button>
               {active && !sub?.comp && <span className="text-sm text-ink-subtle">Der Preis wird anteilig verrechnet.</span>}
             </div>
           </form>

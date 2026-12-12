@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
       line_items: [{ price, quantity: 1 }],
       subscription_data: { metadata: { user_id: user.id, early_start_consent_at: consentAt } },
       metadata: { user_id: user.id, early_start_consent_at: consentAt },
-      custom_text: { submit: { message: 'Monatlich kündbar. Du hast verlangt, dass das Abo sofort beginnt; bei einem Widerruf zahlst du anteilig für die erbrachte Zeit.' } },
+      custom_text: { submit: { message: 'Laufzeit ein Monat, verlängert sich automatisch, jederzeit zum Monatsende kündbar. Du hast verlangt, dass das Abo sofort beginnt; bei einem Widerruf innerhalb von 14 Tagen zahlst du anteilig für die erbrachte Zeit.' } },
       allow_promotion_codes: true,
       billing_address_collection: 'auto',
       locale: 'de',
