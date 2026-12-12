@@ -92,8 +92,15 @@ def clean_url(value) -> str | None:
     return url.replace("?utm_source=openai&", "?") or None
 
 
+def clean_name(value) -> str:
+    """Firmenname ohne angehängte Quellen der Websuche ("Firma ([quelle.de](https://…))")."""
+    name = re.sub(r"\s*\(\[[^\]]*\]\([^)]*\)\)", "", str(value or ""))
+    return re.sub(r"\s*\[[^\]]*\]\([^)]*\)", "", name).strip()
+
+
 def _clean_employers(rows: list[dict]) -> list[dict]:
     for e in rows:
+        e["name"] = clean_name(e.get("name"))
         for k in ("website", "careers_url"):
             if k in e:
                 e[k] = clean_url(e[k])
