@@ -1516,8 +1516,19 @@ def start_scan(d: DB, scan: dict):
             if emp_update and not DRY:
                 d.patch("employers", f"id=eq.{e['id']}", emp_update)
 
+        def safe_handle(key):
+            # eine kaputte Adresse darf nicht den ganzen Scan abbrechen: nur diese Firma fällt aus
+            try:
+                handle(key)
+            except Exception as ex:  # noqa: BLE001
+                nonlocal done
+                print(f"  Karriereseite von {live.rows[key]['employer'].get('name')}: Fehler {ex}")
+                live.set(key, careers_status="error", careers_note="Karriereseite konnte nicht geprüft werden")
+                with lock:
+                    done += 1
+
         with ThreadPoolExecutor(max_workers=8) as ex:
-            list(ex.map(handle, keys))
+            list(ex.map(safe_handle, keys))
 
         if need_ai:
             update_scan(d, sid, phase="KI sucht fehlende Karriereseiten")

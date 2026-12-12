@@ -78,6 +78,28 @@ def _parse_json(text: str) -> dict | None:
     return None
 
 
+_URL = re.compile(r"https?://[^\s()\[\]<>\"']+")
+
+
+def clean_url(value) -> str | None:
+    """Erste echte Webadresse aus einer KI-Angabe. Die Websuche hängt manchmal Quellen an
+    ("https://www.allianz.de ([berufsstart.de](https://…?utm_source=openai))"), daran scheitert später jeder Abruf.
+    Ohne Verfolgungsparameter der Suche (utm_source=openai)."""
+    m = _URL.search(str(value or ""))
+    if not m:
+        return None
+    url = re.sub(r"[?&]utm_source=openai$", "", m.group(0).rstrip(".,;:"))
+    return url.replace("?utm_source=openai&", "?") or None
+
+
+def _clean_employers(rows: list[dict]) -> list[dict]:
+    for e in rows:
+        for k in ("website", "careers_url"):
+            if k in e:
+                e[k] = clean_url(e[k])
+    return [e for e in rows if e.get("name")]
+
+
 # ---------------------------------------------------------------- Anbieter
 
 def _count(usage, k_in: str, k_out: str):
@@ -210,7 +232,7 @@ def research_industry(industry: str, place: str, radius: int, known: list[str], 
               f"Diese Firmen kennen wir schon, nenne sie nicht noch einmal: {', '.join(known[:200]) or '-'}.\n"
               f"Gib je Firma Name, Ort, Webseite, Größe und, falls gefunden, die Karriereseite mit der Stellenliste an.")
     res = _ask(_EMP_SYSTEM, prompt, schema, "employers", max_searches=searches, location=place, effort="medium")
-    return [e for e in (res or {}).get("employers", []) if e.get("name")]
+    return _clean_employers((res or {}).get("employers", []))
 
 
 def research_employers(profile: dict, known: list[str], searches: int, limit: int = 40) -> list[dict]:
@@ -224,7 +246,7 @@ def research_employers(profile: dict, known: list[str], searches: int, limit: in
               f"Diese Firmen kennen wir schon, nenne sie nicht noch einmal: {', '.join(known[:200]) or '-'}.\n"
               f"Gib je Firma Name, Ort, Webseite, Größe und, falls gefunden, die Karriereseite mit der Stellenliste an.")
     res = _ask(_EMP_SYSTEM, prompt, schema, "employers", max_searches=searches, location=place, effort="medium")
-    return [e for e in (res or {}).get("employers", []) if e.get("name")]
+    return _clean_employers((res or {}).get("employers", []))
 
 
 def expand_roles(roles: list[str]) -> list[str]:
@@ -283,9 +305,7 @@ def find_career_pages(companies: list[dict], region: str) -> dict[str, dict]:
                effort="low")
     out = {}
     for r in (res or {}).get("results", []):
-        url, site = (r.get("careers_url") or "").strip(), (r.get("website") or "").strip()
-        out[r.get("key", "")] = {"careers_url": url if url.startswith("http") else None,
-                                 "website": site if site.startswith("http") else None}
+        out[r.get("key", "")] = {"careers_url": clean_url(r.get("careers_url")), "website": clean_url(r.get("website"))}
     return out
 
 
