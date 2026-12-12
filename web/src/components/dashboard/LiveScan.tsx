@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Locate } from 'lucide-react';
+import { Check, Loader2, Locate } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { COMPANY_SELECT, POSTING_SELECT, type CompanyRow, type Scan, type UserPosting } from '@/lib/types';
 import { CompanyItem } from './CompanyList';
@@ -107,10 +107,17 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
       <div className="border-b border-line p-5 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 id="scan-title" className="text-2xl font-bold sm:text-3xl">{scan.status === 'done' ? 'Stellenscan fertig' : scan.status === 'failed' ? 'Stellenscan abgebrochen' : 'Dein Stellenscan läuft'}</h1>
+            <h1 id="scan-title" className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
+              {live && <Loader2 className="h-6 w-6 flex-shrink-0 animate-spin text-primary motion-reduce:animate-[spin_3s_linear_infinite]" aria-hidden="true" />}
+              {scan.status === 'done' ? 'Stellenscan fertig' : scan.status === 'failed' ? 'Stellenscan abgebrochen' : 'Dein Stellenscan läuft'}
+            </h1>
             <p className="mt-1 text-ink-muted" aria-live="polite">
               {scan.status === 'queued' ? 'Wird gestartet …' : scan.status === 'failed' ? scan.error || 'Bitte noch einmal starten.' : scan.phase || 'Läuft …'}
-              {scan.step >= 2 && scan.step <= 3 && live && scan.pages_total ? ` (${scan.pages_read} von ${scan.pages_total})` : ''}
+              {scan.step >= 2 && scan.step <= 3 && live && scan.pages_total
+                ? scan.pages_read < scan.pages_total
+                  ? ` (${scan.pages_read} von ${scan.pages_total})`
+                  : ' – die letzten Stellen werden geprüft'
+                : ''}
             </p>
           </div>
           <dl className="flex gap-6 text-sm">
@@ -122,7 +129,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
         </div>
 
         <div className="mt-6 h-2 overflow-hidden rounded-full bg-silver-soft" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Fortschritt des Stellenscans">
-          <div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${pct}%` }} />
+          <div className={`h-full rounded-full bg-primary transition-[width] duration-700 ${live ? 'animate-pulse' : ''}`} style={{ width: `${pct}%` }} />
         </div>
         <ol className="mt-4 hidden gap-2 text-xs sm:grid sm:grid-cols-6">
           {SCAN_STEPS.map((label, i) => {
@@ -131,6 +138,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
               <li key={label} className={`flex items-center gap-1.5 ${state === 'active' ? 'font-semibold text-ink' : state === 'done' ? 'text-ink-muted' : 'text-ink-subtle'}`}>
                 <span className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full ${state === 'done' ? 'bg-primary text-primary-on' : state === 'active' ? 'border-2 border-ink' : 'border border-line-control'}`}>
                   {state === 'done' && <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />}
+                  {state === 'active' && live && <span className="h-1.5 w-1.5 animate-ping rounded-full bg-ink" aria-hidden="true" />}
                 </span>
                 {label}
               </li>

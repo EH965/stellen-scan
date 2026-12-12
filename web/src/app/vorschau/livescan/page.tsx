@@ -3,11 +3,12 @@ import LiveScan from '@/components/dashboard/LiveScan';
 import type { CompanyRow, Scan, UserPosting } from '@/lib/types';
 
 /** Nur lokal in der Entwicklung: der Startscan in der Stellen-Phase ohne Abo (Beispieldaten, keine Anmeldung). */
-export default function LiveScanPreview() {
+export default async function LiveScanPreview({ searchParams }: { searchParams: Promise<{ status?: string; read?: string }> }) {
   if (process.env.NODE_ENV !== 'development') notFound();
+  const q = await searchParams;  // ?status=running&read=118 zeigt den laufenden Scan
   const now = new Date().toISOString();
   const scan: Scan = {
-    id: 'vorschau', kind: 'start', status: 'done', step: 3, employers_found: 141, pages_read: 64, pages_total: 118,
+    id: 'vorschau', kind: 'start', status: q.status === 'running' ? 'running' : 'done', step: 3, employers_found: 141, pages_read: Number(q.read) || 64, pages_total: 118,
     postings_found: 37, error: null, phase: 'Stellen werden gelesen', created_at: now, finished_at: null,
   };
   const firms: [string, string][] = [['Airbus', 'Taufkirchen'], ['Blackwave GmbH', 'Ottobrunn'], ['ACENTISS GmbH', 'Ottobrunn']];

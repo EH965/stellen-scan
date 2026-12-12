@@ -1515,7 +1515,6 @@ def start_scan(d: DB, scan: dict):
                      "careers_status": "ok" if (r.get("res") or {}).get("ok") else "missing", "employers": r["employer"]}
                     for r in live.rows.values()]
         readable = [m for m in mine if m["careers_status"] == "ok" and m.get("careers_url")]
-        update_scan(d, sid, step=3, phase=PHASES[3], pages_total=len(readable), pages_read=0)
         by_norm = {norm_name(m["employers"]["name"]): {**m["employers"], "careers_url": m.get("careers_url")
                                                         if m["careers_status"] == "ok" else m["employers"].get("careers_url")}
                    for m in mine}
@@ -1527,6 +1526,9 @@ def start_scan(d: DB, scan: dict):
         eid_of = {m["careers_url"]: m["employer_id"] for m in readable}
         for url, m in via_aa.items():
             city_of[url], eid_of[url] = m["employers"].get("city"), m["employer_id"]
+        # Zähler über alles, was gelesen wird (auch Jobbörse je Firma): sonst steht "140 von 140", während noch gelesen wird
+        n_read = len(readable) + len(via_aa)
+        update_scan(d, sid, step=3, phase=PHASES[3], pages_total=n_read, pages_read=0)
         free = not premium(d, uid)
         feed = HitFeed(d, uid, profile, free)
 
@@ -1558,12 +1560,12 @@ def start_scan(d: DB, scan: dict):
 
         pages = read_pages([(m["careers_url"], m["employers"]["name"]) for m in readable]
                            + [(url, m["employers"]["name"]) for url, m in via_aa.items()], use_browser=has_browser(),
-                           progress=lambda n: update_scan(d, sid, pages_read=min(n, len(readable))), on_batch=on_batch)
+                           progress=lambda n: update_scan(d, sid, pages_read=min(n, n_read)), on_batch=on_batch)
         extra = aa_fill(pages, [(m["careers_url"], m["employers"]["name"], m["employers"].get("city"),
                                  m["employers"].get("size")) for m in readable])
         if extra:
             on_batch({url: (jobs, "arbeitsagentur", []) for url, jobs in extra.items()})
-        update_scan(d, sid, pages_read=len(readable))
+        update_scan(d, sid, pages_read=n_read)
         print(f"  {len(readable)} Karriereseiten gelesen, {len(via_aa)} Firmen über die Jobbörse ({time.time() - t0:.0f}s)")
         for url, m in via_aa.items():
             n = len(pages.get(url, ([], "", []))[0])
