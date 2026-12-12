@@ -9,7 +9,7 @@ import html
 import os
 from datetime import date
 
-SITE = os.environ.get("SITE_URL", "https://stellen-scan.de").rstrip("/")
+SITE = os.environ.get("SITE_URL", "https://stellen-scan.site").rstrip("/")
 
 INK, MUTED, SUBTLE, LINE = "#0b0c0e", "#4b5058", "#6b7078", "#e6e8eb"
 FONT = 'Inter,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'  # doppelte Anführungszeichen: style steht in einfachen

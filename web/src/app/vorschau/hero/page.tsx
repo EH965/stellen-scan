@@ -225,7 +225,7 @@ function HeroCombined() {
           <p className="mt-6 max-w-xl text-lg leading-8 text-[#c7d3ea] sm:text-xl">{SUB}</p>
           <Buttons />
         </div>
-        <div className="hv-float relative mx-auto flex h-[600px] w-[292px] flex-col overflow-hidden rounded-[46px] border-[10px] border-[#05080f] bg-[#f6f7f9] shadow-[0_40px_90px_-20px_rgba(0,0,0,.7)] ring-1 ring-white/10">
+        <div className="hv-float relative mx-auto flex h-[560px] w-[292px] flex-col overflow-hidden rounded-[46px] border-[10px] border-[#05080f] bg-[#f6f7f9] shadow-[0_40px_90px_-20px_rgba(0,0,0,.7)] ring-1 ring-white/10">
           <div className="flex items-center justify-between px-6 pt-3 text-[11px] font-semibold text-[#0b0c0e]">
             <span>18:00</span>
             <span className="h-6 w-24 rounded-full bg-[#0b0c0e]" />

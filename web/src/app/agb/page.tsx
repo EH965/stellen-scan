@@ -50,7 +50,7 @@ export default function AgbPage() {
 
       <Section id="geltung" title="§ 1 Geltungsbereich und Anbieter">
         <p>
-          Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge über die Nutzung von Stellen-Scan unter stellen-scan.de. Anbieter ist <Address />{' '}
+          Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge über die Nutzung von Stellen-Scan unter stellen-scan.site. Anbieter ist <Address />{' '}
           (im Folgenden „wir“). Abweichende Bedingungen der Nutzer gelten nicht.
         </p>
         <p>Unser Angebot richtet sich an Verbraucher und Unternehmer. Vertragssprache ist Deutsch.</p>

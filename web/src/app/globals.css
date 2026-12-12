@@ -190,3 +190,20 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   .js .reveal { opacity: 1; transform: none; transition: none; }
 }
+
+/* Startseiten-Hero (components/Hero.tsx) */
+.hero-bg {
+  background:
+    radial-gradient(circle at 85% 15%, rgba(96, 150, 255, 0.4), transparent 45%),
+    radial-gradient(circle at 5% 110%, rgba(255, 200, 40, 0.2), transparent 40%),
+    linear-gradient(135deg, #0a1428 0%, #132a52 55%, #1f3a68 100%);
+}
+.hero-dots { opacity: 0.15; background-image: radial-gradient(#ffffff 1px, transparent 1px); background-size: 22px 22px; }
+.hero-grad { background: linear-gradient(90deg, #ffffff 0%, #9fc1ff 55%, #ffd84d 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@keyframes hero-in { from { opacity: 0; transform: translateY(28px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes hero-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.hero-card { animation: hero-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.hero-float { animation: hero-float 6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-card, .hero-float { animation: none; }
+}

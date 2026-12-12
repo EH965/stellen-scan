@@ -30,7 +30,7 @@ export default function ImpressumPage() {
         <p>
           E-Mail: {LEGAL.email ? <a href={`mailto:${LEGAL.email}`}>{LEGAL.email}</a> : <Field value="" label="E-Mail-Adresse" />}
           <br />
-          Kontaktformular: <Link href="/kontakt">stellen-scan.de/kontakt</Link>
+          Kontaktformular: <Link href="/kontakt">stellen-scan.site/kontakt</Link>
           {LEGAL.phone && <><br />Telefon: {LEGAL.phone}</>}
         </p>
       </Section>

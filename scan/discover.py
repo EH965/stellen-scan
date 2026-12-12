@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
-UA_BOT = "Stellen-Scan/1.0 (Jobsuche; +https://stellen-scan.de)"
+UA_BOT = "Stellen-Scan/1.0 (Jobsuche; +https://stellen-scan.site)"
 UA_BROWSER = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/131.0 Safari/537.36")
 HTTP = requests.Session()

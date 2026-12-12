@@ -72,8 +72,8 @@ from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect,
                      fetch_company_isolated, fetch_text)
 from mail import mail_html  # noqa: E402
 
-SITE = os.environ.get("SITE_URL", "https://stellen-scan.de").rstrip("/")
-MAIL_FROM = os.environ.get("SAAS_MAIL_FROM", "Stellen-Scan <scan@stellen-scan.de>")
+SITE = os.environ.get("SITE_URL", "https://stellen-scan.site").rstrip("/")
+MAIL_FROM = os.environ.get("SAAS_MAIL_FROM", "Stellen-Scan <scan@stellen-scan.site>")
 SCAN_HOUR = 18            # Prüfungen um 18 Uhr deutscher Zeit
 SCAN_DAYS = {"daily": {0, 1, 2, 3, 4},   # unter der Woche
              "every3": {1, 4},           # zweimal pro Woche: dienstags und freitags (Schlüssel aus alter Zeit)

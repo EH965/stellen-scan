@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { ArrowRight, Building2, Mail, MapPin, ScanSearch, ShieldCheck, UserRound, ExternalLink } from 'lucide-react';
-import ScanGrid from '@/components/ScanGrid';
+import { Building2, Mail, MapPin, ScanSearch, ShieldCheck, UserRound, ExternalLink } from 'lucide-react';
+import Hero from '@/components/Hero';
 import PlanCards from '@/components/PlanCards';
 import Faq, { faqs } from '@/components/Faq';
 import { CountUp, Reveal } from '@/components/Motion';
@@ -56,27 +55,7 @@ export default function HomePage() {
   return (
     <div className="bg-surface text-ink">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
-      {/* Hero */}
-      <section className="px-4 pb-10 pt-5 sm:px-6">
-        <div className="on-inverse relative mx-auto flex min-h-[72vh] max-w-container items-end overflow-hidden rounded-lg bg-surface-inverse px-6 py-10 sm:px-10 sm:py-14 lg:px-16">
-          <ScanGrid className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[40%] xl:block" />
-          <div className="relative z-10 max-w-3xl text-ink-inverse xl:max-w-2xl">
-            <div className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-silver">
-              <ScanSearch className="h-4 w-4" aria-hidden="true" /> Karriereseiten im Blick
-            </div>
-            <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-7xl">Neue Stellen kommen zu dir</h1>
-            <p className="mt-5 max-w-2xl text-lg leading-8 text-ink-inverse-muted sm:text-xl">
-              Wir finden die Firmen, die zu deinem Profil passen, prüfen ihre Karriereseiten und schicken dir neue Stellen per Mail.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href="/registrieren" className="btn btn-inverse">
-                Kostenlos scannen <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-              <Link href="#beispiel" className="btn btn-ghost-inverse">Beispiel-Mail ansehen</Link>
-            </div>
-          </div>
-        </div>
-      </section>
+      <Hero />
 
       {/* So funktioniert es */}
       <section id="so-funktioniert-es" className="section scroll-mt-6 border-y border-line bg-surface-muted">
