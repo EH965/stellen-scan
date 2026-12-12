@@ -2157,7 +2157,10 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     if hits:
         email = auth_email(d, uid)
         since = datetime.fromisoformat(last).strftime("%d.%m.") if last else "dem Start"
-        subject = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')}: {hits[0][0].title[:60]}" + \
+        first = " ".join(hits[0][0].title.split())
+        if len(first) > 60:  # an einer Wortgrenze kürzen, nicht mitten im Wort
+            first = first[:60].rsplit(" ", 1)[0].rstrip(" ,;:-–/(") + " …"
+        subject = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')}: {first}" + \
             (f" und {len(hits) - 1} weitere" if len(hits) > 1 else "")
         intro = f"Aus {plural(n_emp, 'geprüften Firma', 'geprüften Firmen')} passen diese seit {since} zu deinem Profil."
         freq = {"daily": "unter der Woche", "every3": "dienstags und freitags", "weekly": "freitags"}.get(profile["frequency"], "")
