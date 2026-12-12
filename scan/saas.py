@@ -1607,8 +1607,8 @@ def start_scan(d: DB, scan: dict):
                       "prüfen wir deine Firmen regelmäßig und schicken dir nur neue, passende Stellen.", "/dashboard/abo")
         else:
             upsell = ("Ab jetzt nichts mehr verpassen",
-                      f"Wir prüfen deine {len(mine)} Firmen regelmäßig und schicken dir nur neue, passende Stellen, "
-                      "auch von den kleinen Firmen, die kaum in Jobportalen inserieren.", "/dashboard/abo")
+                      f"Wir prüfen deine {len(mine)} Firmen regelmäßig und schicken dir nur neue, passende Stellen. "
+                      "Oft bevor sie in den Jobportalen stehen.", "/dashboard/abo")
         if email:
             send_mail(email, subject, mail_html(
                 f"{plural(len(hits), 'passende Stelle', 'passende Stellen')} in deiner Region", intro,

@@ -11,7 +11,7 @@ import { MusterAerospaceLogo, NordringRoboticsLogo } from '@/components/SampleLo
 
 const steps = [
   { icon: UserRound, title: 'Profil anlegen', text: 'Gib deine Wunschrollen, deinen Ort und den Umkreis an. Daraus entsteht dein Suchprofil.' },
-  { icon: ScanSearch, title: 'Unternehmensscan', text: 'Wir finden die Firmen in deinem Umkreis, die Leute wie dich einstellen, vom Konzern bis zum Mittelständler um die Ecke, und zeigen dir ihre offenen Stellen. Kostenlos.' },
+  { icon: ScanSearch, title: 'Unternehmensscan', text: 'Wir finden alle Firmen in deiner Region, die Leute wie dich einstellen, und lesen ihre Karriereseiten. Kostenlos.' },
   { icon: Mail, title: 'Neue Stellen per Mail', text: 'Unter der Woche, zweimal pro Woche oder wöchentlich: Du bekommst nur, was neu ist und zu dir passt.' },
 ];
 
@@ -62,11 +62,11 @@ export default function HomePage() {
           <ScanGrid className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[40%] xl:block" />
           <div className="relative z-10 max-w-3xl text-ink-inverse xl:max-w-2xl">
             <div className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-silver">
-              <ScanSearch className="h-4 w-4" aria-hidden="true" /> Der Unternehmensscan für deine Region
+              <ScanSearch className="h-4 w-4" aria-hidden="true" /> Karriereseiten im Blick
             </div>
-            <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-7xl">Die Firmen in deiner Nähe, die du noch nicht kennst</h1>
+            <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-7xl">Neue Stellen, bevor andere sie sehen</h1>
             <p className="mt-5 max-w-2xl text-lg leading-8 text-ink-inverse-muted sm:text-xl">
-              Stellen-Scan findet alle Arbeitgeber in deinem Umkreis, die zu deinem Profil passen, gerade die kleinen und mittleren, die du in keinem Jobportal suchen würdest. Danach prüfen wir ihre Karriereseiten und schicken dir neue Stellen per Mail.
+              Wir finden die Firmen, die zu deinem Profil passen, prüfen ihre Karriereseiten und schicken dir nur, was neu ist.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link href="/registrieren" className="btn btn-inverse">
@@ -107,9 +107,9 @@ export default function HomePage() {
         <div className="container-page grid gap-12 lg:grid-cols-2 lg:items-center">
           <div>
             <Building2 className="h-8 w-8 text-accent" aria-hidden="true" />
-            <h2 className="mt-5 text-3xl font-bold sm:text-4xl">Auch die Firmen, nach denen du nie gesucht hättest</h2>
+            <h2 className="mt-5 text-3xl font-bold sm:text-4xl">Direkt von der Karriereseite, nicht aus dem Jobportal</h2>
             <p className="mt-5 max-w-xl text-lg leading-8 text-ink-muted">
-              Ein Jobportal zeigt dir, wer dort Anzeigen schaltet. Viele kleine und mittlere Firmen tun das selten und suchen über ihre eigene Karriereseite. Stellen-Scan geht deshalb vom Ort aus: Wir suchen jede passende Firma im Umkreis und lesen ihre Stellen direkt bei ihr, egal welches Bewerbersystem sie nutzt.
+              Viele Stellen stehen zuerst auf der Seite der Firma und erst Tage später in Jobportalen, manche nie. Stellen-Scan liest die Bewerbersysteme direkt aus und vergleicht jeden Lauf mit dem letzten.
             </p>
             <ul className="mt-8 flex flex-wrap gap-2">
               {systems.map((s) => <li key={s} className="badge">{s}</li>)}
@@ -168,7 +168,7 @@ export default function HomePage() {
           <div className="rounded-lg border border-line bg-surface-raised p-7 sm:p-9">
             <p className="eyebrow">Dein Startscan, zum Beispiel</p>
             <dl className="mt-6 grid grid-cols-3 gap-6">
-              {([[214, 'Firmen im Umkreis'], [163, 'davon kleine und mittlere'], [37, 'passende offene Stellen']] as const).map(([n, l]) => (
+              {([[214, 'Firmen im Umkreis'], [189, 'Karriereseiten gelesen'], [37, 'passende offene Stellen']] as const).map(([n, l]) => (
                 <div key={l}>
                   <dt className="text-sm text-ink-muted">{l}</dt>
                   <dd className="mt-1 text-4xl font-bold tracking-tight"><CountUp to={n} /></dd>

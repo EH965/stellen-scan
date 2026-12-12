@@ -21,7 +21,7 @@ export default function MonitorCta({ employers, pages, href, planName }: { emplo
           <p className="mt-3 text-ink-inverse-muted">
             Wir prüfen deine <strong className="font-semibold text-ink-inverse">{employers} Firmen</strong>
             {pages ? <> mit <strong className="font-semibold text-ink-inverse">{pages} Karriereseiten</strong></> : null}{' '}
-            {planName ? planName.charAt(0).toLowerCase() + planName.slice(1) : 'regelmäßig'} und schicken dir nur neue, passende Stellen. Auch von den kleinen Firmen, die kaum in Jobportalen inserieren.
+            {planName ? planName.charAt(0).toLowerCase() + planName.slice(1) : 'regelmäßig'} und schicken dir nur neue, passende Stellen. Oft bevor sie in den Jobportalen stehen.
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link href={href} className="btn btn-md btn-inverse">

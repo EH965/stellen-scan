@@ -35,7 +35,7 @@ export const PLANS: Plan[] = [
   {
     frequency: 'daily',
     name: 'Täglich',
-    audience: 'Für die heiße Phase der Suche',
+    audience: 'Als Erster bewerben',
     price: '12,90 €',
     schedule: 'Unter der Woche um 18 Uhr',
     employerLimit: null,
