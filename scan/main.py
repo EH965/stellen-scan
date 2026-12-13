@@ -81,6 +81,12 @@ class DB:
         if r.status_code >= 300:
             raise RuntimeError(f"Supabase {table}: {r.status_code} {r.text[:300]}")
 
+    def rpc(self, fn, args):
+        r = requests.post(f"{self.base}/rpc/{fn}", headers=self.h, data=json.dumps(args, default=str), timeout=120)
+        if r.status_code >= 300:
+            raise RuntimeError(f"Supabase rpc {fn}: {r.status_code} {r.text[:300]}")
+        return r.json()
+
     def patch(self, table, query, values):
         r = requests.patch(f"{self.base}/{table}?{query}", headers=self.h | {"Prefer": "return=minimal"},
                            data=json.dumps(values, default=str), timeout=60)

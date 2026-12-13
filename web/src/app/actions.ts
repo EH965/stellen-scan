@@ -66,7 +66,7 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
   }
   if (existing && existing.roles.join('|') !== roles.join('|')) {
     // Rollen geändert: ähnliche Jobtitel und Berufsfelder beim nächsten Scan neu ableiten
-    await createServiceClient().from('search_profiles').update({ role_variants: [], fields: [] }).eq('user_id', user.id);
+    await createServiceClient().from('search_profiles').update({ role_variants: [], search_terms: [], employer_types: [], fields: [] }).eq('user_id', user.id);
   }
   if (existing) {
     // Profil geändert: die KI beurteilt beim nächsten Lauf alle Stellen neu, ob sie passen

@@ -2,7 +2,7 @@
 
 - research_industry():  Arbeitgeber einer Branche in einer Region per Websuche finden (gemeinsamer Firmenkatalog)
 - research_employers(): Arbeitgeber passend zu den Rollen per Websuche finden (wenn keine Branche gewählt ist)
-- expand_roles():       ähnliche Jobtitel zu den gesuchten Rollen (für die Suche in der Jobbörse und im Titel)
+- role_plan():          ähnliche Jobtitel, Suchbegriffe für die Jobbörse und Arbeitgeberarten je Beruf
 - rate_employers():     aus einer langen Firmenliste die auswählen, die zu Rollen und Branchen passen
 - find_career_pages():  Karriereseiten für Firmen ohne bekannte Seite per Websuche finden
 - check_postings():     passende Stellen gegen Rolle, Branche und verlangte Berufserfahrung prüfen
@@ -243,35 +243,69 @@ def research_industry(industry: str, place: str, radius: int, known: list[str], 
 
 
 def research_employers(profile: dict, known: list[str], searches: int, limit: int = 40) -> list[dict]:
-    """Arbeitgeber, bei denen Menschen in den gesuchten Rollen arbeiten (wenn keine Branche gewählt ist)."""
-    roles = ", ".join(profile.get("roles") or [])
+    """Arbeitgeber, bei denen Menschen in den gesuchten Rollen arbeiten, gezielt nach den Arbeitgeberarten des Berufs
+    (role_plan). Läuft in jedem Startscan zusätzlich zur Branchenrecherche: Branchen sind für viele Berufe zu grob."""
+    roles = ", ".join((profile.get("roles") or []) + (profile.get("role_variants") or [])[:4])
     place, radius = profile.get("location"), profile.get("radius_km") or 25
+    types = profile.get("employer_types") or []
     schema = _obj({"employers": {"type": "array", "items": _EMP_ITEM}})
+    kinds = (f"Suche gezielt nach diesen Arten von Arbeitgebern in der Region, jede Art einzeln: {'; '.join(types)}.\n"
+             if types else
+             "Denk an große Firmen, Mittelständler, Forschungseinrichtungen, Startups und Hidden Champions der Region.\n")
     prompt = (f"Finde bis zu {limit} Arbeitgeber mit Standort im Umkreis von {radius} km um {place}, bei denen "
-              f"Menschen in diesen Rollen arbeiten: {roles}.\n"
-              f"Denk an große Firmen, Mittelständler, Forschungseinrichtungen, Startups und Hidden Champions der Region.\n"
+              f"Menschen in diesen Rollen arbeiten: {roles}.\n" + kinds +
+              f"Nimm auch kleine Arbeitgeber auf (Praxen, Kanzleien, Büros, Dienste, Betriebe), wenn sie in der Region "
+              f"Stellen für diese Rollen haben oder typischerweise solche Menschen beschäftigen.\n"
               f"Diese Firmen kennen wir schon, nenne sie nicht noch einmal: {', '.join(known[:200]) or '-'}.\n"
               f"Gib je Firma Name, Ort, Webseite, Größe und, falls gefunden, die Karriereseite mit der Stellenliste an.")
     res = _ask(_EMP_SYSTEM, prompt, schema, "employers", max_searches=searches, location=place, effort="medium")
     return _clean_employers((res or {}).get("employers", []))
 
 
-def expand_roles(roles: list[str]) -> list[str]:
-    """Bis zu 8 weitere gängige Jobtitel für dieselben Tätigkeiten (deutsch und englisch), ohne Websuche."""
-    schema = _obj({"titles": {"type": "array", "items": {"type": "string"}}})
-    system = ("Du kennst den deutschen Arbeitsmarkt. Du nennst gängige Jobtitel, unter denen Firmen dieselbe "
-              "Tätigkeit ausschreiben. Kurz (ein bis drei Wörter), ohne (m/w/d), ohne Senior/Junior, keine Oberbegriffe, "
-              "die auch ganz andere Berufe treffen.")
-    res = _ask(system, f"Gesuchte Rollen: {', '.join(roles)}\nNenne bis zu 8 weitere Jobtitel.", schema, "titles",
-               effort="low", web=False)
+def role_plan(roles: list[str]) -> dict:
+    """Suchplan für beliebige Berufe, ohne Websuche: weitere Jobtitel, kurze Suchbegriffe für die Jobbörse und die
+    Arten von Arbeitgebern, bei denen diese Berufe arbeiten. Allgemein gehalten: gilt für Ingenieure genauso wie für
+    Ärztinnen, Pflegekräfte, Juristen, Handwerker oder Erzieher. Die Arbeitgeberarten steuern die KI-Recherche: wer
+    nur in Branchen sucht, findet für eine Arbeitsmedizinerin Kliniken statt arbeitsmedizinischer Dienste."""
+    schema = _obj({"titles": {"type": "array", "items": {"type": "string"}},
+                   "terms": {"type": "array", "items": {"type": "string"}},
+                   "employer_types": {"type": "array", "items": {"type": "string"}}})
+    system = ("Du kennst den deutschen Arbeitsmarkt in allen Berufen. Zu gesuchten Rollen lieferst du:\n"
+              "titles: bis zu 8 gängige Jobtitel, unter denen Arbeitgeber dieselbe Tätigkeit ausschreiben (deutsch und "
+              "englisch, wo üblich). Kurz, ohne (m/w/d), ohne Senior/Junior, keine Oberbegriffe, die ganz andere "
+              "Berufe treffen.\n"
+              "terms: 2 bis 4 kurze Suchbegriffe (ein, höchstens zwei Wörter) für die Volltextsuche einer Jobbörse: "
+              "das Fachgebiet oder der Kern des Jobtitels, so wie er in Stellentiteln steht (für 'Assistenzarzt "
+              "Arbeitsmedizin' z. B. Arbeitsmedizin, Arbeitsmediziner, Betriebsmedizin; für 'Konstrukteur "
+              "Maschinenbau' z. B. Konstrukteur, Konstruktion). Keine Wörter, die auch in Benefits oder "
+              "Firmenbeschreibungen vieler fremder Stellen stehen (z. B. nicht 'Betriebsarzt', 'Homeoffice', 'Team').\n"
+              "employer_types: 3 bis 6 Arten von Arbeitgebern, bei denen Menschen in diesen Rollen in Deutschland "
+              "typischerweise angestellt sind, konkret genug für eine Websuche (z. B. 'überbetriebliche "
+              "arbeitsmedizinische Dienste', 'werksärztliche Dienste großer Industriebetriebe', "
+              "'Berufsgenossenschaften', 'Ingenieurbüros für Tragwerksplanung', 'Steuerberatungskanzleien', "
+              "'ambulante Pflegedienste'). Denk auch an kleine Arbeitgeber wie Praxen, Kanzleien, Büros, "
+              "Handwerksbetriebe, Träger und Behörden, wenn der Beruf dort häufig ist.")
+    res = _ask(system, f"Gesuchte Rollen: {', '.join(roles)}", schema, "role_plan", effort="low", web=False) or {}
     have = {r.lower() for r in roles}
-    out = []
-    for t in (res or {}).get("titles", []):
-        t = t.strip()
-        if t and t.lower() not in have and len(t) <= 60:
-            have.add(t.lower())
-            out.append(t)
-    return out[:8]
+
+    def pick(values, n, max_len):
+        out = []
+        for t in values or []:
+            t = re.sub(r"\s*\([mwd/ ]+\)", "", str(t)).strip()
+            if t and t.lower() not in have and len(t) <= max_len:
+                have.add(t.lower())
+                out.append(t)
+        return out[:n]
+
+    titles = pick(res.get("titles"), 8, 60)
+    terms = pick(res.get("terms"), 4, 30)
+    types = [t.strip() for t in res.get("employer_types") or [] if t and len(t.strip()) <= 90][:6]
+    return {"titles": titles, "terms": terms, "employer_types": types}
+
+
+def expand_roles(roles: list[str]) -> list[str]:
+    """Nur die weiteren Jobtitel (für Prüfwerkzeuge)."""
+    return role_plan(roles)["titles"]
 
 
 def rate_employers(profile: dict, companies: list[dict]) -> set[str]:
@@ -283,11 +317,15 @@ def rate_employers(profile: dict, companies: list[dict]) -> set[str]:
     system = ("Du sortierst eine Firmenliste für eine Person auf Jobsuche. Behalte eine Firma, wenn dort plausibel "
               "Menschen in einer der gesuchten Rollen arbeiten und sie zu den gewünschten Branchen passt (ist keine "
               "Branche angegeben, zählt nur die Rolle). Große Konzerne mit vielen Bereichen behältst du, wenn die "
-              "Rolle dort vorkommt. Aussortieren: Vereine, Verbände, Stiftungen ohne passende Stellen, Firmen aus "
+              "Rolle dort vorkommt. Gehört eine Firma zu einer der typischen Arbeitgeberarten des Berufs (z. B. "
+              "werksärztlicher Dienst eines Autoherstellers für Arbeitsmediziner), behältst du sie auch außerhalb der "
+              "Branchen. Aussortieren: Vereine, Verbände, Stiftungen ohne passende Stellen, Firmen aus "
               "fremden Branchen, aufgelöste Firmen, Personalvermittler. Im Zweifel behalten. "
               "Antworte nur mit den keys der Firmen, die du behältst.")
     lines = "\n".join(f"{c['key']} | {c['name']} | {c.get('city') or ''} | {c.get('info') or ''}" for c in companies)
-    prompt = (f"Gesuchte Rollen: {', '.join(profile.get('roles') or [])}\nBranchen: {industries}\n\n"
+    types = "; ".join(profile.get("employer_types") or []) or "-"
+    prompt = (f"Gesuchte Rollen: {', '.join(profile.get('roles') or [])}\nBranchen: {industries}\n"
+              f"Typische Arbeitgeberarten des Berufs: {types}\n\n"
               f"Firmen (key | Name | Ort | Hinweis):\n{lines}")
     res = _ask(system, prompt, schema, "keep", effort="low", web=False)
     if res is None:

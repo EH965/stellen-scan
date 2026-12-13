@@ -87,6 +87,41 @@ def geocode(place: str, near: tuple[float, float] | None = None, country: str | 
     return None
 
 
+def _settlement(place: str, country: str | None = None) -> list:
+    with _geo_lock:
+        wait = 1.05 - (time.time() - _geo_last[0])
+        if wait > 0:
+            time.sleep(wait)
+        params = {"q": place, "format": "json", "limit": 1, "featureType": "settlement", "addressdetails": 1}
+        if country:
+            params["countrycodes"] = country
+        try:
+            r = requests.get("https://nominatim.openstreetmap.org/search", params=params,
+                             headers={"User-Agent": UA_BOT}, timeout=20)
+            data = r.json() if r.ok else []
+        except Exception:  # noqa: BLE001
+            data = []
+        _geo_last[0] = time.time()
+    return data
+
+
+def settlement_in_germany(place: str) -> tuple[float, float] | None:
+    """Koordinaten, wenn der Ort in Deutschland liegt. Gesucht werden nur Städte, Gemeinden und Dörfer, zuerst
+    weltweit: mit countrycodes=de allein fände Nominatim für "Utrecht", "Graz" oder "Kent" gleichnamige Straßen in
+    Deutschland. Liegt der bekannteste Ort in Österreich oder der Schweiz, wo viele Ortsnamen auch in Deutschland
+    vorkommen (Neunkirchen, Pfaffenhofen), zählt eine deutsche Gemeinde gleichen Namens. Höchstens eine Anfrage pro
+    Sekunde (Regeln von Nominatim)."""
+    data = _settlement(place)
+    cc = (data[0].get("address") or {}).get("country_code") if data else None
+    if cc == "de":
+        return float(data[0]["lat"]), float(data[0]["lon"])
+    if cc in ("at", "ch"):
+        data = _settlement(place, "de")
+        if data:
+            return float(data[0]["lat"]), float(data[0]["lon"])
+    return None
+
+
 def km_between(a: tuple[float, float], b: tuple[float, float]) -> float:
     lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2

@@ -1,0 +1,44 @@
+name: Katalog aufbauen (Bewerbersysteme)
+
+# Baut den Firmenkatalog deutschlandweit aus, ohne KI und ohne Kosten: sammelt aus dem freien Webarchiv Common Crawl
+# die Stellenübersichten von Personio, Ashby, Greenhouse, Lever, SmartRecruiters und Recruitee, liest jede einmal und
+# legt Firmen mit Stellen in Deutschland an (scan/ats_catalog.py). Der zentrale Abruf liest sie danach täglich mit.
+# Wöchentlich sonntags früh, dazu von Hand startbar.
+on:
+  schedule:
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Höchstens so viele Stellenübersichten prüfen (leer = alle)"
+        required: false
+        default: ""
+      collect:
+        description: "Neue Adressen aus Common Crawl holen"
+        type: boolean
+        default: true
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+jobs:
+  katalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      SAAS_SUPABASE_URL: ${{ secrets.SAAS_SUPABASE_URL }}
+      SAAS_SUPABASE_SERVICE_KEY: ${{ secrets.SAAS_SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Katalog
+        run: |
+          args=""
+          if [ -n "${{ inputs.limit }}" ]; then args="$args --limit ${{ inputs.limit }}"; fi
+          if [ "${{ inputs.collect }}" = "false" ]; then args="$args --no-collect"; fi
+          python scan/saas.py katalog $args

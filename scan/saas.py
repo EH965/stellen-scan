@@ -79,13 +79,16 @@ SCAN_DAYS = {"daily": {0, 1, 2, 3, 4},   # unter der Woche
              "every3": {1, 4},           # zweimal pro Woche: dienstags und freitags (Schlüssel aus alter Zeit)
              "weekly": {4}}              # freitags
 ACTIVE = {"active", "trialing", "past_due"}
-MAX_ROLES = 14            # Rollen (mit ähnlichen Jobtiteln) je Profil, die bei der Arbeitsagentur gesucht werden
+MAX_ROLES = 16            # Rollen (mit ähnlichen Jobtiteln) je Profil, die bei der Arbeitsagentur gesucht werden
 AA_PAGES = 3              # Seiten à 100 Treffer je Rolle im Startscan
 MAX_AGE_MAIL_DAYS = 14    # ältere Stellen (mit Datum) werden nicht mehr gemailt; sources.EARLY_AGE_DAYS muss größer sein
 NEW_DAYS = 30             # nur Stellen, die höchstens so alt sind, gelten im Dashboard als "neu"
 MAX_EMPLOYERS = int(os.environ.get("SCAN_MAX_EMPLOYERS", 300))      # Firmen je Startscan
 MAX_AI_LOOKUPS = int(os.environ.get("SCAN_MAX_AI_LOOKUPS", 80))     # Karriereseiten-Suchen mit KI je Startscan
 RESEARCH_SEARCHES = int(os.environ.get("SCAN_AI_RESEARCH_SEARCHES", 30))  # Websuchen der KI-Recherche je Startscan
+ROLE_SEARCHES = 12        # Websuchen der Recherche nach Arbeitgeberarten, wenn zusätzlich Branchen recherchiert werden
+STORED_MAX = 150          # Firmen mit passenden gespeicherten Stellen je Startscan
+STORED_DAYS = 3           # gespeicherte Stellen zählen, wenn der zentrale Abruf sie so kürzlich noch gesehen hat
 CATALOG_DAYS = 120        # so lange gilt die Recherche einer Branche in einer Region als aktuell
 NICHE = " · Nischen"      # Kennung im Katalog: zweite Recherche je Branche nach kleinen Firmen und Start-ups
 ATS = " · Bewerbersysteme"  # dritte Recherche je Branche: Stellenseiten von Ashby, Personio, JOIN usw. nach Ort
@@ -854,8 +857,11 @@ def is_real_careers(url: str | None) -> bool:
 def aa_for_profile(profile: dict, days=None, pages=1):
     """Stellen, Firmen und Orte im Umkreis aus der Jobbörse."""
     jobs, errors = [], []
-    roles = (profile.get("roles") or []) + (profile.get("role_variants") or [])
-    for role in list(dict.fromkeys(roles))[:MAX_ROLES]:
+    # kurze Fachbegriffe vor den Jobtiteln: die Jobbörse sucht wörtlich, "Arbeitsmedizin" findet ein Vielfaches
+    # von "Arzt in Weiterbildung (Assistenzarzt) für Arbeitsmedizin"
+    roles = ((profile.get("roles") or [])[:4] + (profile.get("search_terms") or []) + (profile.get("roles") or [])[4:]
+             + (profile.get("role_variants") or []))
+    for role in list(dict.fromkeys(r.strip() for r in roles if r and r.strip()))[:MAX_ROLES]:
         for page in range(1, pages + 1):
             try:
                 res = arbeitsagentur_search(role, profile["location"], profile.get("radius_km") or 25, days=days,
@@ -935,7 +941,7 @@ def plural(n, one, many):
 # ---------------------------------------------------------------- Karriereseiten lesen
 
 def read_pages(targets: list[tuple[str, str]], use_browser: bool, progress=None, on_batch=None, every: int = 15,
-               depth: int = 0):
+               depth: int = 0, http_workers: int = 8):
     """targets: (url, Firmenname). Gibt url -> (jobs, kind, errors) zurück.
     on_batch: bekommt während des Lesens je `every` fertige Seiten (url -> Ergebnis), damit der Startscan die Stellen
     schon auswählen und zeigen kann, während der Rest noch gelesen wird. Läuft im aufrufenden Thread."""
@@ -978,7 +984,7 @@ def read_pages(targets: list[tuple[str, str]], use_browser: bool, progress=None,
             on_batch(dict(buf))
         buf.clear()
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=http_workers) as ex:
         collect({ex.submit(http_one, t): t for t in http})
     if use_browser and browser:
         with ThreadPoolExecutor(max_workers=BROWSER_WORKERS) as ex:
@@ -1237,6 +1243,62 @@ def top_employers(center: tuple, radius: int) -> dict:
     return dict(sorted(out.items(), key=lambda kv: kv[1]["km"]))
 
 
+def search_patterns(profile: dict) -> list[str]:
+    """ILIKE-Muster für Stellentitel: Rollen, ähnliche Jobtitel und Suchbegriffe, je als Teilwort."""
+    out = []
+    for t in (profile.get("roles") or []) + (profile.get("role_variants") or []) + (profile.get("search_terms") or []):
+        t = re.sub(r"\s*\([^)]*\)", "", t or "").replace("%", "").replace("_", " ").strip()
+        if len(t) >= 4:
+            out.append(f"%{t}%")
+    return list(dict.fromkeys(out))
+
+
+def stored_employers(d: DB, profile: dict, center: tuple, radius: int) -> dict:
+    """Firmen im Umkreis, deren Karriereseite der zentrale Abruf kürzlich gelesen hat und die dabei Stellen mit
+    passendem Titel oder Berufsfeld hatten. Unabhängig von Branchen: so findet der Startscan für jeden Beruf, was
+    schon in der Datenbank liegt, und muss diese Seiten nicht noch einmal lesen."""
+    patterns, fields = search_patterns(profile), profile.get("fields") or []
+    if DRY or not (patterns or fields):
+        return {}
+    since = (now() - timedelta(days=STORED_DAYS)).isoformat()
+    try:
+        rows = d.rpc("stored_matches", {"p_lat": center[0], "p_lon": center[1], "p_radius_km": radius,
+                                        "p_patterns": patterns, "p_fields": fields, "p_since": since})
+    except Exception as ex:  # noqa: BLE001
+        print(f"  Gespeicherte Stellen übersprungen: {ex}")
+        return {}
+    if not rows:
+        return {}
+    by_id = {r["employer_id"]: r for r in rows}
+    emps = get_in(d, "employers", "id", list(by_id), select="id,name,name_norm,city,website,careers_url,size")
+    out = {}
+    for e in emps:
+        r = by_id[e["id"]]
+        out[e["name_norm"]] = {"name": e["name"], "city": e.get("city"), "km": round(r["km"], 1),
+                               "website": e.get("website"), "careers_url": e.get("careers_url"), "size": e.get("size"),
+                               "hits": r["hits"], "info": f"{r['hits']} passende Stellen, z. B. {r['sample']}"[:120]}
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1]["hits"], kv[1]["km"])))
+
+
+def role_research(profile: dict, center: tuple, radius: int, searches: int) -> dict:
+    """KI-Recherche nach den Arbeitgeberarten des Berufs, mit Lage und Entfernung wie im Katalog."""
+    place = profile["location"]
+    out = {}
+    for e in ai.research_employers(profile, [], searches=searches):
+        key = norm_name(e["name"])
+        if not key or C.AGENCY_PATTERN.search(e["name"]):
+            continue
+        pos = D.geocode_cached(f"{e.get('city') or place}, Deutschland")
+        km = round(D.km_between(center, pos), 1) if pos else None
+        if km is not None and km > max(radius, 25) * 1.2:
+            continue
+        out[key] = {"name": e["name"], "city": e.get("city") or None, "website": e.get("website") or None,
+                    "careers_url": D.board_root(e.get("careers_url")) or None, "size": e.get("size") or None,
+                    "km": km, "lat": pos[0] if pos else None, "lon": pos[1] if pos else None, "source": "ki",
+                    "info": "; ".join(profile.get("employer_types") or [])[:120]}
+    return out
+
+
 def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple, radius: int, known: list[str],
                      niche: list[str] | None = None, ats: list[str] | None = None) -> dict:
     """Branchen, die in dieser Region noch nicht recherchiert sind, mit der KI recherchieren und in den Katalog legen.
@@ -1409,18 +1471,25 @@ def start_scan(d: DB, scan: dict):
         #   außer Wunschfirmen prüft die KI gegen Rollen, Branchen und Größe. Wikidata und OpenStreetMap sind seit
         #   2026-12-06 raus: zusammen 1–2 Treffer je Startscan für ein Viertel der Firmenliste.
         industries = profile.get("industries") or []
-        if ai.enabled() and not profile.get("role_variants"):
+        if ai.enabled() and not (profile.get("role_variants") and profile.get("search_terms")
+                                 and profile.get("employer_types")):
             try:
-                profile["role_variants"] = ai.expand_roles(profile.get("roles") or [])
-                print(f"  Ähnliche Jobtitel: {', '.join(profile['role_variants'])}")
+                plan = ai.role_plan(profile.get("roles") or [])
+                profile |= {"role_variants": plan["titles"], "search_terms": plan["terms"],
+                            "employer_types": plan["employer_types"]}
+                print(f"  Ähnliche Jobtitel: {', '.join(plan['titles'])}")
+                print(f"  Suchbegriffe: {', '.join(plan['terms'])}")
+                print(f"  Arbeitgeberarten: {'; '.join(plan['employer_types'])}")
                 if not DRY:
-                    d.patch("search_profiles", f"user_id=eq.{uid}", {"role_variants": profile["role_variants"]})
+                    d.patch("search_profiles", f"user_id=eq.{uid}", {
+                        "role_variants": plan["titles"], "search_terms": plan["terms"],
+                        "employer_types": plan["employer_types"]})
             except Exception as ex:  # noqa: BLE001
-                print(f"  Ähnliche Jobtitel übersprungen: {ex}")
+                print(f"  Suchplan übersprungen: {ex}")
         ensure_fields(d, uid, profile)
 
-        bg = ThreadPoolExecutor(max_workers=1)
-        research_job = None
+        bg = ThreadPoolExecutor(max_workers=2)
+        research_job = role_job = None
         if ai.enabled() and center:
             if industries:
                 todo = [i for i in industries if DRY or not catalog_covered(d, i, center, radius)]
@@ -1429,14 +1498,10 @@ def start_scan(d: DB, scan: dict):
                 if todo or small or boards:
                     print(f"  Neue Recherche für: {', '.join(todo + [i + NICHE for i in small] + [i + ATS for i in boards])}")
                     research_job = bg.submit(research_catalog, d, todo, profile, center, radius, [], small, boards)
-            else:
-                research_job = bg.submit(lambda: {
-                    norm_name(e["name"]): {"name": e["name"], "city": e.get("city") or None, "size": e.get("size") or None,
-                                           "website": e.get("website") or None, "careers_url": e.get("careers_url") or None,
-                                           "source": "ki"}
-                    for e in ai.research_employers(profile, [], searches=RESEARCH_SEARCHES)
-                    if norm_name(e["name"]) and not C.AGENCY_PATTERN.search(e["name"])})
-        reserve = 60 if research_job else 0
+            # immer auch vom Beruf aus: Arbeitgeberarten statt Branchen (Arbeitsmedizin -> arbeitsmedizinische Dienste)
+            role_job = bg.submit(role_research, profile, center, radius,
+                                 ROLE_SEARCHES if industries else RESEARCH_SEARCHES)
+        reserve = 80 if (research_job or role_job) else 0
 
         wish = {norm_name(n): {"name": n.strip(), "source": "user"} for n in (profile.get("wish_companies") or [])
                 if norm_name(n)}
@@ -1448,6 +1513,14 @@ def start_scan(d: DB, scan: dict):
             top = screen(profile, top)
             print(f"  Top-Arbeitgeber im Umkreis: {len(top)} passen")
             live.add(top, "top")
+
+        if center:
+            update_scan(d, sid, step=1, phase="Gespeicherte Stellen der Region werden durchsucht")
+            stored = stored_employers(d, profile, center, radius)
+            if stored:
+                stored = screen(profile, stored)
+                print(f"  Gespeicherte Stellen: {len(stored)} Firmen mit passenden Stellen")
+                live.add(stored, "speicher", limit=min(STORED_MAX, MAX_EMPLOYERS - reserve - len(live.rows)))
 
         if industries and center:
             update_scan(d, sid, step=1, phase="Firmenkatalog der Region wird durchsucht")
@@ -1475,6 +1548,14 @@ def start_scan(d: DB, scan: dict):
                 live.add(screen(profile, extra), "ki", limit=MAX_EMPLOYERS - len(live.rows))
             except Exception as ex:  # noqa: BLE001
                 print(f"  KI-Recherche übersprungen: {ex}")
+        if role_job:
+            update_scan(d, sid, phase="KI recherchiert weitere Arbeitgeber")
+            try:
+                extra = screen(profile, role_job.result(timeout=600))
+                print(f"  Recherche nach Arbeitgeberarten: {len(extra)} Firmen passen")
+                live.add(extra, "ki", limit=MAX_EMPLOYERS - len(live.rows))
+            except Exception as ex:  # noqa: BLE001
+                print(f"  Recherche nach Arbeitgeberarten übersprungen: {ex}")
         bg.shutdown(wait=False)
         print(f"  {len(live.rows)} Firmen ({time.time() - t0:.0f}s)")
 
@@ -2116,12 +2197,119 @@ def central_crawl(d: DB, limit: int | None = None):
     if not due:
         return
     sources.KNOWN.clear()
-    pages = read_pages([(e["careers_url"], e["name"]) for e in due], use_browser=has_browser())
+    pages = read_pages([(e["careers_url"], e["name"]) for e in due], use_browser=has_browser(), http_workers=12)
+    places = german_places(d, budget=1500)
+    place_pages(places, pages)
+    save_places(d, places)
     employers = {e["id"]: e for e in due}
     save_pages(d, pages, {e["careers_url"]: e["id"] for e in due}, employers, set())
     ok = sum(1 for _j, _k, errs in pages.values() if not [x for x in errs if not x.startswith("INFO")])
     print(f"Zentraler Abruf fertig: {ok} von {len(due)} Seiten fehlerfrei, "
           f"{sum(len(j) for j, _k, _e in pages.values())} Stellen ({time.time() - t0:.0f}s)")
+
+
+def german_places(d: DB, budget: int):
+    """Ortsauflösung für Stellen (siehe ats_catalog.Places) mit den bekannten deutschen Orten aus geo_places."""
+    import ats_catalog as A
+    # nur bekannte deutsche Orte übernehmen; "nicht gefunden" fragt der Lauf neu (alte Einträge stammen teils von
+    # Störungen bei Nominatim, z. B. stand "bremen" als nicht gefunden im Speicher)
+    cache = {g["name"]: (g["lat"], g["lon"]) for g in d.get("geo_places", "select=name,lat,lon&lat=not.is.null")
+             if not g["name"].startswith("welt:")}
+    return A.Places(cache, place_keys, D.settlement_in_germany, budget=budget)
+
+
+def save_places(d: DB, places):
+    if places.fresh and not DRY:
+        d.upsert("geo_places", [g | {"checked_at": now().isoformat()} for g in places.fresh], "name")
+    places.fresh.clear()
+
+
+def place_pages(places, pages: dict):
+    """Jeder gelesenen Stelle ihren Ort in Deutschland mitgeben (lat/lon). Neue Stellen werden damit gespeichert:
+    die Suche im Speicher findet Firmen mit vielen Standorten dann je Stelle im richtigen Umkreis."""
+    for jobs, _kind, _errors in pages.values():
+        for j in jobs:
+            if j.extra.get("lat") is None and j.source != "Arbeitsagentur":
+                w = places.where(j.location)
+                if w:
+                    j.extra["lat"], j.extra["lon"] = w[0]
+
+
+def ats_catalog_run(d: DB, limit: int | None = None, collect_new: bool = True, geo_budget: int = 4000):
+    """Katalog deutschlandweit aufbauen: Stellenübersichten der Bewerbersysteme aus Common Crawl sammeln, lesen und
+    Firmen mit Stellen in Deutschland anlegen (ohne KI, ohne Kosten). Siehe ats_catalog.py."""
+    import ats_catalog as A
+    t0 = time.time()
+    if collect_new:
+        found = A.collect(log=print)
+        have = {r["url"] for r in d.get("ats_candidates", "select=url")}
+        new = [{"url": u, "kind": k} for u, k in found.items() if u not in have]
+        d.insert_ignore("ats_candidates", new, "url")
+        print(f"Common Crawl: {len(found)} Stellenübersichten, {len(new)} neu ({time.time() - t0:.0f}s)")
+    known = {url_key(e["careers_url"]): e["id"] for e in d.get("employers", "select=id,careers_url&careers_url=not.is.null")}
+    todo = d.get("ats_candidates", "select=url,kind&checked_at=is.null&order=found_at.asc")
+    if limit:
+        todo = todo[:limit]
+    places = german_places(d, geo_budget)
+    print(f"Zu prüfen: {len(todo)} Stellenübersichten, {len(places.cache)} Orte bekannt")
+    added = jobs_total = 0
+    for i in range(0, len(todo), 200):
+        chunk = todo[i:i + 200]
+        marks, fresh = [], []
+        for c in chunk:
+            if url_key(c["url"]) in known:
+                marks.append({"url": c["url"], "kind": c["kind"], "checked_at": now().isoformat(),
+                              "employer_id": known[url_key(c["url"])], "note": "schon im Katalog"})
+            else:
+                fresh.append(c)
+        sources.KNOWN.clear()
+        pages = read_pages([(c["url"], c["url"]) for c in fresh], use_browser=False, depth=2, http_workers=12)
+        for c in fresh:
+            jobs, kind, errors = pages.get(c["url"], ([], c["kind"], []))
+            german = []
+            for j in jobs:
+                w = places.where(j.location)
+                if w:  # Lage der Stelle gleich mitspeichern: Firmen mit vielen Standorten passen dann je Stelle
+                    j.extra["lat"], j.extra["lon"] = w[0]
+                if w or places.is_german(j.location):
+                    german.append(j)
+            mark = {"url": c["url"], "kind": c["kind"], "checked_at": now().isoformat(), "jobs": len(jobs),
+                    "german": len(german)}
+            keep = len(german) >= 3 or (german and len(german) * 2 >= len(jobs))
+            if not keep:
+                marks.append(mark | {"note": "keine Stellen in Deutschland" if jobs else
+                                     ("; ".join(errors)[:200] or "keine Stellen")})
+                continue
+            name = A.company_name(c["url"], c["kind"])
+            key = norm_name(name)
+            main = A.main_place(places, [j.location for j in german])
+            pos, city = (main[0], main[1].title()) if main else (None, None)
+            emp = ensure_employers(d, {key: {"name": name, "city": city, "careers_url": c["url"], "source": "ats-katalog",
+                                             "lat": pos[0] if pos else None, "lon": pos[1] if pos else None}}).get(key)
+            if not emp:
+                marks.append(mark | {"note": "Firma konnte nicht angelegt werden"})
+                continue
+            if emp.get("careers_url") and url_key(emp["careers_url"]) != url_key(c["url"]):
+                marks.append(mark | {"employer_id": emp["id"], "note": "gleichnamige Firma mit anderer Karriereseite"})
+                continue
+            if not emp.get("careers_url") or emp.get("lat") is None:
+                upd = {"careers_url": c["url"]} | ({"lat": pos[0], "lon": pos[1], "city": emp.get("city") or city}
+                                                   if pos and emp.get("lat") is None else {})
+                d.patch("employers", f"id=eq.{emp['id']}", upd)
+                emp |= upd
+            for j in jobs:
+                j.company = emp["name"]
+            save_pages(d, {c["url"]: (jobs, kind, errors)}, {c["url"]: emp["id"]}, {emp["id"]: emp}, set())
+            known[url_key(c["url"])] = emp["id"]
+            marks.append(mark | {"employer_id": emp["id"], "note": "angelegt"})
+            added += 1
+            jobs_total += len(jobs)
+        save_places(d, places)
+        cols = ("url", "kind", "checked_at", "jobs", "german", "employer_id", "note")
+        d.upsert("ats_candidates", [{k: m.get(k) for k in cols} for m in marks], "url")
+        print(f"  {min(i + 200, len(todo))} von {len(todo)} geprüft: bisher {added} Firmen neu, {jobs_total} Stellen "
+              f"({time.time() - t0:.0f}s)")
+    print(f"Katalog fertig: {added} Firmen neu, {jobs_total} Stellen ({time.time() - t0:.0f}s)")
 
 
 def regular_run(d: DB):
@@ -2428,7 +2616,8 @@ def probe(location: str, roles: list[str], radius: int, limit: int, industries: 
 def main():
     global DRY
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["start", "run", "worker", "probe", "pending", "crawl"])
+    ap.add_argument("mode", choices=["start", "run", "worker", "probe", "pending", "crawl", "katalog"])
+    ap.add_argument("--no-collect", action="store_true")  # katalog: nur gespeicherte Kandidaten prüfen
     ap.add_argument("--scan-id")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--regular", action="store_true")
@@ -2453,6 +2642,8 @@ def main():
         return pending(d)
     if args.mode == "crawl":
         return central_crawl(d, args.limit if "--limit" in sys.argv else None)
+    if args.mode == "katalog":
+        return ats_catalog_run(d, args.limit if "--limit" in sys.argv else None, not args.no_collect)
     query = f"id=eq.{args.scan_id}" if args.scan_id else "status=eq.queued&kind=eq.start&order=created_at.asc&limit=20"
     for scan in d.get("scans", query):
         if scan["status"] == "queued" and (DRY or claim_scan(d, scan["id"])):

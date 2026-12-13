@@ -9,7 +9,7 @@ import type { CareersStatus, CompanyRow } from '@/lib/types';
 
 const VIA: Record<string, string> = {
   arbeitsagentur: 'Jobbörse', osm: 'Region', ki: 'KI-Recherche', katalog: 'Branchenkatalog', wikidata: 'Wikidata',
-  wunsch: 'Wunschfirma', manual: 'selbst eingetragen', top: 'Top-Arbeitgeber',
+  wunsch: 'Wunschfirma', manual: 'selbst eingetragen', top: 'Top-Arbeitgeber', speicher: 'Stellendatenbank',
 };
 
 export function StatusIcon({ status, note }: { status: CareersStatus; note?: string | null }) {
