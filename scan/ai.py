@@ -340,9 +340,14 @@ def find_career_pages(companies: list[dict], region: str) -> dict[str, dict]:
     item = _obj({"key": {"type": "string"}, "website": {"type": "string"}, "careers_url": {"type": "string"}})
     schema = _obj({"results": {"type": "array", "items": item}})
     lines = "\n".join(f"- key={c['key']} | {c['name']} | {c.get('city') or region} | {c.get('website') or ''}"
+                      + (f" | bisheriger Link (zeigt kaum Stellen): {c['known']}" if c.get("known") else "")
                       for c in companies)
-    system = ("Du findest die offizielle Karriereseite von Firmen in Deutschland: die Seite mit der Liste der offenen "
-              "Stellen (eigene Seite oder Bewerberportal wie Personio, Softgarden, d.vinci, SuccessFactors, Workday). "
+    system = ("Du findest für Firmen in Deutschland die Seite, auf der ihre offenen Stellen aufgelistet sind: die "
+              "Stellenliste bzw. Jobsuche selbst (eigenes Jobportal oder Bewerberportal wie Personio, Softgarden, "
+              "d.vinci, SuccessFactors, Workday, Phenom, Avature), nicht die Übersichtsseite 'Karriere bei uns'. "
+              "Suche dafür nach '<Firma> Stellenangebote', '<Firma> Jobs' oder '<Firma> Jobportal' statt nach "
+              "'<Firma> Karriere'. Große Firmen: nimm die Jobsuche mit allen Stellen, wenn möglich schon auf "
+              "Deutschland gefiltert (dann steht der Filter in der Adresse). "
               "Keine Jobbörsen wie StepStone, Indeed oder LinkedIn. Findest du nichts Sicheres, lässt du das Feld leer.")
     prompt = (f"Finde für jede dieser Firmen die Webseite und die Karriereseite mit der Stellenliste:\n{lines}\n\n"
               f"Gib für jeden key genau ein Ergebnis zurück.")

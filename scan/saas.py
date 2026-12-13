@@ -2244,7 +2244,7 @@ def central_crawl(d: DB, limit: int | None = None):
     Seiten, die in den letzten CRAWL_MIN_HOURS Stunden gelesen wurden, bleiben liegen (Wiederanlauf nach Abbruch).
     Listen werden ganz gelesen (kein früher Abbruch), damit der Seitenspeicher vollständig ist."""
     t0 = time.time()
-    rows = d.get("employers", "select=id,name,careers_url,website,logo_url,city,baseline_at,crawler_count,size,"
+    rows = d.get("employers", "select=id,name,careers_url,website,logo_url,city,baseline_at,crawler_count,size,source,"
                               "crawler_status,crawler_checked_at,careers_repair_at&careers_url=not.is.null")
     cutoff = now() - timedelta(hours=CRAWL_MIN_HOURS)
     due = [e for e in rows if is_real_careers(e.get("careers_url")) and not D.not_careers(e["careers_url"])
@@ -2266,6 +2266,10 @@ def central_crawl(d: DB, limit: int | None = None):
     for e in due:  # dieselbe Karriereseite bei mehreren Firmenzeilen: einmal lesen, für alle festhalten
         url_to_eids.setdefault(e["careers_url"], []).append(e["id"])
     save_pages(d, pages, url_to_eids, employers, set())
+    try:
+        repair_thin(d, due, pages)
+    except Exception as ex:  # noqa: BLE001
+        print(f"Stellenlisten großer Firmen nicht nachgesucht: {ex}")
     try:  # Stellen, die seit 45 Tagen nicht mehr da sind und bei niemandem als Treffer stehen
         print(f"Alte Stellen gelöscht: {d.rpc('prune_postings', {'p_days': 45})}")
     except Exception as ex:  # noqa: BLE001
@@ -2273,6 +2277,71 @@ def central_crawl(d: DB, limit: int | None = None):
     ok = sum(1 for _j, _k, errs in pages.values() if not [x for x in errs if not x.startswith("INFO")])
     print(f"Zentraler Abruf fertig: {ok} von {len(due)} Seiten fehlerfrei, "
           f"{sum(len(j) for j, _k, _e in pages.values())} Stellen ({time.time() - t0:.0f}s)")
+
+
+THIN_JOBS = 20       # weniger Stellen bei einem Konzern oder Top-Arbeitgeber: vermutlich nur eine Übersichtsseite
+THIN_REPAIR_MAX = 12  # so viele solche Firmen sucht der zentrale Abruf je Lauf neu (KI-Websuche, in Vierergruppen)
+
+
+def repair_thin(d: DB, due: list, pages: dict):
+    """Konzerne und Top-Arbeitgeber, bei denen wir auffällig wenige Stellen lesen, stehen meist mit einer
+    Übersichtsseite ("Karriere bei uns") im Katalog statt mit der Stellenliste. Die KI sucht die Stellenliste
+    (Suchwörter wie "Stellenangebote", "Jobs", "Jobportal"); übernommen wird ein Fund nur, wenn wir dort deutlich
+    mehr Stellen lesen. Jede Firma frühestens nach REPAIR_DAYS erneut."""
+    if not ai.enabled() or DRY:
+        return
+    cutoff = now() - timedelta(days=REPAIR_DAYS)
+    seen, todo = set(), []
+    for e in due:
+        url = e["careers_url"]
+        if url in seen or url not in pages or (e.get("size") != "konzern" and e.get("source") != "top"):
+            continue
+        tried = _ts(e.get("careers_repair_at"))
+        if len(pages[url][0]) < THIN_JOBS and not (tried and tried > cutoff):
+            seen.add(url)
+            todo.append(e)
+    todo = todo[:THIN_REPAIR_MAX]
+    if not todo:
+        return
+    print(f"Stellenlisten großer Firmen nachsuchen: {len(todo)}")
+    found: dict[str, str] = {}
+    for i in range(0, len(todo), 4):
+        batch = todo[i:i + 4]
+        try:
+            res = ai.find_career_pages([{"key": e["id"], "name": e["name"], "city": e.get("city"),
+                                         "website": e.get("website"), "known": e["careers_url"]} for e in batch],
+                                       "Deutschland")
+        except Exception as ex:  # noqa: BLE001
+            print(f"  KI-Suche fehlgeschlagen: {ex}")
+            continue
+        for e in batch:
+            url = (res.get(e["id"]) or {}).get("careers_url")
+            if url and url.split("#")[0].rstrip("/") != e["careers_url"].split("#")[0].rstrip("/") \
+                    and not D.not_careers(url):
+                found[e["id"]] = url
+
+    def check(e):
+        old = len(pages[e["careers_url"]][0])
+        try:
+            jobs, _kind, _errs = fetch_company_isolated(e["name"], found[e["id"]], timeout=300)
+        except Exception:  # noqa: BLE001
+            return e, old, 0
+        return e, old, len(jobs)
+
+    stamp = now().isoformat()
+    better = 0
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        for e, old, new in ex.map(check, [e for e in todo if e["id"] in found]):
+            if new >= max(2 * old, old + 10):
+                print(f"  {e['name']}: {old} -> {new} Stellen, neue Liste {found[e['id']]}")
+                move_careers_url(d, e["careers_url"], found[e["id"]])
+                d.patch("employers", f"careers_url=eq.{quote(found[e['id']], safe='')}", {"crawler_checked_at": None})
+                better += 1
+            else:
+                print(f"  {e['name']}: Fund {found[e['id']]} bringt {new} statt {old} Stellen, alter Link bleibt")
+    for e in todo:  # mit und ohne Fund: erst nach REPAIR_DAYS wieder suchen
+        d.patch("employers", f"id=eq.{e['id']}", {"careers_repair_at": stamp})
+    print(f"  {better} von {len(todo)} Firmen mit besserer Stellenliste")
 
 
 def german_places(d: DB, budget: int):
