@@ -250,6 +250,10 @@ alter table public.postings add column if not exists details_at timestamptz;
 -- Koordinaten für die Karte: aus der Jobbörse, sonst der Ort umgerechnet, sonst der Standort der Firma
 alter table public.postings add column if not exists lat double precision;
 alter table public.postings add column if not exists lon double precision;
+-- Anzeige einmal auf strukturierte Daten (JSON-LD JobPosting) geprüft, um den Ort nachzulesen (saas.detail_places)
+alter table public.postings add column if not exists detail_checked_at timestamptz;
+create index if not exists postings_detail_todo on public.postings (last_seen desc)
+  where lat is null and detail_checked_at is null;
 create table if not exists public.geo_places (    -- schon umgerechnete Orte (Nominatim: eine Anfrage pro Sekunde)
   name       text primary key,
   lat        double precision,

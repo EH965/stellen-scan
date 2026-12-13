@@ -12,9 +12,12 @@ class DB:
         self.base = url.rstrip("/") + "/rest/v1"
         self.h = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
-    def get(self, table, query=""):
+    def get(self, table, query="", most=None):
+        """Alle Zeilen (seitenweise je 1000); most: höchstens so viele (statt limit=, das sich mit Range beißt)."""
         out, start = [], 0
         while True:
+            if most is not None and len(out) >= most:
+                return out[:most]
             r = requests.get(f"{self.base}/{table}?{query}", headers=self.h | {"Range": f"{start}-{start + 999}"},
                              timeout=60)
             r.raise_for_status()

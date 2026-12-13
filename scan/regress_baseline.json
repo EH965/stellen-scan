@@ -1,0 +1,212 @@
+{
+ "AMW": {
+  "date": "2026-12-13",
+  "jobs": 10,
+  "kind": "browser",
+  "place_share": 1.0
+ },
+ "ASMPT": {
+  "date": "2026-12-13",
+  "jobs": 10,
+  "kind": "browser",
+  "place_share": 0.7
+ },
+ "Anton Robotics": {
+  "date": "2026-12-13",
+  "jobs": 5,
+  "kind": "browser",
+  "place_share": 1.0
+ },
+ "Audi": {
+  "date": "2026-12-13",
+  "jobs": 140,
+  "kind": "browser",
+  "place_share": 0.707
+ },
+ "BMW": {
+  "date": "2026-12-13",
+  "jobs": 5,
+  "kind": "browser",
+  "place_share": 1.0
+ },
+ "Bosch": {
+  "date": "2026-12-13",
+  "jobs": 815,
+  "kind": "smartrecruiters",
+  "place_share": 0.946
+ },
+ "Celonis": {
+  "date": "2026-12-13",
+  "jobs": 250,
+  "kind": "browser",
+  "place_share": 0.228
+ },
+ "Commerzbank": {
+  "date": "2026-12-13",
+  "jobs": 391,
+  "kind": "browser",
+  "place_share": 0.701
+ },
+ "DHL": {
+  "date": "2026-12-13",
+  "jobs": 3054,
+  "kind": "browser",
+  "place_share": 0.878
+ },
+ "Deutsche Bahn": {
+  "date": "2026-12-13",
+  "jobs": 3137,
+  "kind": "browser",
+  "place_share": 0.927
+ },
+ "Deutsche Bank": {
+  "date": "2026-12-13",
+  "jobs": 0,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "Diehl": {
+  "date": "2026-12-13",
+  "jobs": 477,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "Evomotiv": {
+  "date": "2026-12-13",
+  "jobs": 23,
+  "kind": "browser",
+  "place_share": 0.522
+ },
+ "Generali": {
+  "date": "2026-12-13",
+  "jobs": 74,
+  "kind": "browser",
+  "place_share": 0.905
+ },
+ "HNU": {
+  "date": "2026-12-13",
+  "jobs": 5,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "INGEROP": {
+  "date": "2026-12-13",
+  "jobs": 20,
+  "kind": "browser",
+  "place_share": 1.0
+ },
+ "Inelta": {
+  "date": "2026-12-13",
+  "jobs": 9,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "Infineon": {
+  "date": "2026-12-13",
+  "jobs": 1312,
+  "kind": "browser",
+  "place_share": 0.12
+ },
+ "Intercopter": {
+  "date": "2026-12-13",
+  "jobs": 10,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "Kuka": {
+  "date": "2026-12-13",
+  "jobs": 52,
+  "kind": "browser",
+  "place_share": 0.846
+ },
+ "Liebherr": {
+  "date": "2026-12-13",
+  "jobs": 528,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "Lufthansa": {
+  "date": "2026-12-13",
+  "jobs": 344,
+  "kind": "browser",
+  "place_share": 0.5
+ },
+ "MBDA Deutschland": {
+  "date": "2026-12-13",
+  "jobs": 160,
+  "kind": "browser",
+  "place_share": 0.806
+ },
+ "Mercedes": {
+  "date": "2026-12-13",
+  "jobs": 1240,
+  "kind": "browser",
+  "place_share": 0.642
+ },
+ "Mynaric": {
+  "date": "2026-12-13",
+  "jobs": 29,
+  "kind": "browser",
+  "place_share": 0.931
+ },
+ "OHB": {
+  "date": "2026-12-13",
+  "jobs": 261,
+  "kind": "browser",
+  "place_share": 0.966
+ },
+ "PwC": {
+  "date": "2026-12-13",
+  "jobs": 367,
+  "kind": "browser",
+  "place_share": 1.0
+ },
+ "SAP": {
+  "date": "2026-12-13",
+  "jobs": 199,
+  "kind": "browser",
+  "place_share": 0.945
+ },
+ "Schaeffler": {
+  "date": "2026-12-13",
+  "jobs": 139,
+  "kind": "successfactors",
+  "place_share": 0.842
+ },
+ "Siemens": {
+  "date": "2026-12-13",
+  "jobs": 282,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "Siemens Healthineers": {
+  "date": "2026-12-13",
+  "jobs": 132,
+  "kind": "browser",
+  "place_share": 0.803
+ },
+ "TARGOBANK": {
+  "date": "2026-12-13",
+  "jobs": 60,
+  "kind": "browser",
+  "place_share": 0.5
+ },
+ "Trumpf": {
+  "date": "2026-12-13",
+  "jobs": 136,
+  "kind": "workday",
+  "place_share": 0.956
+ },
+ "VR-Bank": {
+  "date": "2026-12-13",
+  "jobs": 4,
+  "kind": "browser",
+  "place_share": 0.0
+ },
+ "ZF Friedrichshafen": {
+  "date": "2026-12-13",
+  "jobs": 810,
+  "kind": "successfactors",
+  "place_share": 0.115
+ }
+}

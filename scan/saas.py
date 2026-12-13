@@ -792,13 +792,23 @@ def store_postings(d: DB, rows: list[dict]):
     if DRY or not rows:
         return
     by_url = {r["url"]: r for r in rows}
-    known = {r["url"] for r in get_in(d, "postings", "url", by_url.keys(), "url")}
+    old = {r["url"]: r for r in get_in(d, "postings", "url", by_url.keys(), "url,lat")}
+    known = set(old)
     fresh = [r for u, r in by_url.items() if u not in known]
     if fresh:
         d.insert_ignore("postings", fresh, "url")
-    if known:
+    t = now().isoformat()
+    # bekannte Stellen ohne Ort bekommen den Ort, wenn der Leser ihn inzwischen findet; ein vorhandener Ort bleibt
+    # (er kann aus der Anzeige nachgelesen sein, siehe detail_places)
+    placed = [u for u in known if old[u].get("lat") is None and by_url[u].get("lat") is not None]
+    if placed:
+        d.upsert("postings", [{"url": u, "company": by_url[u]["company"], "title": by_url[u]["title"], "last_seen": t,
+                               "location": by_url[u]["location"], "lat": by_url[u]["lat"], "lon": by_url[u]["lon"]}
+                              for u in placed], "url")
+    rest = known - set(placed)
+    if rest:
         d.upsert("postings", [{"url": u, "company": by_url[u]["company"], "title": by_url[u]["title"],
-                               "last_seen": now().isoformat()} for u in known], "url")
+                               "last_seen": t} for u in rest], "url")
 
 
 def posting_row(j: Job, employer_id: str | None, employer: dict | None = None) -> dict:
@@ -1820,6 +1830,9 @@ def start_scan(d: DB, scan: dict):
                     values["baseline_at"] = now().isoformat()
                 if portal and jobs:
                     values["careers_url"] = portal
+                if slump(m["employers"], len(jobs)) and not portal:  # siehe save_pages
+                    values = {"crawler_status": f"Einbruch: {len(jobs)} statt {m['employers'].get('crawler_count')} "
+                                                f"Stellen" + (f" ({problem[:150]})" if problem else "")}
                 d.patch("employers", f"id=eq.{m['employer_id']}", values)
 
         # 4 Auswahl
@@ -2125,6 +2138,8 @@ def repair_missing(d: DB, links: list, employers: dict):
         if not e or e["id"] in broken:
             continue
         st = e.get("crawler_status") or ""
+        if st.startswith("Einbruch"):
+            continue  # einmal gestört: erst der nächste Lauf entscheidet (save_pages), nicht gleich neu suchen
         bad = (l.get("careers_status") in ("missing", "error") or not is_real_careers(e.get("careers_url"))
                or st == "0 Stellen erkannt" or bool(HARD_FAIL.search(st)))
         tried = e.get("careers_repair_at")
@@ -2203,6 +2218,18 @@ def known_for_early_stop(d: DB, employers: dict):
     print(f"Bekannte Stellen für den frühen Abbruch: {len(sources.KNOWN)}")
 
 
+SLUMP_MIN = 20      # ab so vielen Stellen bei der letzten Lesung wird ein Einbruch geprüft
+SLUMP_SHARE = 0.4   # weniger als dieser Anteil der letzten Lesung gilt als Einbruch
+
+
+def slump(e: dict, n: int) -> bool:
+    """Liefert eine Seite plötzlich viel weniger Stellen als bei der letzten Lesung derselben Adresse? Beim zweiten
+    Mal hintereinander nicht mehr: dann hat die Firma wirklich weniger Stellen (oder die Seite ist umgebaut)."""
+    prev = e.get("crawler_count") or 0
+    return (prev >= SLUMP_MIN and n < prev * SLUMP_SHARE and e.get("crawler_checked_at") is not None
+            and not (e.get("crawler_status") or "").startswith("Einbruch"))
+
+
 def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set):
     """Gelesene Stellen speichern und je Firma den Lesestand festhalten. Früh beendete Listen (nur der neueste Teil
     gelesen) bekommen keinen neuen Lesezeitpunkt: der Startscan nimmt Stellen nur aus ganz gelesenen Seiten."""
@@ -2222,6 +2249,13 @@ def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set
             problem = "0 Stellen erkannt"
         values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
                   "crawler_checked_at": now().isoformat()}
+        if slump(e, len(jobs)) and url not in early:
+            # Einbruch (Zeitlimit, Seite kurz gestört, Leser verschluckt sich): die letzte gute Lesung bleibt gültig,
+            # sonst verschwinden ihre Stellen sofort aus allen Ergebnissen. Bleibt es beim nächsten Lauf so, gilt es.
+            print(f"  Einbruch bei {e.get('name')}: {len(jobs)} statt {e.get('crawler_count')} Stellen, "
+                  f"letzte Lesung bleibt gültig {('(' + problem[:80] + ')') if problem else ''}")
+            values = {"crawler_status": f"Einbruch: {len(jobs)} statt {e.get('crawler_count')} Stellen"
+                                        + (f" ({problem[:150]})" if problem else "")}
         if url in early:
             del values["crawler_count"]  # nur der neueste Teil gelesen: die Gesamtzahl bleibt vom letzten vollen Lauf
             del values["crawler_checked_at"]
@@ -2267,6 +2301,11 @@ def central_crawl(d: DB, limit: int | None = None):
         url_to_eids.setdefault(e["careers_url"], []).append(e["id"])
     save_pages(d, pages, url_to_eids, employers, set())
     try:
+        detail_places(d, places)
+        save_places(d, places)
+    except Exception as ex:  # noqa: BLE001
+        print(f"Orte aus Anzeigen nicht nachgelesen: {ex}")
+    try:
         repair_thin(d, due, pages)
     except Exception as ex:  # noqa: BLE001
         print(f"Stellenlisten großer Firmen nicht nachgesucht: {ex}")
@@ -2297,6 +2336,8 @@ def repair_thin(d: DB, due: list, pages: dict):
         if url in seen or url not in pages or (e.get("size") != "konzern" and e.get("source") != "top"):
             continue
         tried = _ts(e.get("careers_repair_at"))
+        if (e.get("crawler_count") or 0) >= THIN_JOBS:
+            continue  # bisher gut gelesen: ein Einbruch heute ist kein Grund für einen neuen Link (siehe slump)
         if len(pages[url][0]) < THIN_JOBS and not (tried and tried > cutoff):
             seen.add(url)
             todo.append(e)
@@ -2342,6 +2383,120 @@ def repair_thin(d: DB, due: list, pages: dict):
     for e in todo:  # mit und ohne Fund: erst nach REPAIR_DAYS wieder suchen
         d.patch("employers", f"id=eq.{e['id']}", {"careers_repair_at": stamp})
     print(f"  {better} von {len(todo)} Firmen mit besserer Stellenliste")
+
+
+DETAIL_MAX = int(os.environ.get("SCAN_DETAIL_MAX", 4000))         # Anzeigen je Lauf, deren Ort nachgelesen wird
+DETAIL_SECONDS = int(os.environ.get("SCAN_DETAIL_SECONDS", 1500))  # Zeitbudget dafür
+DETAIL_PER_HOST = 400   # je Seite und Lauf höchstens so viele Anzeigen (der Rest an den nächsten Tagen)
+DETAIL_SKIP = re.compile(r"\.pdf($|\?)|linkedin\.com|xing\.com|arbeitsagentur\.de|mailto:", re.I)
+GERMAN_COUNTRY = re.compile(r"^(de|deu|germany|deutschland)$", re.I)
+
+
+def _job_postings(html: str) -> list[dict]:
+    """JobPosting-Einträge aus den strukturierten Daten einer Anzeige (JSON-LD, wie Google for Jobs sie liest)."""
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            if "JobPosting" in str(x.get("@type")):
+                out.append(x)
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for raw in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", html, re.S | re.I):
+        try:
+            walk(json.loads(raw.strip()))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+def _ld_places(posting: dict) -> list[tuple[str, str]]:
+    """(Ortsangabe, Land) je Arbeitsort der Anzeige: "80331 München", "DE"."""
+    locs = posting.get("jobLocation") or []
+    out = []
+    for loc in locs if isinstance(locs, list) else [locs]:
+        adr = (loc or {}).get("address") if isinstance(loc, dict) else None
+        if isinstance(adr, list):
+            adr = adr[0] if adr else None
+        if isinstance(adr, str):
+            out.append((adr.strip(), ""))
+            continue
+        if not isinstance(adr, dict):
+            continue
+        country = adr.get("addressCountry") or ""
+        if isinstance(country, dict):
+            country = country.get("name") or country.get("@id") or ""
+        city = str(adr.get("addressLocality") or "").strip()
+        if city and city not in ("-", "@", "Unknown"):
+            out.append((city, str(country).strip()))
+    return out
+
+
+def detail_places(d: DB, places):
+    """Ort aus der Anzeige nachlesen, wenn die Stellenliste keinen nennt: viele Anzeigen tragen strukturierte Daten
+    für Google for Jobs mit dem Arbeitsort. Ohne KI, eine einfache Abfrage je Anzeige, einmal je Anzeige
+    (detail_checked_at), je Seite nacheinander mit Pause. Stellen im Ausland bekommen den Ort als Text, aber keine
+    Koordinaten (die Umkreissuche ist nur für Deutschland)."""
+    import requests
+    since = (now() - timedelta(days=3)).isoformat()
+    rows = d.get("postings", "select=url,company,title,location&lat=is.null&detail_checked_at=is.null"
+                             f"&source=like.Browser*&last_seen=gte.{quote(since, safe='')}&order=last_seen.desc",
+                 most=DETAIL_MAX)
+    by_host: dict[str, list] = {}
+    for r in rows:
+        if r["url"].startswith("http") and not DETAIL_SKIP.search(r["url"]):
+            by_host.setdefault(urlparse(r["url"]).netloc, []).append(r)
+    if not by_host:
+        return
+    print(f"Orte aus Anzeigen nachlesen: {sum(len(v) for v in by_host.values())} Anzeigen auf {len(by_host)} Seiten")
+    until = time.monotonic() + DETAIL_SECONDS
+    headers = {"User-Agent": sources.UA, "Accept-Language": "de-DE,de;q=0.9,en;q=0.5"}
+
+    def host_rows(items):
+        done = []
+        with requests.Session() as http:
+            for r in items[:DETAIL_PER_HOST]:
+                if time.monotonic() > until:
+                    break
+                try:
+                    resp = http.get(r["url"], headers=headers, timeout=15)
+                    found = _job_postings(resp.text) if resp.status_code < 400 else []
+                except Exception:  # noqa: BLE001
+                    found = []
+                done.append((r, [p for jp in found for p in _ld_places(jp)]))
+                time.sleep(0.5)
+        return done
+
+    results = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for part in ex.map(host_rows, list(by_host.values())):
+            results += part
+    stamp, out, placed, foreign = now().isoformat(), [], 0, 0
+    for r, cands in results:
+        row = {"url": r["url"], "company": r["company"], "title": r["title"], "location": r.get("location") or "",
+               "lat": None, "lon": None, "detail_checked_at": stamp}
+        for text, country in cands:
+            if country and not GERMAN_COUNTRY.match(country):
+                continue
+            w = places.where(text)
+            if w:
+                row["location"], (row["lat"], row["lon"]) = text[:300], w[0]
+                placed += 1
+                break
+        else:
+            if cands and places.budget <= 0:
+                continue  # Ortssuche für heute aufgebraucht: diese Anzeige am nächsten Tag erneut
+            if cands and not row["location"]:  # nur Ausland (oder unbekannter Ort): als Text zeigen
+                row["location"] = ", ".join(x for x in cands[0] if x)[:300]
+                foreign += 1
+        out.append(row)
+    if out and not DRY:
+        d.upsert("postings", out, "url")
+    print(f"  {len(out)} Anzeigen geprüft: {placed} Orte in Deutschland gefunden, {foreign} nur im Ausland "
+          f"({sum(1 for _r, c in results if c)} mit Ortsangabe)")
 
 
 def german_places(d: DB, budget: int):

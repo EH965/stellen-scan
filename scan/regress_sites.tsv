@@ -1,0 +1,37 @@
+# Feste Testliste für die Leser (python regress.py). Je Zeile: Name<TAB>Karriereseite<TAB>was die Seite abdeckt
+# Jede Bauart mindestens einmal; neue Sonderfälle hier ergänzen, bevor der Leser für sie geändert wird.
+Trumpf	https://trumpf.wd3.myworkdayjobs.com/de-DE/TRUMPF_Graduates_and_Professionals	Workday-Schnittstelle
+ZF Friedrichshafen	https://jobs.zf.com/search/?q=&locationsearch=	SuccessFactors
+Schaeffler	https://jobs.schaeffler.com/search/?q=&locationsearch=Germany	SuccessFactors mit Länderfilter
+Bosch	https://jobs.smartrecruiters.com/BoschGroup?country=de	SmartRecruiters mit Länderfilter
+Anton Robotics	https://join.com/companies/anton-roboticscom	join.com
+Intercopter	https://helitravel.softgarden.io/de/vacancies	Softgarden
+OHB	https://career-ohb.csod.com/ux/ats/careersite/4/home?c=career-ohb&lang=de-DE	Cornerstone, Datenschnittstelle der Seite
+Mercedes	https://group.mercedes-benz.com/karriere/jobsuche/	Datenschnittstelle mit JSON im Adressparameter
+Infineon	https://jobs.infineon.com/careers	Datenschnittstelle, nur im Browser abrufbar
+Deutsche Bahn	https://db.jobs/service/search/de-de/5441588?qli=true&query=&sort=score&country=Deutschland	gegenderte Titel, Seitengröße 100
+Celonis	https://careers.celonis.com/join-us/open-positions	Datenschnittstelle
+Audi	https://www.audi.com/de/karriere-bei-audidriven-by-tech-driven-by-people-17124	Datenschnittstelle hinter Übersichtsseite
+Lufthansa	https://apply.lufthansagroup.careers/index.php?ac=search_result&search_criterion_channel%5B%5D=12&language=1	Datenschnittstelle
+Generali	https://www.generali.de/karriere/jobboerse	Datenschnittstelle
+TARGOBANK	https://jobs.targobank.de/stellenangebote/#radius=50&page=1	Datenschnittstelle, Filialen als Ort
+INGEROP	https://jobs.ingerop.de/job-overview/de/jobportal	Datenschnittstelle, kleine Liste
+DHL	https://careers.dhl.com	Phenom
+PwC	https://jobs.pwc.de	Phenom mit Länderwert DEU
+Siemens	https://jobs.siemens.com/de_DE/externaljobs/SearchJobs/?42386=%5B812132%5D&42386_format=17546&listFilterMode=1&folderRecordsPerPage=6&	Avature, Blättern über Adressparameter
+Liebherr	https://www.liebherr.com/de-de/karriere/offene-stellen-3364212	Blättern über ?p=
+SAP	https://jobs.sap.com/de/stellen/	Weiter-Knopf hinter Cookie-Hinweis, beschriftete Karten
+MBDA Deutschland	https://www.mbda-careers.de/karriere/stellenangebote/	nachgeladene Liste, Weiter-Knopf, Ortsspalte in Blockkarten
+Diehl	https://new.diehl.com/career/de/jobs-bewerbung/stellenboerse	große Liste ohne Orte
+Commerzbank	https://jobs.commerzbank.com/index.php?ac=search_result	Datenschnittstelle
+Siemens Healthineers	https://careers.siemens-healthineers.com/global/en/search-results	Phenom
+Kuka	https://www.kuka.com/de-de/unternehmen/karriere/stellenangebote	Stellenportal hinter Übersichtsseite
+Evomotiv	https://evomotiv.de/jobs/	kleine Firmenseite
+Mynaric	https://mynaric.com/careers/all-open-positions/	kleine Firmenseite
+AMW	https://jobs.amw-pharmaceuticals.com/stellenangebote.html	kleines Bewerbersystem
+ASMPT	https://talents.smt.asmpt.com/Jobs/1	umantis
+HNU	https://www.hnu.de/hochschule/karriere/stellenangebote	Hochschule, Grafik-Links auf der Seite
+Inelta	https://www.inelta.de/jobs/offene-stellen	Stellen als PDF
+VR-Bank	https://vr.mein-check-in.de/60069346	kleines Bewerbersystem
+BMW	https://www.bmwgroup.jobs/de/de.html	Jobsuche bleibt leer (Schutz), Übersicht
+Deutsche Bank	https://careers.db.com/professionals/search-roles	Geschichten statt Stellen dürfen nicht zählen
