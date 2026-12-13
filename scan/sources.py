@@ -61,6 +61,21 @@ class _Stopper:
         return False
 
 
+# Hinweise für Screenreader und Linktexte, die Karriereseiten neben Titel und Ort setzen: "(öffnet in einem neuen
+# Tab)", "(öffnet die Anzeige in neuem Tab)", "opens in a new window", "Externer Link", "Jetzt bewerben" …
+LINK_NOISE = re.compile(
+    r"\(?\s*(?:öffnet|oeffnet)(?:\s+\S+){0,4}?\s+(?:in\s+)?(?:einem\s+)?neue[mn]?\s+(?:tab|fenster|browserfenster)\s*\)?|"
+    r"\(?\s*opens?(?:\s+\S+){0,3}?\s+in\s+(?:a\s+)?new\s+(?:tab|window)\s*\)?|"
+    r"\(?\s*externer?\s+link\s*\)?|\(?\s*external\s+link\s*\)?|"
+    r"^\s*(?:jetzt\s+bewerben|mehr\s+erfahren|zur\s+stelle|details|apply\s+now|learn\s+more|read\s+more)\s*$",
+    re.I)
+
+
+def strip_link_noise(text: str) -> str:
+    out = LINK_NOISE.sub(" ", text or "")
+    return re.sub(r"\s{2,}", " ", out).strip(" ,;|·-–")
+
+
 @dataclass
 class Job:
     company: str
@@ -70,6 +85,11 @@ class Job:
     posted: date | None = None
     source: str = ""
     extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        # Ohne Ort gilt die Stelle als "Ort unbekannt": dann liest der Scan den Ort aus der Anzeige nach
+        self.title = strip_link_noise(self.title) if self.title else self.title
+        self.location = strip_link_noise(self.location) if self.location else self.location
 
 
 class SourceError(Exception):
