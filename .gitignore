@@ -10,3 +10,4 @@ node_modules/
 .claude/settings.local.json
 scan/out/
 web/public/vendor/
+pruefliste_*.csv
