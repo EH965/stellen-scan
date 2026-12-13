@@ -2241,11 +2241,11 @@ def ats_catalog_run(d: DB, limit: int | None = None, collect_new: bool = True, g
     import ats_catalog as A
     t0 = time.time()
     if collect_new:
-        found = A.collect(log=print)
-        have = {r["url"] for r in d.get("ats_candidates", "select=url")}
-        new = [{"url": u, "kind": k} for u, k in found.items() if u not in have]
-        d.insert_ignore("ats_candidates", new, "url")
-        print(f"Common Crawl: {len(found)} Stellenübersichten, {len(new)} neu ({time.time() - t0:.0f}s)")
+        def keep(part: dict):  # nach jedem Muster speichern, damit ein Abbruch nichts verliert
+            d.insert_ignore("ats_candidates", [{"url": u, "kind": k} for u, k in part.items()], "url")
+
+        found = A.collect(log=print, on_pattern=keep)
+        print(f"Common Crawl: {len(found)} Stellenübersichten ({time.time() - t0:.0f}s)")
     known = {url_key(e["careers_url"]): e["id"] for e in d.get("employers", "select=id,careers_url&careers_url=not.is.null")}
     todo = d.get("ats_candidates", "select=url,kind&checked_at=is.null&order=found_at.asc")
     if limit:

@@ -93,8 +93,9 @@ def indexes(n=3) -> list[str]:
         return []
 
 
-def collect(n_indexes=3, log=print) -> dict[str, str]:
-    """Stellenübersichten aus Common Crawl: url -> Art."""
+def collect(n_indexes=3, log=print, on_pattern=None) -> dict[str, str]:
+    """Stellenübersichten aus Common Crawl: url -> Art. on_pattern bekommt nach jedem Muster die neuen Adressen
+    (zum Zwischenspeichern: Common Crawl antwortet oft langsam oder mit 502/504)."""
     found: dict[str, str] = {}
     for api in indexes(n_indexes):
         for pat, kind, root in PATTERNS:
@@ -114,6 +115,8 @@ def collect(n_indexes=3, log=print) -> dict[str, str]:
                         found.setdefault(r, kind)
                 time.sleep(1)  # höflich: höchstens eine Anfrage pro Sekunde
             log(f"  {api.rsplit('/', 1)[-1]} {pat}: {len(found) - before} neu")
+            if on_pattern and len(found) > before:
+                on_pattern(dict(list(found.items())[before:]))
     return found
 
 
