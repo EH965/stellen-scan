@@ -64,6 +64,8 @@ export type SearchProfile = {
   roles: string[];
   exclude_terms: string[];
   location: string | null;
+  lat?: number | null;
+  lon?: number | null;
   radius_km: number;
   experience_levels: ExperienceLevel[];
   entry_kinds: EntryKind[];

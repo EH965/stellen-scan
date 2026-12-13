@@ -4,6 +4,7 @@ import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { saveProfile, type FormState } from '@/app/actions';
+import LocationInput from './LocationInput';
 import { ENTRY_OPTIONS, EXPERIENCE_OPTIONS, INDUSTRIES, type SearchProfile } from '@/lib/types';
 
 const RADII = [10, 25, 50, 100];
@@ -46,17 +47,24 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
       </div>
 
       <fieldset>
-        <legend className="label">Welche Stellen suchst du? <span className="font-normal text-ink-subtle">(mehrere möglich)</span></legend>
+        <legend className="label">Wie viel Berufserfahrung hast du? <span className="font-normal text-ink-subtle">(mehrere möglich)</span></legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {EXPERIENCE_OPTIONS.map((o) => (
+            <label key={o.value} className={`${CHOICE} h-11`}>
+              <input type="checkbox" name="experience_levels" value={o.value} defaultChecked={levels.includes(o.value)} className="h-4 w-4 accent-[var(--primary)]" />
+              {o.label}
+            </label>
+          ))}
+        </div>
+        <p className="hint">Wir zeigen Stellen, die zu dieser Erfahrung passen, und lassen Stellen für deutlich mehr oder weniger Erfahrung weg.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend className="label">Auch Stellen für Studierende und Berufseinsteiger? <Optional /></legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {ENTRY_OPTIONS.map((o) => (
             <label key={o.value} className={`${CHOICE} h-11`}>
               <input type="checkbox" name="entry_kinds" value={o.value} defaultChecked={entry.includes(o.value)} className="h-4 w-4 accent-[var(--primary)]" />
-              {o.label}
-            </label>
-          ))}
-          {EXPERIENCE_OPTIONS.map((o) => (
-            <label key={o.value} className={`${CHOICE} h-11`}>
-              <input type="checkbox" name="experience_levels" value={o.value} defaultChecked={levels.includes(o.value)} className="h-4 w-4 accent-[var(--primary)]" />
               {o.label}
             </label>
           ))}
@@ -66,7 +74,8 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
       <div className="grid gap-7 sm:grid-cols-[1fr_180px]">
         <div>
           <label htmlFor="location" className="label">Ort oder Postleitzahl</label>
-          <input id="location" name="location" required className="input" defaultValue={profile?.location ?? ''} placeholder="z. B. München oder 80331" />
+          <LocationInput defaultValue={profile?.location ?? ''} defaultLat={profile?.lat} defaultLon={profile?.lon} />
+          <p className="hint">Tippen und einen Vorschlag auswählen, damit wir am richtigen Ort suchen.</p>
         </div>
         <div>
           <label htmlFor="radius_km" className="label">Umkreis</label>

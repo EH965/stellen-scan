@@ -521,10 +521,17 @@ def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
 FAR_SLACK_KM = 10  # Ortsmitte statt Adresse: etwas Spielraum über den Umkreis hinaus
 
 
+def profile_center(profile: dict):
+    """Mittelpunkt der Suche: der im Suchprofil ausgewählte Ort (mit Koordinaten), sonst der eingetippte Ort."""
+    if profile.get("lat") and profile.get("lon"):
+        return float(profile["lat"]), float(profile["lon"])
+    return D.geocode_cached(profile.get("location") or "") if profile.get("location") else None
+
+
 def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
     """Treffer, deren Arbeitsort laut Anzeige klar außerhalb des Umkreises liegt (die Liste der Karriereseite nannte
     keinen Ort, die Anzeige schon: "Aachen"). Das Urteil wird gespeichert, damit die Stelle nicht wiederkommt."""
-    center = D.geocode_cached(profile.get("location") or "") if profile.get("location") else None
+    center = profile_center(profile)
     if not center or not hits:
         return hits
     limit = (profile.get("radius_km") or 25) * 1.15 + FAR_SLACK_KM
@@ -1453,8 +1460,8 @@ def start_scan(d: DB, scan: dict):
         profile = d.get("search_profiles", f"user_id=eq.{uid}")[0]
         email = auth_email(d, uid)
         radius = profile.get("radius_km") or 25
-        center = D.geocode(profile["location"])
-        if center and not DRY:
+        center = profile_center(profile)
+        if center and not DRY and not (profile.get("lat") and profile.get("lon")):
             d.patch("search_profiles", f"user_id=eq.{uid}", {"lat": center[0], "lon": center[1]})
         live = LiveList(d, uid, sid)
         if not DRY:  # Neustart: Firmen und Treffer des letzten Startscans verwerfen. Bleiben: selbst eingetragene

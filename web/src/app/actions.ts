@@ -8,6 +8,7 @@ import { dispatchStartScan } from '@/lib/scan-trigger';
 import { splitTerms } from '@/lib/format';
 import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
 import { checkCareersPage } from '@/lib/safe-fetch';
+import { searchPlaces } from '@/lib/places';
 import { ENTRY_OPTIONS, EXPERIENCE_OPTIONS, INDUSTRIES } from '@/lib/types';
 
 export type FormState = { error?: string; ok?: string };
@@ -23,7 +24,9 @@ async function requireUser() {
 export async function saveProfile(_prev: FormState, formData: FormData): Promise<FormState> {
   const { supabase, user } = await requireUser();
   const roles = splitTerms(formData.get('roles'));
-  const location = String(formData.get('location') ?? '').trim();
+  let location = String(formData.get('location') ?? '').trim().slice(0, 120);
+  let lat: number | null = Number(formData.get('location_lat')) || null;
+  let lon: number | null = Number(formData.get('location_lon')) || null;
   const radius = Number(formData.get('radius_km') ?? 25);
   const levels = formData.getAll('experience_levels').map(String).filter((v) => EXPERIENCE_OPTIONS.some((o) => o.value === v));
   const known = new Set<string>(INDUSTRIES);
@@ -38,13 +41,22 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
   const next = String(formData.get('next') ?? '/dashboard');
 
   if (!roles.length) return { error: 'Bitte mindestens eine Rolle angeben, z. B. „Konstrukteur“.' };
-  if (!levels.length && !entryKinds.length) return { error: 'Bitte auswählen, welche Stellen du suchst.' };
+  if (!levels.length && !entryKinds.length) return { error: 'Bitte deine Berufserfahrung auswählen (oder Stellen für Studierende und Berufseinsteiger).' };
   if (location.length < 2) return { error: 'Bitte einen Ort oder eine Postleitzahl angeben.' };
   if (!Number.isFinite(radius) || radius < 5 || radius > 200) return { error: 'Der Umkreis muss zwischen 5 und 200 km liegen.' };
+  if (lat == null || lon == null || Math.abs(lat - 51.2) > 4.5 || Math.abs(lon - 10.4) > 5) {
+    // ohne Auswahl aus der Liste: Eingabe prüfen und den ersten Treffer nehmen ("münchen" → München)
+    const found = await searchPlaces(location);
+    if (found && !found.length) return { error: `„${location}“ haben wir in Deutschland nicht gefunden. Bitte einen Ort aus der Vorschlagsliste wählen oder die Postleitzahl eingeben.` };
+    if (found) ({ value: location, lat, lon } = found[0]);
+    else lat = lon = null;  // Ortsdienst nicht erreichbar: Eingabe so übernehmen, der Scan sucht den Ort selbst
+  }
 
   const values = {
     roles,
     location,
+    lat,
+    lon,
     radius_km: Math.round(radius),
     experience_levels: levels,
     industries,
