@@ -47,7 +47,7 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
       </div>
 
       <fieldset>
-        <legend className="label">Wie viel Berufserfahrung dürfen die Stellen verlangen? <span className="font-normal text-ink-subtle">(mehrere möglich)</span></legend>
+        <legend className="label">Wie viel Berufserfahrung sollen die Stellen verlangen? <span className="font-normal text-ink-subtle">(mehrere möglich)</span></legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {EXPERIENCE_OPTIONS.map((o) => (
             <label key={o.value} className={`${CHOICE} h-11`}>
@@ -56,7 +56,6 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
             </label>
           ))}
         </div>
-        <p className="hint">Kreuze alles an, worauf du dich bewerben würdest. Mit 12 Jahren Erfahrung zum Beispiel auch „5 bis 10 Jahre“.</p>
       </fieldset>
 
       <fieldset>

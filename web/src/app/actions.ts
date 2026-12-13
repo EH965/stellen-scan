@@ -41,7 +41,7 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
   const next = String(formData.get('next') ?? '/dashboard');
 
   if (!roles.length) return { error: 'Bitte mindestens eine Rolle angeben, z. B. „Konstrukteur“.' };
-  if (!levels.length && !entryKinds.length) return { error: 'Bitte auswählen, wie viel Berufserfahrung die Stellen verlangen dürfen (oder Stellen für Studierende).' };
+  if (!levels.length && !entryKinds.length) return { error: 'Bitte auswählen, wie viel Berufserfahrung die Stellen verlangen sollen (oder Stellen für Studierende).' };
   if (location.length < 2) return { error: 'Bitte einen Ort oder eine Postleitzahl angeben.' };
   if (!Number.isFinite(radius) || radius < 5 || radius > 200) return { error: 'Der Umkreis muss zwischen 5 und 200 km liegen.' };
   if (lat == null || lon == null || Math.abs(lat - 51.2) > 4.5 || Math.abs(lon - 10.4) > 5) {
