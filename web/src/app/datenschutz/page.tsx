@@ -193,6 +193,7 @@ export default function DatenschutzPage() {
           <li><strong>Jobbörse der Bundesagentur für Arbeit</strong> (offene Schnittstelle): Suche nach deinen Rollen in deinem Ort und Umkreis.</li>
           <li><strong>Nominatim / OpenStreetMap</strong> (OpenStreetMap Foundation, Vereinigtes Königreich): Umwandlung deines Orts bzw. deiner Postleitzahl und der Arbeitsorte aus den Stellenanzeigen in Koordinaten.</li>
           <li><strong>Karriereseiten und Bewerberportale</strong> der Firmen, die wir für dich prüfen.</li>
+          <li><strong>GeoNames</strong> (geonames.org, Lizenz CC BY 4.0): Verzeichnis deutscher Orte und Postleitzahlen, das auf unserem Server liegt und mit dem wir Arbeitsorte in Koordinaten umrechnen. Dabei wird nichts an GeoNames übermittelt.</li>
         </ul>
         <p>
           Diese Abfragen stellt unser Server, nicht dein Browser. Übermittelt werden nur Suchbegriffe wie Rolle, Ort und Umkreis, nie dein Name oder deine

@@ -2517,7 +2517,8 @@ def german_places(d: DB, budget: int):
     # Störungen bei Nominatim, z. B. stand "bremen" als nicht gefunden im Speicher)
     cache = {g["name"]: (g["lat"], g["lon"]) for g in d.get("geo_places", "select=name,lat,lon&lat=not.is.null")
              if not g["name"].startswith("welt:")}
-    return A.Places(cache, place_keys, D.settlement_in_germany, budget=budget)
+    import orte
+    return A.Places(cache, place_keys, D.settlement_in_germany, budget=budget, offline=orte.lookup)
 
 
 def save_places(d: DB, places):

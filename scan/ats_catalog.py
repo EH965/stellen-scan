@@ -125,25 +125,42 @@ GENERIC = re.compile(r"(?i)^(remote|hybrid|homeoffice|home office|deutschlandwei
 OFFICE_WORDS = re.compile(r"(?i)\b(office|büro|buero|standort|hq|headquarters|campus|zentrale|hauptsitz|niederlassung|hauptverwaltung|filiale|geschäftsstelle|geschaeftsstelle|quartier|werk)\b")
 
 
+# Ländercode hinter dem Ort ("Brest, fr", "Riyadh, sa"); Kürzel deutscher Länder ("Berlin, BE", "Halle, ST") zählen nicht
+COUNTRY_CODE = re.compile(r",\s*([a-z]{2,3})\s*(?:,|<|$)", re.I)
+GERMAN_CODES = {"de", "deu", "ger", "bw", "by", "be", "bb", "hb", "hh", "he", "mv", "ni", "nw", "nrw", "rp", "sl", "sn",
+                "st", "sh", "th"}
+GERMAN_HINT = re.compile(r"(?i)\b\d{5}\b|,\s*(de|deu)\b|deutschland|germany")
+
+
+def foreign_code(loc: str) -> bool:
+    return any(c.lower() not in GERMAN_CODES for c in COUNTRY_CODE.findall(loc or ""))
+
+
 class Places:
     """Ortsangaben von Stellen in deutsche Koordinaten umrechnen: zuerst der Zwischenspeicher geo_places (Schlüssel
     wie saas.place_key, lat leer = in Deutschland nicht gefunden), dann Nominatim mit countrycodes=de, höchstens eine
     Anfrage pro Sekunde und höchstens `budget` Anfragen je Lauf. Orte im Ausland gelten als nicht deutsch."""
 
-    def __init__(self, cache: dict, keys_fn, geocode_fn, budget: int = 3000):
+    def __init__(self, cache: dict, keys_fn, geocode_fn, budget: int = 3000, offline=None):
         self.cache, self.keys, self.geocode, self.budget = cache, keys_fn, geocode_fn, budget
+        self.offline = offline  # Ortsliste ohne Online-Dienst (orte.lookup), vor Nominatim gefragt
         self.fresh: list[dict] = []
 
     def where(self, location: str):
         loc = (location or "").strip()
         if not loc:
             return None
-        if FOREIGN.search(loc) and not re.search(r"(?i)deutschland|germany", loc):
+        if (FOREIGN.search(loc) or foreign_code(loc)) and not re.search(r"(?i)deutschland|germany", loc):
             return None
+        sure = bool(GERMAN_HINT.search(loc))
         for k in self.keys(OFFICE_WORDS.sub(" ", loc)):
             k = re.sub(r"^de[_ -]+", "", k).strip(" -_")
             if len(k) < 3 or GENERIC.match(k):
                 continue
+            if k not in self.cache and self.offline:
+                pos = self.offline(k, sure)
+                if pos:
+                    self.cache[k] = pos
             if k not in self.cache:
                 if self.budget <= 0:
                     continue

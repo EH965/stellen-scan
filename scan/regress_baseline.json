@@ -21,7 +21,7 @@
   "date": "2026-12-13",
   "jobs": 140,
   "kind": "browser",
-  "place_share": 0.707
+  "place_share": 0.86
  },
  "BMW": {
   "date": "2026-12-13",
@@ -33,7 +33,7 @@
   "date": "2026-12-13",
   "jobs": 815,
   "kind": "smartrecruiters",
-  "place_share": 0.946
+  "place_share": 1.0
  },
  "Celonis": {
   "date": "2026-12-13",
@@ -45,19 +45,19 @@
   "date": "2026-12-13",
   "jobs": 391,
   "kind": "browser",
-  "place_share": 0.701
+  "place_share": 0.74
  },
  "DHL": {
   "date": "2026-12-13",
   "jobs": 3054,
   "kind": "browser",
-  "place_share": 0.878
+  "place_share": 0.99
  },
  "Deutsche Bahn": {
   "date": "2026-12-13",
   "jobs": 3137,
   "kind": "browser",
-  "place_share": 0.927
+  "place_share": 0.97
  },
  "Deutsche Bank": {
   "date": "2026-12-13",
@@ -117,19 +117,19 @@
   "date": "2026-12-13",
   "jobs": 52,
   "kind": "browser",
-  "place_share": 0.846
+  "place_share": 0.92
  },
  "Liebherr": {
   "date": "2026-12-13",
   "jobs": 528,
   "kind": "browser",
-  "place_share": 0.0
+  "place_share": 0.97
  },
  "Lufthansa": {
   "date": "2026-12-13",
   "jobs": 344,
   "kind": "browser",
-  "place_share": 0.5
+  "place_share": 0.54
  },
  "MBDA Deutschland": {
   "date": "2026-12-13",
@@ -165,25 +165,25 @@
   "date": "2026-12-13",
   "jobs": 199,
   "kind": "browser",
-  "place_share": 0.945
+  "place_share": 1.0
  },
  "Schaeffler": {
   "date": "2026-12-13",
   "jobs": 139,
   "kind": "successfactors",
-  "place_share": 0.842
+  "place_share": 1.0
  },
  "Siemens": {
   "date": "2026-12-13",
   "jobs": 282,
   "kind": "browser",
-  "place_share": 0.0
+  "place_share": 0.74
  },
  "Siemens Healthineers": {
   "date": "2026-12-13",
   "jobs": 132,
   "kind": "browser",
-  "place_share": 0.803
+  "place_share": 0.97
  },
  "TARGOBANK": {
   "date": "2026-12-13",
