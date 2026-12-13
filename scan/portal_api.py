@@ -51,6 +51,15 @@ SIZE_KEYS = ("num", "limit", "size", "pageSize", "page_size", "rows", "per_page"
              "itemsPerPage", "folderRecordsPerPage", "maxResults", "max", "resultsPerPage", "countItem", "count")
 NOT_JOBS = re.compile(r"option|facet|filter|autocomplete|suggest|typeahead|config|translation|settings|consent|"
                       r"usercentrics|cookie|analytics|tracking|i18n|locale|menu|navigation", re.I)
+# Wörter, an denen man Stellentitel erkennt; Listen mit Artikeln oder Erfolgsgeschichten haben sie selten
+JOB_WORDS = re.compile(r"\b[mwdfx]\s*/\s*[mwdfx]|\w(:|\*|_)in\b|/-?in\b|gn\*|all genders|"
+                       r"engineer|ingenieur|manager|specialist|spezialist|analyst|developer|entwickl|berater|consult|"
+                       r"praktik|intern|werkstudent|student|ausbildung|azubi|trainee|techni|mechani|elektr|leiter|"
+                       r"lead|head of|director|assist|referent|sachbearbeit|mitarbeit|kaufm|fachkraft|officer|"
+                       r"archite|designer|scientist|expert|operator|koordinat|coordinat|administrat|planer|planner|"
+                       r"buyer|einkäuf|controller|auditor|associate|representative|fahrer|driver|arzt|ärzt|pflege|"
+                       r"nurse|therapeut|erzieher|lehrer|professor|doktorand|phd|postdoc|monteur|helfer|"
+                       r"(?:^|\s)(senior|junior)\b|verkäuf|sales|support|teamlead|werker|bauleit|steuer|jurist", re.I)
 JOBISH = re.compile(r"job|position|posting|vacanc|stelle|career|requisition|opening|search|result|hits", re.I)
 
 
@@ -161,6 +170,8 @@ def _job_list(data):
         lens = sorted(len(_title(x)) for x in titled)
         if lens[len(lens) // 2] < 12:
             continue
+        if sum(1 for x in titled if JOB_WORDS.search(_title(x))) < 0.25 * len(titled):
+            continue  # Artikel, Geschichten, Standorte: keine Stellen
         linked = sum(1 for x in titled if _url(x) or _ids(x))
         if linked < 0.6 * len(titled):
             continue
