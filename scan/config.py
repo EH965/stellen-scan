@@ -23,6 +23,9 @@ RETAIL_CHAIN = re.compile(
     r"douglas|tedi|kik|takko|deichmann|primark|fressnapf|obi|hornbach|toom|mediamarkt|media markt|saturn)\b",
     re.I,
 )
+# Ketten, deren Name auch ein allgemeines Wort oder eine andere Firma sein kann: nur der genaue Firmenname zählt
+RETAIL_CHAIN_EXACT = re.compile(r"^(action|hit|globus|toom( baumarkt)?|poco|nkd|new yorker|müller|bauhaus|"
+                                r"hornbach|fressnapf|tedi|kik|takko|deichmann)$", re.I)
 STORE_JOB = re.compile(
     r"verkäufer|verkaeufer|kassier|kasse\b|filial|marktmitarbeit|mitarbeiter(in)? (im )?(verkauf|markt|frische)|"
     r"aushilf|minijob|mini-job|regal|verräum|warenverr|nachtverr|kommissionier|lagerhelfer|lagermitarbeit|"

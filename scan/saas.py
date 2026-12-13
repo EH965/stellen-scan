@@ -1002,8 +1002,13 @@ def abroad_only(location: str | None) -> bool:
     import ats_catalog as A
     import orte
     loc = (location or "").strip()
-    if not loc or re.search(r"(?i)deutschland|germany|,\s*(de|deu)\b", loc):
+    if not loc or re.search(r"(?i)deutschland|germany|,\s*(de|deu)\b|^deu\b", loc):
         return False
+    # Workday weltweit: "NLD – Boxmeer", "IND - Telangana - Hyderabad" (Ländercode mit drei Buchstaben vorn)
+    if re.match(r"^[A-Z]{3}\s*[–-]\s", loc) and not loc.startswith("DEU") and not re.search(r"\((DE|DEU)\)", loc):
+        rest = re.sub(r"^[A-Z]{3}\s*[–-]\s*", "", loc)  # "MUC - München": Flughafenkürzel, kein Land
+        if not any(orte.lookup(k, sure=False) for k in place_keys(rest)):
+            return True
     if not (A.FOREIGN.search(loc) or A.foreign_code(loc)):
         return False
     keys = place_keys(A.OFFICE_WORDS.sub(" ", loc))
@@ -1020,7 +1025,7 @@ def trim_store_jobs(company: str, res):
     keep = [j for j in jobs if not abroad_only(j.location)]
     if len(keep) < len(jobs):
         errors = list(errors) + [f"INFO: {len(jobs) - len(keep)} Stellen im Ausland ausgelassen"]
-    if C.RETAIL_CHAIN.search(company or ""):
+    if C.RETAIL_CHAIN.search(company or "") or C.RETAIL_CHAIN_EXACT.match((company or "").strip()):
         n = len(keep)
         keep = [j for j in keep if not C.STORE_JOB.search(j.title or "")]
         if len(keep) < n:

@@ -67,12 +67,12 @@ GERMAN = re.compile(
     r"magdeburg|halle|kassel|osnabrück|oldenburg|jena|göttingen|paderborn|saarbrücken|koblenz|trier|"
     r"heilbronn|pforzheim|reutlingen|tübingen|konstanz|garching|ottobrunn|unterschleißheim|sindelfingen|"
     r"wolfsburg|gütersloh|ludwigshafen|offenbach|fürth|bamberg|bayreuth|passau|landshut|rosenheim|kempten", re.I)
-FOREIGN = re.compile(r"\b(usa|us|united states|u\.s\.|latam|apac|americas|canada|united kingdom|\buk\b|london|india|france|paris|spain|"
+FOREIGN = re.compile(r"\b(?:usa|us|united states|u\.s\.|latam|apac|americas|canada|united kingdom|\buk\b|london|india|france|paris|spain|"
                      r"poland|netherlands|amsterdam|switzerland|zürich|zurich|austria|österreich|schweiz|wien|vienna|graz|linz|"
                      r"salzburg|innsbruck|klagenfurt|basel|bern|genf|geneva|luzern|lausanne|st\. gallen|singapore|"
                      r"australia|brazil|mexico|japan|china|israel|ireland|dublin|portugal|lisbon|italy|sweden|"
                      r"denmark|norway|finland|czech|romania|ukraine|turkey|dubai|new york|san francisco|"
-                     r"[A-Z][a-z]+, (?:CA|NY|TX|WA|MA|IL|FL|CO|GA|NC|VA|OR|PA|NJ|OH|MI|MN|AZ|UT)\b)", re.I)
+                     r"[A-Z][a-z]+, (?:CA|NY|TX|WA|MA|IL|FL|CO|GA|NC|VA|OR|PA|NJ|OH|MI|MN|AZ|UT))\b", re.I)  # \b: "Uslar" ist nicht "us"
 
 
 def _get(url, timeout=120):

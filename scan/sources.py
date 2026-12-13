@@ -1291,6 +1291,34 @@ def _listing_elsewhere(url: str) -> str | None:
     return None
 
 
+_robots: dict[str, object] = {}
+_robots_lock = threading.Lock()
+
+
+def robots_allows(url: str) -> bool:
+    """Erlaubt die robots.txt der Seite den Abruf dieser Adresse (Regeln für alle Programme, "*")? Einmal je Seite
+    und Prozess gelesen. Fehlt die Datei oder ist sie nicht erreichbar, gilt der Abruf als erlaubt."""
+    from urllib import robotparser
+    u = urlparse(re.sub(r"\s*#browser$", "", url))
+    if not u.scheme.startswith("http") or not u.netloc:
+        return True
+    host = f"{u.scheme}://{u.netloc}"
+    with _robots_lock:
+        rp = _robots.get(host)
+    if rp is None:
+        rp = False
+        try:
+            r = HTTP.get(host + "/robots.txt", timeout=15)
+            if r.status_code < 400 and "<html" not in r.text[:500].lower():
+                rp = robotparser.RobotFileParser()
+                rp.parse(r.text.splitlines())
+        except Exception:  # noqa: BLE001
+            pass
+        with _robots_lock:
+            _robots[host] = rp
+    return True if rp is False else rp.can_fetch("*", url)
+
+
 def fetch_company(company: str, careers_url: str, browser: Browser):
     """Alle Stellen einer Firma lesen. careers_url darf mehrere URLs mit ' | ' enthalten.
     Liegt die eigentliche Stellenliste woanders (z. B. Workday hinter der Karriereseite), steht in errors
@@ -1300,6 +1328,10 @@ def fetch_company(company: str, careers_url: str, browser: Browser):
     all_jobs, kinds, errors = [], [], []
     for url in [u.strip() for u in careers_url.split("|") if u.strip()]:
         kind = detect(url)
+        if not robots_allows(url):  # wie Suchmaschinen: was die Seite für Programme sperrt, lesen wir nicht
+            kinds.append(kind)
+            errors.append("robots.txt der Seite erlaubt den Abruf nicht")
+            continue
         try:
             jobs, kind, notes, final = _read_url(company, url, browser)
             errors.extend(notes)
@@ -1312,7 +1344,7 @@ def fetch_company(company: str, careers_url: str, browser: Browser):
             errors.append(f"{kind}: {str(e)[:150]}")
         if not jobs:
             target = _listing_elsewhere(re.sub(r"\s*#browser$", "", url))
-            if target:
+            if target and robots_allows(target):
                 try:
                     more, k2, notes2, final2 = _read_url(company, target, browser)
                     if more:
