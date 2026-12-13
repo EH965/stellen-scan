@@ -122,7 +122,7 @@ def collect(n_indexes=3, log=print, on_pattern=None) -> dict[str, str]:
 
 GENERIC = re.compile(r"(?i)^(remote|hybrid|homeoffice|home office|deutschlandweit|bundesweit|germany|deutschland|"
                      r"europe|europa|emea|dach|worldwide|global|anywhere|office|hq|headquarters|campus|zentrale)$")
-OFFICE_WORDS = re.compile(r"(?i)\b(office|büro|buero|standort|hq|headquarters|campus|zentrale|hauptsitz|niederlassung)\b")
+OFFICE_WORDS = re.compile(r"(?i)\b(office|büro|buero|standort|hq|headquarters|campus|zentrale|hauptsitz|niederlassung|hauptverwaltung|filiale|geschäftsstelle|geschaeftsstelle|quartier|werk)\b")
 
 
 class Places:

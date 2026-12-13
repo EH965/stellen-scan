@@ -2365,10 +2365,52 @@ def place_pages(places, pages: dict):
     die Suche im Speicher findet Firmen mit vielen Standorten dann je Stelle im richtigen Umkreis."""
     for jobs, _kind, _errors in pages.values():
         for j in jobs:
+            card = j.extra.get("card") or []
+            if card and j.location == card[0] and len(jobs) >= 3:
+                continue  # Ort nur geraten (erste Zeile der Karte): entscheidet card_places für die ganze Liste
             if j.extra.get("lat") is None and j.source != "Arbeitsagentur":
                 w = places.where(j.location)
                 if w:
                     j.extra["lat"], j.extra["lon"] = w[0]
+        card_places(places, jobs)
+
+
+def card_places(places, jobs: list):
+    """Stellenkarten ohne beschrifteten Ort ("Ground Control Software / R40238 / Schrobenhausen"): die Spalte
+    nehmen, in der bei den meisten Karten einer Liste ein Ort steht, und für alle Karten dieser Liste übernehmen.
+    Geprüft wird an wenigen Karten, damit Bereichsnamen das Budget für die Ortssuche nicht aufbrauchen."""
+    open_ = [j for j in jobs if j.extra.get("lat") is None and j.extra.get("card")]
+    if len(open_) < 3:
+        return
+    best, best_hits = None, 0
+    for i in range(6):
+        sample = [j for j in open_ if len(j.extra["card"]) > i][:4]
+        if len(sample) < 3:
+            break
+        hits = sum(1 for j in sample if places.where(j.extra["card"][i]))
+        if hits > best_hits and hits * 2 > len(sample):
+            best, best_hits = i, hits
+        if hits == len(sample):
+            break
+    if best is None:
+        return
+    for j in open_:
+        card = j.extra["card"]
+        w = places.where(card[best]) if len(card) > best else None
+        if w:
+            j.location = card[best]
+            j.extra["lat"], j.extra["lon"] = w[0]
+            continue
+        budget, places.budget = places.budget, 0  # Karte mit Zusatzzeile (Spalte verrutscht): nur bekannte Orte
+        try:
+            for line in card:
+                w = places.where(line)
+                if w:
+                    j.location = line
+                    j.extra["lat"], j.extra["lon"] = w[0]
+                    break
+        finally:
+            places.budget = budget
 
 
 def ats_catalog_run(d: DB, limit: int | None = None, collect_new: bool = True, geo_budget: int = 4000):

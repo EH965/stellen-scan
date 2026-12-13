@@ -9,6 +9,7 @@ import html
 import json
 import re
 import threading
+import os
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -643,6 +644,7 @@ def _load(page, url):
     except Exception:
         pass
     _accept_cookies(page)
+    _settle(page)
     for _ in range(4):
         page.mouse.wheel(0, 4000)
         page.wait_for_timeout(700)
@@ -695,13 +697,24 @@ def _card_place(card: str, title_line: str, title: str) -> str:
             return re.split(r"\s+[•|·]\s+", value)[0][:80]
     if any(ln.endswith(":") for ln in lines):
         return ""  # beschriftete Karte ohne Ortsfeld: die erste Zeile wäre ein anderes Feld ("Teams:")
-    for ln in lines:
+    lines = card_lines(card, title_line, title)
+    return lines[0] if lines else ""
+
+
+def card_lines(card: str, title_line: str, title: str) -> list[str]:
+    """Kurze Zeilen einer Stellenkarte nach dem Titel (Bereich, Kennziffer, Ort ...). Welche davon der Ort ist,
+    entscheidet die Ortsauflösung je Liste (saas.card_places): die Spalte, in der bei den meisten Karten ein Ort
+    steht."""
+    out = []
+    for ln in [x.strip() for x in (card or "").split("\n") if x.strip()]:
         if ln in (title_line, title) or ln in title or title in ln or len(ln) > 90:
             continue
         if CARD_NOISE.match(ln) or JOB_TEXT.search(ln) or ln.endswith(":") or not re.search(r"[A-Za-zÄÖÜäöü]{3}", ln):
             continue
-        return re.split(r"\s+[•|·]\s+", ln)[0][:80]
-    return ""
+        for part in re.split(r"\s+[•|·]\s+", ln):
+            if part.strip() and len(out) < 6:
+                out.append(part.strip()[:80])
+    return out
 
 
 def _extract(page, company, url):
@@ -733,7 +746,7 @@ def _extract(page, company, url):
             # Als ein String zurückgeben: manche Seiten (z. B. mit prototype.js) verbiegen Arrays
             raw = fr.evaluate(
                 "() => {var o='';var e=document.querySelectorAll('a[href]');"
-                "for(var i=0;i<e.length && i<3000;i++){var c=e[i].closest('li,tr,article');"
+                "for(var i=0;i<e.length && i<3000;i++){var c=" + CARD_JS + "(e[i]);"
                 "o+=String(e[i].href||'')+'\\u0001'+String(e[i].innerText||e[i].textContent||'').trim()+'\\u0001'+"
                 "(c?String(c.innerText||''):'')+'\\u0002';}return o}") or ""
         except Exception:
@@ -773,10 +786,11 @@ def _extract(page, company, url):
             if rest and len(rest[0]) < 80:
                 loc_line = re.split(r"Angestellte|Werkstudent|Praktikum|Freelance|Teilzeit|Vollzeit", rest[0])[0]
             loc_line = loc_line or glued_place or _card_place(ctx, title_line, text)
+            extra = {"card": card_lines(ctx, title_line, text)} if ctx else {}
             ctx = _clean(ctx)[:400]
             dm = re.search(r"\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}", ctx)
             jobs[href] = Job(company, text, href, _clean(loc_line), parse_date(dm[0]) if dm else None, "Browser",
-                             {"context": ctx})
+                             {"context": ctx, **extra})
     return jobs, nav_links
 
 
@@ -924,6 +938,22 @@ MAX_PAGES = 25
 
 
 # Knopf "Weiter" ohne Link: Listen, die per JavaScript blättern (jobs.sap.com: "Als Nächstes")
+# Karte einer Stelle: li/tr/article, sonst der größte umgebende Block, in dem kein weiterer Link mit demselben
+# Pfadanfang steht (z. B. <div class="result">Titel, Bereich, Kennziffer, Ort</div> ohne Listenelemente)
+CARD_JS = ("(function(a){var c=a.closest('li,tr,article');if(c)return c;"
+           "if((a.innerText||'').trim().length<8)return null;"
+           "var h=String(a.href||''),p=h.split('?')[0].replace(/[^\\/]*\\/?$/,''),best=null,n=a.parentElement;"
+           "if(p.length<12)return null;"
+           "for(var k=0;k<6&&n&&n!==document.body;k++){var as=n.querySelectorAll('a[href]'),o=false;"
+           "for(var j=0;j<as.length;j++){var g=String(as[j].href||'');if(g!==h&&g.indexOf(p)===0){o=true;break;}}"
+           "if(o)break;best=n;n=n.parentElement;}"
+           "return best&&(best.innerText||'').length<600?best:null;})")
+CARD_JS = "(function(a){try{return " + CARD_JS + "(a);}catch(x){return null;}})"
+
+# Fingerabdruck der Links auf der Seite: nach einem Klick auf "Weiter" warten, bis sich die Liste geändert hat
+LINKS_SIG_JS = "() => Array.from(document.querySelectorAll('a[href]')).map(a => a.href).join('|').length + ':' + " \
+               "Array.from(document.querySelectorAll('a[href]')).slice(0, 400).map(a => a.href).join('|')"
+
 NEXT_BUTTON_JS = """() => {
   const ok = /^(weiter|nächste( seite)?|als nächstes|next( page)?|›|»|>)$/i;
   for (const b of document.querySelectorAll('button, [role="button"], a:not([href]), a[href="#"], a[href^="javascript"]')) {
@@ -937,15 +967,48 @@ NEXT_BUTTON_JS = """() => {
 }"""
 
 
-def _click_next(page) -> bool:
+def _settle(page, most: float = 8.0):
+    """Warten, bis die Links der Seite sich nicht mehr ändern: Listen, die nach dem Laden per Skript nachkommen
+    (z. B. WordPress admin-ajax), sind sonst manchmal noch nicht da. Ruhige Seiten kostet das eine Sekunde."""
+    end, last, same = time.monotonic() + most, None, 0
+    while time.monotonic() < end:
+        try:
+            sig = page.evaluate(LINKS_SIG_JS)
+        except Exception:  # noqa: BLE001
+            return
+        same = same + 1 if sig == last else 0
+        if same >= 2:
+            return
+        last = sig
+        page.wait_for_timeout(500)
+
+
+# Fingerabdruck nur der Links unter dem Pfad der bisherigen Stellen: Karten, Werbung u. Ä. ändern sonst auch Links
+JOB_SIG_JS = "(p) => Array.from(document.querySelectorAll('a[href]')).map(a => String(a.href || ''))" \
+             ".filter(h => h.indexOf(p) === 0).join('|')"
+
+
+def _click_next(page, job_urls=()) -> bool:
+    urls = [u for u in job_urls if u.startswith("http")]
+    prefix = os.path.commonprefix(urls[:50]) if len(urls) >= 2 else ""
+    prefix = prefix if len(prefix) >= 12 else ""
     try:
+        before = page.evaluate(JOB_SIG_JS, prefix) if prefix else page.evaluate(LINKS_SIG_JS)
         if not page.evaluate(NEXT_BUTTON_JS):
             return False
-        try:
-            page.wait_for_load_state("networkidle", timeout=8000)
+        try:  # bis die Liste wirklich gewechselt hat (Seiten, die nachladen, brauchen mal 1, mal 8 Sekunden)
+            if prefix:
+                page.wait_for_function(f"([b, p]) => ({JOB_SIG_JS})(p) !== b", arg=[before, prefix], timeout=20000,
+                                       polling=300)
+            else:
+                page.wait_for_function(f"(b) => ({LINKS_SIG_JS})() !== b", arg=before, timeout=15000, polling=300)
         except Exception:  # noqa: BLE001
             pass
-        page.wait_for_timeout(800)
+        try:
+            page.wait_for_load_state("networkidle", timeout=5000)
+        except Exception:  # noqa: BLE001
+            pass
+        page.wait_for_timeout(500)
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -972,7 +1035,7 @@ def _follow_pages(page, company, jobs: dict, max_pages: int = MAX_PAGES):
             except Exception:  # noqa: BLE001
                 return
             url = nxt
-        elif not _click_next(page):
+        elif not _click_next(page, list(jobs)[-10:]):
             return
         try:
             more, _ = _extract(page, company, url)
