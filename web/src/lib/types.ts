@@ -20,7 +20,6 @@ export const ENTRY_OPTIONS: { value: EntryKind; label: string }[] = [
   { value: 'trainee', label: 'Trainee' },
 ];
 
-export type CompanySize = 'startup' | 'mittelstand' | 'konzern';
 
 /** Branchen zur Auswahl, für alle Berufsfelder. Eigene Einträge sind zusätzlich möglich. */
 export const INDUSTRIES = [
@@ -66,13 +65,11 @@ export type SearchProfile = {
   exclude_terms: string[];
   location: string | null;
   radius_km: number;
-  include_entry_level: boolean;
   experience_levels: ExperienceLevel[];
   entry_kinds: EntryKind[];
   fields: string[];
   industries: string[];
   wish_companies: string[];
-  company_sizes: CompanySize[];
   frequency: Frequency;
   next_scan_at: string | null;
   last_scan_at: string | null;

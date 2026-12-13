@@ -49,10 +49,8 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
     experience_levels: levels,
     industries,
     wish_companies: wishCompanies,
-    company_sizes: [],  // Auswahl entfernt (2026-12-06): Größen schätzt die KI, bei Scale-ups und Töchtern oft daneben
     exclude_terms: exclude,
     entry_kinds: entryKinds,
-    include_entry_level: entryKinds.length > 0,
     updated_at: new Date().toISOString(),
   };
 

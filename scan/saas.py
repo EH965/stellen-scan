@@ -66,7 +66,7 @@ load_env()
 import ai  # noqa: E402
 import config as C  # noqa: E402
 import discover as D  # noqa: E402
-from main import DB, norm_title  # noqa: E402
+from db import DB, norm_title  # noqa: E402
 import sources  # noqa: E402
 from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect, fetch_company,  # noqa: E402
                      fetch_company_isolated, fetch_text)
@@ -141,10 +141,7 @@ def entry_kind(title: str) -> str | None:
 
 
 def entry_kinds(profile: dict) -> list[str]:
-    kinds = [k for k in (profile.get("entry_kinds") or []) if k in ALL_ENTRY]
-    if not kinds and profile.get("include_entry_level") and "entry_kinds" not in profile:
-        kinds = ALL_ENTRY  # altes Profil mit dem Häkchen "Praktika, Werkstudentenjobs und Trainee-Stellen"
-    return kinds
+    return [k for k in (profile.get("entry_kinds") or []) if k in ALL_ENTRY]
 
 
 SENIOR =re.compile(r"senior|\bsr\.?\b|\blead\b|leitung|leiter|head of|principal|director|direktor|chief|"
@@ -729,7 +726,7 @@ def ensure_employers(d: DB, found: dict) -> dict:
             "careers_url": f["careers_url"] if is_real_careers(f.get("careers_url"))
             and str(f["careers_url"]).startswith(("https://", "http://")) else None,
             "lat": f.get("lat"), "lon": f.get("lon"), "industries": f.get("industries") or [],
-            "size": f.get("size") or None, "wikidata_id": f.get("wikidata_id")}
+            "size": f.get("size") or None}
            for key, f in found.items() if key not in existing]
     if new and not DRY:
         d.insert_ignore("employers", new, "name_norm")
@@ -2152,7 +2149,9 @@ def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set
     gelesen) bekommen keinen neuen Lesezeitpunkt: der Startscan nimmt Stellen nur aus ganz gelesenen Seiten."""
     rows, patches = [], []
     for url, (jobs, kind, errors) in pages.items():
-        eid = url_to_eid.get(url)
+        eids = url_to_eid.get(url)
+        eids = eids if isinstance(eids, list) else [eids]
+        eid = eids[0]  # doppelte Firmenzeilen mit derselben Karriereseite: Stellen hängen an der ersten
         for j in jobs:
             if j.title and j.url:
                 rows.append(posting_row(j, eid))
@@ -2169,7 +2168,7 @@ def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set
             del values["crawler_checked_at"]
         if not problem and not e.get("baseline_at"):
             values["baseline_at"] = now().isoformat()
-        patches.append((eid, values))
+        patches += [(x, values) for x in eids if x]  # alle Zeilen der Seite gelten als gelesen
     with ThreadPoolExecutor(max_workers=8) as ex:  # viele Firmen je Lauf: Anfragen parallel
         list(ex.map(lambda p: d.patch("employers", f"id=eq.{p[0]}", p[1]), patches))
     # erst die Stellen, dann ist last_seen nie älter als der Lesezeitpunkt minus Lesedauer
@@ -2204,7 +2203,14 @@ def central_crawl(d: DB, limit: int | None = None):
     place_pages(places, pages)
     save_places(d, places)
     employers = {e["id"]: e for e in due}
-    save_pages(d, pages, {e["careers_url"]: e["id"] for e in due}, employers, set())
+    url_to_eids: dict[str, list] = {}
+    for e in due:  # dieselbe Karriereseite bei mehreren Firmenzeilen: einmal lesen, für alle festhalten
+        url_to_eids.setdefault(e["careers_url"], []).append(e["id"])
+    save_pages(d, pages, url_to_eids, employers, set())
+    try:  # Stellen, die seit 45 Tagen nicht mehr da sind und bei niemandem als Treffer stehen
+        print(f"Alte Stellen gelöscht: {d.rpc('prune_postings', {'p_days': 45})}")
+    except Exception as ex:  # noqa: BLE001
+        print(f"Alte Stellen nicht gelöscht: {ex}")
     ok = sum(1 for _j, _k, errs in pages.values() if not [x for x in errs if not x.startswith("INFO")])
     print(f"Zentraler Abruf fertig: {ok} von {len(due)} Seiten fehlerfrei, "
           f"{sum(len(j) for j, _k, _e in pages.values())} Stellen ({time.time() - t0:.0f}s)")
