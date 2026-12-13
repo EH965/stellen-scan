@@ -996,6 +996,17 @@ def plural(n, one, many):
 
 # ---------------------------------------------------------------- Karriereseiten lesen
 
+def trim_store_jobs(company: str, res):
+    """Bei Handelsketten (config.RETAIL_CHAIN) nur Stellen außerhalb von Markt, Filiale und Lager behalten."""
+    jobs, kind, errors = res
+    if not C.RETAIL_CHAIN.search(company or ""):
+        return res
+    keep = [j for j in jobs if not C.STORE_JOB.search(j.title or "")]
+    if len(keep) < len(jobs):
+        errors = list(errors) + [f"INFO: {len(jobs) - len(keep)} Filial- und Lagerstellen ausgelassen"]
+    return keep, kind, errors
+
+
 def read_pages(targets: list[tuple[str, str]], use_browser: bool, progress=None, on_batch=None, every: int = 15,
                depth: int = 0, http_workers: int = 8):
     """targets: (url, Firmenname). Gibt url -> (jobs, kind, errors) zurück.
@@ -1018,12 +1029,12 @@ def read_pages(targets: list[tuple[str, str]], use_browser: bool, progress=None,
                 progress(done)
 
     def http_one(t):
-        res = fetch_company(t[1], t[0], None)
+        res = trim_store_jobs(t[1], fetch_company(t[1], t[0], None))
         tick()
         return res
 
     def browser_one(t):
-        res = fetch_company_isolated(t[1], t[0], timeout=300)  # große Portale blättern bis zu 170 s
+        res = trim_store_jobs(t[1], fetch_company_isolated(t[1], t[0], timeout=300))  # Portale blättern bis 170 s
         tick()
         return res
 
