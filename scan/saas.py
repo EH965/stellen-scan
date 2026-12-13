@@ -2150,7 +2150,7 @@ def known_for_early_stop(d: DB, employers: dict):
 def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set):
     """Gelesene Stellen speichern und je Firma den Lesestand festhalten. Früh beendete Listen (nur der neueste Teil
     gelesen) bekommen keinen neuen Lesezeitpunkt: der Startscan nimmt Stellen nur aus ganz gelesenen Seiten."""
-    rows = []
+    rows, patches = [], []
     for url, (jobs, kind, errors) in pages.items():
         eid = url_to_eid.get(url)
         for j in jobs:
@@ -2169,7 +2169,9 @@ def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set
             del values["crawler_checked_at"]
         if not problem and not e.get("baseline_at"):
             values["baseline_at"] = now().isoformat()
-        d.patch("employers", f"id=eq.{eid}", values)
+        patches.append((eid, values))
+    with ThreadPoolExecutor(max_workers=8) as ex:  # viele Firmen je Lauf: Anfragen parallel
+        list(ex.map(lambda p: d.patch("employers", f"id=eq.{p[0]}", p[1]), patches))
     # erst die Stellen, dann ist last_seen nie älter als der Lesezeitpunkt minus Lesedauer
     store_postings(d, rows)
     for url, (jobs, _kind, errors) in pages.items():
@@ -2248,13 +2250,16 @@ def ats_catalog_run(d: DB, limit: int | None = None, collect_new: bool = True, g
         print(f"Common Crawl: {len(found)} Stellenübersichten ({time.time() - t0:.0f}s)")
     known = {url_key(e["careers_url"]): e["id"] for e in d.get("employers", "select=id,careers_url&careers_url=not.is.null")}
     todo = d.get("ats_candidates", "select=url,kind&checked_at=is.null&order=found_at.asc")
+    # zuerst die Systeme mit den meisten deutschen Firmen; Greenhouse, Ashby und Lever sind überwiegend ausländisch
+    order = {"personio": 0, "recruitee": 1, "smartrecruiters": 2, "ashby": 3, "lever": 4, "greenhouse": 5}
+    todo.sort(key=lambda c: order.get(c["kind"], 9))
     if limit:
         todo = todo[:limit]
     places = german_places(d, geo_budget)
     print(f"Zu prüfen: {len(todo)} Stellenübersichten, {len(places.cache)} Orte bekannt")
     added = jobs_total = 0
-    for i in range(0, len(todo), 200):
-        chunk = todo[i:i + 200]
+    for i in range(0, len(todo), 300):
+        chunk = todo[i:i + 300]
         marks, fresh = [], []
         for c in chunk:
             if url_key(c["url"]) in known:
@@ -2264,6 +2269,7 @@ def ats_catalog_run(d: DB, limit: int | None = None, collect_new: bool = True, g
                 fresh.append(c)
         sources.KNOWN.clear()
         pages = read_pages([(c["url"], c["url"]) for c in fresh], use_browser=False, depth=2, http_workers=12)
+        kept = []
         for c in fresh:
             jobs, kind, errors = pages.get(c["url"], ([], c["kind"], []))
             german = []
@@ -2280,12 +2286,26 @@ def ats_catalog_run(d: DB, limit: int | None = None, collect_new: bool = True, g
                 marks.append(mark | {"note": "keine Stellen in Deutschland" if jobs else
                                      ("; ".join(errors)[:200] or "keine Stellen")})
                 continue
-            name = A.company_name(c["url"], c["kind"])
-            key = norm_name(name)
             main = A.main_place(places, [j.location for j in german])
+            kept.append((c, jobs, kind, errors, mark, main))
+
+        # gebündelt: Namen parallel holen, Firmen in einem Aufruf anlegen, Stellen in einem Aufruf speichern
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            names = list(ex.map(lambda k: A.company_name(k[0]["url"], k[0]["kind"]), kept))
+        found, entry = {}, {}
+        for (c, jobs, kind, errors, mark, main), name in zip(kept, names):
+            key = norm_name(name)
+            if not key or key in found:  # zwei Übersichten mit gleichem Namen: die erste zählt
+                marks.append(mark | {"note": "gleichnamige Firma im selben Lauf"})
+                continue
             pos, city = (main[0], main[1].title()) if main else (None, None)
-            emp = ensure_employers(d, {key: {"name": name, "city": city, "careers_url": c["url"], "source": "ats-katalog",
-                                             "lat": pos[0] if pos else None, "lon": pos[1] if pos else None}}).get(key)
+            found[key] = {"name": name, "city": city, "careers_url": c["url"], "source": "ats-katalog",
+                          "lat": pos[0] if pos else None, "lon": pos[1] if pos else None}
+            entry[key] = (c, jobs, kind, errors, mark, pos, city)
+        emps = ensure_employers(d, found) if found else {}
+        save, url_to_eid, by_id, patches = {}, {}, {}, []
+        for key, (c, jobs, kind, errors, mark, pos, city) in entry.items():
+            emp = emps.get(key)
             if not emp:
                 marks.append(mark | {"note": "Firma konnte nicht angelegt werden"})
                 continue
@@ -2295,19 +2315,22 @@ def ats_catalog_run(d: DB, limit: int | None = None, collect_new: bool = True, g
             if not emp.get("careers_url") or emp.get("lat") is None:
                 upd = {"careers_url": c["url"]} | ({"lat": pos[0], "lon": pos[1], "city": emp.get("city") or city}
                                                    if pos and emp.get("lat") is None else {})
-                d.patch("employers", f"id=eq.{emp['id']}", upd)
+                patches.append((emp["id"], upd))
                 emp |= upd
             for j in jobs:
                 j.company = emp["name"]
-            save_pages(d, {c["url"]: (jobs, kind, errors)}, {c["url"]: emp["id"]}, {emp["id"]: emp}, set())
+            save[c["url"]], url_to_eid[c["url"]], by_id[emp["id"]] = (jobs, kind, errors), emp["id"], emp
             known[url_key(c["url"])] = emp["id"]
             marks.append(mark | {"employer_id": emp["id"], "note": "angelegt"})
             added += 1
             jobs_total += len(jobs)
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            list(ex.map(lambda p: d.patch("employers", f"id=eq.{p[0]}", p[1]), patches))
+        save_pages(d, save, url_to_eid, by_id, set())
         save_places(d, places)
         cols = ("url", "kind", "checked_at", "jobs", "german", "employer_id", "note")
         d.upsert("ats_candidates", [{k: m.get(k) for k in cols} for m in marks], "url")
-        print(f"  {min(i + 200, len(todo))} von {len(todo)} geprüft: bisher {added} Firmen neu, {jobs_total} Stellen "
+        print(f"  {min(i + 300, len(todo))} von {len(todo)} geprüft: bisher {added} Firmen neu, {jobs_total} Stellen "
               f"({time.time() - t0:.0f}s)")
     print(f"Katalog fertig: {added} Firmen neu, {jobs_total} Stellen ({time.time() - t0:.0f}s)")
 
