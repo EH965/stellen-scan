@@ -51,12 +51,30 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
     if (found) ({ value: location, lat, lon } = found[0]);
     else lat = lon = null;  // Ortsdienst nicht erreichbar: Eingabe so übernehmen, der Scan sucht den Ort selbst
   }
+  // weitere Suchorte, gleich geprüft wie der Hauptort; doppelte fallen weg
+  const extraLocations: { name: string; lat: number | null; lon: number | null }[] = [];
+  for (const key of ['location_2', 'location_3']) {
+    let name = String(formData.get(key) ?? '').trim().slice(0, 120);
+    if (name.length < 2) continue;
+    let xlat: number | null = Number(formData.get(`${key}_lat`)) || null;
+    let xlon: number | null = Number(formData.get(`${key}_lon`)) || null;
+    if (xlat == null || xlon == null || Math.abs(xlat - 51.2) > 4.5 || Math.abs(xlon - 10.4) > 5) {
+      const found = await searchPlaces(name);
+      if (found && !found.length) return { error: `„${name}“ haben wir in Deutschland nicht gefunden. Bitte einen Ort aus der Vorschlagsliste wählen oder die Postleitzahl eingeben.` };
+      if (found) ({ value: name, lat: xlat, lon: xlon } = found[0]);
+      else xlat = xlon = null;
+    }
+    const same = (n: string) => n.toLowerCase() === name.toLowerCase();
+    if (same(location) || extraLocations.some((x) => same(x.name))) continue;
+    extraLocations.push({ name, lat: xlat, lon: xlon });
+  }
 
   const values = {
     roles,
     location,
     lat,
     lon,
+    extra_locations: extraLocations,
     radius_km: Math.round(radius),
     experience_levels: levels,
     industries,

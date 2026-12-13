@@ -278,14 +278,15 @@ def far_in_text(text: str, profile: dict, places: dict, employer_city: str | Non
     if not far:
         return False
     radius = profile.get("radius_km") or 25
-    home = (profile.get("location") or "").lower()
+    homes = {str(x).lower() for x in [profile.get("location")] + [(e or {}).get("name") for e in
+                                                                 (profile.get("extra_locations") or [])] if x}
     near = {n for n, km in places.items() if len(n) > 2 and not n.isdigit() and km <= radius * 1.15}
     if employer_city:
         near.add(employer_city.lower())
-    far = {f for f in far if f not in home and f not in near}
+    far = {f for f in far if not any(f in h for h in homes) and f not in near}
     if not far:
         return False
-    return not any(re.search(r"\b" + re.escape(n) + r"\b", low) for n in near | ({home} if home else set()))
+    return not any(re.search(r"\b" + re.escape(n) + r"\b", low) for n in near | homes)
 
 
 def classify(job: Job, profile: dict, places: dict, employer_city: str | None):
@@ -528,21 +529,62 @@ def profile_center(profile: dict):
     return D.geocode_cached(profile.get("location") or "") if profile.get("location") else None
 
 
+def profile_sites(profile: dict) -> list[dict]:
+    """Suchorte: der Hauptort und bis zu 2 weitere aus dem Suchprofil, alle mit demselben Umkreis.
+    Je Ort {"name", "center"}; Orte ohne Koordinaten werden gesucht, nicht gefundene fallen weg."""
+    out = []
+    if profile.get("location"):
+        out.append({"name": profile["location"], "center": profile_center(profile)})
+    for x in (profile.get("extra_locations") or [])[:2]:
+        name = str((x or {}).get("name") or "").strip()
+        if not name or any(name.lower() == o["name"].lower() for o in out):
+            continue
+        try:
+            c = (float(x["lat"]), float(x["lon"]))
+        except (TypeError, ValueError, KeyError):
+            c = D.geocode_cached(name)
+        if c:
+            out.append({"name": name, "center": c})
+    return out
+
+
+def site_profile(profile: dict, site: dict) -> dict:
+    """Das Suchprofil, als wäre der weitere Ort der Hauptort (für Jobbörse und Recherche je Ort)."""
+    c = site.get("center") or (None, None)
+    return profile | {"location": site["name"], "lat": c[0], "lon": c[1],
+                      "places": profile.get("places") if site["name"] == profile.get("location") else []}
+
+
+def near_union(*parts: dict) -> dict:
+    """Firmenlisten mehrerer Orte vereinen; bei doppelten gilt die kleinere Entfernung."""
+    out: dict = {}
+    for part in parts:
+        for k, f in (part or {}).items():
+            old = out.get(k)
+            if old is None or (f.get("km") is not None and (old.get("km") is None or f["km"] < old["km"])):
+                out[k] = f
+    return dict(sorted(out.items(), key=lambda kv: kv[1].get("km") if kv[1].get("km") is not None else 999))
+
+
 def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
     """Treffer, deren Arbeitsort laut Anzeige klar außerhalb des Umkreises liegt (die Liste der Karriereseite nannte
     keinen Ort, die Anzeige schon: "Aachen"). Das Urteil wird gespeichert, damit die Stelle nicht wiederkommt."""
-    center = profile_center(profile)
-    if not center or not hits:
+    centers = [s["center"] for s in profile_sites(profile) if s["center"]]
+    if not centers or not hits:
         return hits
     limit = (profile.get("radius_km") or 25) * 1.15 + FAR_SLACK_KM
+
+    def near(p):
+        return any(D.km_between(c, p) <= limit for c in centers)
+
     far = []
     for h in hits:
         p = pos.get(h[0].url)
-        if not p or D.km_between(center, p) <= limit:
+        if not p or near(p):
             continue
         # Mehrere Orte genannt ("Karlsruhe, München"): liegt einer im Umkreis, bleibt die Stelle
-        others = [D.geocode_cached(k, center) for k in place_keys(h[0].location)[1:4]]
-        if any(o and D.km_between(center, o) <= limit for o in others):
+        others = [D.geocode_cached(k, centers[0]) for k in place_keys(h[0].location)[1:4]]
+        if any(o and near(o) for o in others):
             continue
         far.append(h)
     if not far:
@@ -865,10 +907,11 @@ def aa_for_profile(profile: dict, days=None, pages=1):
     # von "Arzt in Weiterbildung (Assistenzarzt) für Arbeitsmedizin"
     roles = ((profile.get("roles") or [])[:4] + (profile.get("search_terms") or []) + (profile.get("roles") or [])[4:]
              + (profile.get("role_variants") or []))
-    for role in list(dict.fromkeys(r.strip() for r in roles if r and r.strip()))[:MAX_ROLES]:
+    where = [s["name"] for s in profile_sites(profile)] or [profile["location"]]
+    for loc, role in [(w, r) for w in where for r in list(dict.fromkeys(r.strip() for r in roles if r and r.strip()))[:MAX_ROLES]]:
         for page in range(1, pages + 1):
             try:
-                res = arbeitsagentur_search(role, profile["location"], profile.get("radius_km") or 25, days=days,
+                res = arbeitsagentur_search(role, loc, profile.get("radius_km") or 25, days=days,
                                             extra={"page": page})
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{role}: {e}")
@@ -880,7 +923,7 @@ def aa_for_profile(profile: dict, days=None, pages=1):
     # Einstiegsstellen: Praktika, Trainee-Stellen und Abschlussarbeiten führt die Jobbörse als eigene Angebotsart,
     # Werkstudentenjobs als Arbeit mit "Werkstudent" im Titel
     kinds = entry_kinds(profile)
-    for role in (profile.get("roles") or [])[:3]:
+    for loc, role in [(w, r) for w in where for r in (profile.get("roles") or [])[:3]]:
         queries = []
         if set(kinds) & {"praktikum", "trainee", "abschlussarbeit"}:
             queries.append((role, {"angebotsart": 34}))
@@ -888,8 +931,7 @@ def aa_for_profile(profile: dict, days=None, pages=1):
             queries.append((f"Werkstudent {role}", {}))
         for q, extra in queries:
             try:
-                jobs += arbeitsagentur_search(q, profile["location"], profile.get("radius_km") or 25, days=days,
-                                              extra=extra)
+                jobs += arbeitsagentur_search(q, loc, profile.get("radius_km") or 25, days=days, extra=extra)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{q}: {e}")
             time.sleep(0.4)
@@ -1304,13 +1346,14 @@ def role_research(profile: dict, center: tuple, radius: int, searches: int) -> d
 
 
 def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple, radius: int, known: list[str],
-                     niche: list[str] | None = None, ats: list[str] | None = None) -> dict:
+                     niche: list[str] | None = None, ats: list[str] | None = None,
+                     searches: int = RESEARCH_SEARCHES) -> dict:
     """Branchen, die in dieser Region noch nicht recherchiert sind, mit der KI recherchieren und in den Katalog legen.
     niche: Branchen, für die zusätzlich nach kleinen Firmen, Start-ups und Ingenieurbüros gesucht wird."""
     jobs = [(i, "") for i in industries] + [(i, NICHE) for i in (niche or [])] + [(i, ATS) for i in (ats or [])]
     if not jobs:
         return {}
-    per = max(4, RESEARCH_SEARCHES // len(jobs))
+    per = max(4, searches // len(jobs))
     place = profile["location"]
     towns = [p["ort"].title() for p in sorted(profile.get("places") or [], key=lambda p: p.get("km") or 999)
              if p.get("ort") and not str(p["ort"]).isdigit() and 2 <= (p.get("km") or 0) <= radius][:15]
@@ -1492,44 +1535,53 @@ def start_scan(d: DB, scan: dict):
                 print(f"  Suchplan übersprungen: {ex}")
         ensure_fields(d, uid, profile)
 
+        # Suchorte: Hauptort und bis zu 2 weitere, gleicher Umkreis. Jobbörse und Recherche laufen je Ort; für weitere
+        # Orte mit halb so vielen Websuchen, damit ein Startscan mit 3 Orten höchstens etwa doppelt so viel kostet.
+        sites = [x for x in profile_sites(profile) if x["center"]]
+        if len(sites) > 1:
+            print(f"  Suchorte: {', '.join(x['name'] for x in sites)}")
+        max_emp = MAX_EMPLOYERS + 100 * (len(sites) - 1) if sites else MAX_EMPLOYERS
         bg = ThreadPoolExecutor(max_workers=2)
-        research_job = role_job = None
-        if ai.enabled() and center:
+        research_jobs, role_jobs = [], []
+        for n, site in enumerate(sites if ai.enabled() else []):
+            sp, c, share = site_profile(profile, site), site["center"], 1 if n == 0 else 0.5
             if industries:
-                todo = [i for i in industries if DRY or not catalog_covered(d, i, center, radius)]
-                small = [i for i in industries if DRY or not catalog_covered(d, i + NICHE, center, radius)]
-                boards = [i for i in industries if DRY or not catalog_covered(d, i + ATS, center, radius)]
+                todo = [i for i in industries if DRY or not catalog_covered(d, i, c, radius)]
+                small = [i for i in industries if DRY or not catalog_covered(d, i + NICHE, c, radius)]
+                boards = [i for i in industries if DRY or not catalog_covered(d, i + ATS, c, radius)]
                 if todo or small or boards:
-                    print(f"  Neue Recherche für: {', '.join(todo + [i + NICHE for i in small] + [i + ATS for i in boards])}")
-                    research_job = bg.submit(research_catalog, d, todo, profile, center, radius, [], small, boards)
+                    print(f"  Neue Recherche ({site['name']}) für: "
+                          f"{', '.join(todo + [i + NICHE for i in small] + [i + ATS for i in boards])}")
+                    research_jobs.append(bg.submit(research_catalog, d, todo, sp, c, radius, [], small, boards,
+                                                   int(RESEARCH_SEARCHES * share)))
             # immer auch vom Beruf aus: Arbeitgeberarten statt Branchen (Arbeitsmedizin -> arbeitsmedizinische Dienste)
-            role_job = bg.submit(role_research, profile, center, radius,
-                                 ROLE_SEARCHES if industries else RESEARCH_SEARCHES)
-        reserve = 80 if (research_job or role_job) else 0
+            role_jobs.append(bg.submit(role_research, sp, c, radius,
+                                       int((ROLE_SEARCHES if industries else RESEARCH_SEARCHES) * share)))
+        reserve = 80 if (research_jobs or role_jobs) else 0
 
         wish = {norm_name(n): {"name": n.strip(), "source": "user"} for n in (profile.get("wish_companies") or [])
                 if norm_name(n)}
         if wish:
             live.add(wish, "wunsch")
 
-        top = top_employers(center, radius)
+        top = near_union(*[top_employers(x["center"], radius) for x in sites])
         if top:
             top = screen(profile, top)
             print(f"  Top-Arbeitgeber im Umkreis: {len(top)} passen")
             live.add(top, "top")
 
-        if center:
+        if sites:
             update_scan(d, sid, step=1, phase="Gespeicherte Stellen der Region werden durchsucht")
-            stored = stored_employers(d, profile, center, radius)
+            stored = near_union(*[stored_employers(d, profile, x["center"], radius) for x in sites])
             if stored:
                 stored = screen(profile, stored)
                 print(f"  Gespeicherte Stellen: {len(stored)} Firmen mit passenden Stellen")
-                live.add(stored, "speicher", limit=min(STORED_MAX, MAX_EMPLOYERS - reserve - len(live.rows)))
+                live.add(stored, "speicher", limit=min(STORED_MAX * len(sites), max_emp - reserve - len(live.rows)))
 
-        if industries and center:
+        if industries and sites:
             update_scan(d, sid, step=1, phase="Firmenkatalog der Region wird durchsucht")
-            cat = screen(profile, catalog_employers(d, industries, center, radius))
-            live.add(cat, "katalog", limit=MAX_EMPLOYERS - reserve - len(live.rows))
+            cat = screen(profile, near_union(*[catalog_employers(d, industries, x["center"], radius) for x in sites]))
+            live.add(cat, "katalog", limit=max_emp - reserve - len(live.rows))
 
         update_scan(d, sid, step=1, phase="Jobbörse der Arbeitsagentur wird durchsucht")
         aa_jobs, found, places, errors = aa_for_profile(profile, pages=AA_PAGES)
@@ -1543,21 +1595,21 @@ def start_scan(d: DB, scan: dict):
         aa_keep = screen(profile, dict(sorted(found.items(), key=lambda kv: kv[1].get("km") or 999)))
         rejected = set(found) - set(aa_keep)
         print(f"  Arbeitsagentur: {len(found)} Firmen, {len(aa_keep)} passen")
-        live.add(aa_keep, "arbeitsagentur", limit=MAX_EMPLOYERS - reserve - len(live.rows))
+        live.add(aa_keep, "arbeitsagentur", limit=max_emp - reserve - len(live.rows))
 
-        if research_job:
+        for job in research_jobs:
             update_scan(d, sid, phase="KI recherchiert weitere Arbeitgeber")
             try:
-                extra = research_job.result(timeout=600)
-                live.add(screen(profile, extra), "ki", limit=MAX_EMPLOYERS - len(live.rows))
+                extra = job.result(timeout=600)
+                live.add(screen(profile, extra), "ki", limit=max_emp - len(live.rows))
             except Exception as ex:  # noqa: BLE001
                 print(f"  KI-Recherche übersprungen: {ex}")
-        if role_job:
+        for job in role_jobs:
             update_scan(d, sid, phase="KI recherchiert weitere Arbeitgeber")
             try:
-                extra = screen(profile, role_job.result(timeout=600))
+                extra = screen(profile, job.result(timeout=600))
                 print(f"  Recherche nach Arbeitgeberarten: {len(extra)} Firmen passen")
-                live.add(extra, "ki", limit=MAX_EMPLOYERS - len(live.rows))
+                live.add(extra, "ki", limit=max_emp - len(live.rows))
             except Exception as ex:  # noqa: BLE001
                 print(f"  Recherche nach Arbeitgeberarten übersprungen: {ex}")
         bg.shutdown(wait=False)
@@ -2419,24 +2471,29 @@ def catalog_news(d: DB, profile: dict) -> int:
     Reparaturen), zur Firmenliste hinzufügen, wenn Branche, Umkreis und die KI-Prüfung passen. Ohne das sähe ein
     Nutzer nur die Firmen, die es am Tag seines Startscans schon gab. Entfernte Firmen kommen nicht zurück."""
     uid, industries = profile["user_id"], profile.get("industries") or []
-    lat, lon, radius = profile.get("lat"), profile.get("lon"), profile.get("radius_km") or 25
-    if DRY or not industries or lat is None or lon is None:
+    radius = profile.get("radius_km") or 25
+    centers = [x["center"] for x in profile_sites(profile) if x["center"]]
+    if DRY or not industries or not centers:
         return 0
     start = d.get("scans", f"select=created_at&user_id=eq.{uid}&kind=eq.start&order=created_at.desc&limit=1")
     marks = [x for x in (profile.get("catalog_seen_at"), start[0]["created_at"] if start else None) if x]
     if not marks:
         return 0
     since, stamp = max(marks), now().isoformat()
-    dlat, dlon = radius / 111, radius / (111 * max(0.2, math.cos(math.radians(lat))))
     arr = "{" + ",".join('"' + i.replace('"', "") + '"' for i in industries) + "}"
-    rows = d.get("employers", f"select={EMP_COLS}&industries=ov.{quote(arr)}&created_at=gt.{quote(since)}"
-                              f"&lat=gte.{lat - dlat}&lat=lte.{lat + dlat}&lon=gte.{lon - dlon}&lon=lte.{lon + dlon}")
+    rows = {}
+    for lat, lon in centers:
+        dlat, dlon = radius / 111, radius / (111 * max(0.2, math.cos(math.radians(lat))))
+        for r in d.get("employers", f"select={EMP_COLS}&industries=ov.{quote(arr)}&created_at=gt.{quote(since)}"
+                                    f"&lat=gte.{lat - dlat}&lat=lte.{lat + dlat}&lon=gte.{lon - dlon}&lon=lte.{lon + dlon}"):
+            rows[r["id"]] = r
+    rows = list(rows.values())
     mine = d.get("user_employers", f"select=employer_id,employers(name)&user_id=eq.{uid}")
     have = {r["employer_id"] for r in mine}
     cores = {name_core((r.get("employers") or {}).get("name") or "") for r in mine}
     found = {}
     for r in rows:
-        km = D.km_between((lat, lon), (r["lat"], r["lon"]))
+        km = min(D.km_between(c, (r["lat"], r["lon"])) for c in centers)
         core = name_core(r["name"])
         if km <= radius and r["id"] not in have and core not in cores:  # "BMW Group" neben "BMW" ist dieselbe Firma
             cores.add(core)

@@ -66,6 +66,8 @@ export type SearchProfile = {
   location: string | null;
   lat?: number | null;
   lon?: number | null;
+  /** weitere Suchorte (bis zu 2), gleicher Umkreis */
+  extra_locations?: { name: string; lat: number | null; lon: number | null }[];
   radius_km: number;
   experience_levels: ExperienceLevel[];
   entry_kinds: EntryKind[];

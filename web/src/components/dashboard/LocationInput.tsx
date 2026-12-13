@@ -9,7 +9,9 @@ import type { Place } from '@/lib/places';
  * so sucht der Scan am richtigen Ort (Halle an der Saale, nicht Halle in Westfalen). Ohne Auswahl prüft der
  * Server die Eingabe beim Speichern.
  */
-export default function LocationInput({ defaultValue, defaultLat, defaultLon }: { defaultValue: string; defaultLat?: number | null; defaultLon?: number | null }) {
+export default function LocationInput({ defaultValue, defaultLat, defaultLon, name = 'location', required = true, placeholder = 'z. B. München oder 80331', label }: {
+  defaultValue: string; defaultLat?: number | null; defaultLon?: number | null; name?: string; required?: boolean; placeholder?: string; label?: string;
+}) {
   const [text, setText] = useState(defaultValue);
   const [chosen, setChosen] = useState<{ lat: number; lon: number } | null>(
     defaultLat != null && defaultLon != null ? { lat: defaultLat, lon: defaultLon } : null,
@@ -73,9 +75,10 @@ export default function LocationInput({ defaultValue, defaultLat, defaultLon }: 
   return (
     <div className="relative">
       <input
-        id="location"
-        name="location"
-        required
+        id={name}
+        name={name}
+        required={required}
+        aria-label={label}
         autoComplete="off"
         role="combobox"
         aria-expanded={showList}
@@ -84,7 +87,7 @@ export default function LocationInput({ defaultValue, defaultLat, defaultLon }: 
         aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
         className="input pr-9"
         value={text}
-        placeholder="z. B. München oder 80331"
+        placeholder={placeholder}
         onChange={(e) => {
           typed.current = true;
           setText(e.target.value);
@@ -95,8 +98,8 @@ export default function LocationInput({ defaultValue, defaultLat, defaultLon }: 
         onBlur={() => setTimeout(() => setOpen(false), 150)}
       />
       {chosen && <Check className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-positive" aria-label="Ort ausgewählt" />}
-      <input type="hidden" name="location_lat" value={chosen?.lat ?? ''} />
-      <input type="hidden" name="location_lon" value={chosen?.lon ?? ''} />
+      <input type="hidden" name={`${name}_lat`} value={chosen?.lat ?? ''} />
+      <input type="hidden" name={`${name}_lon`} value={chosen?.lon ?? ''} />
       {showList && (
         <ul id={listId} role="listbox" className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-line-control bg-surface-raised py-1 shadow-lg">
           {places.map((p, i) => (

@@ -47,7 +47,7 @@ export default function StartScanCard({ profile, again, error }: { profile: Sear
         </div>
         <div>
           <dt className="inline">im Umkreis von </dt>
-          <dd className="inline font-semibold text-ink">{profile.radius_km} km um {profile.location}</dd>
+          <dd className="inline font-semibold text-ink">{profile.radius_km} km um {[profile.location, ...(profile.extra_locations ?? []).map((x) => x.name)].join(', ')}</dd>
         </div>
         {profile.industries.length ? (
           <div>

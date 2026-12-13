@@ -122,7 +122,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <div>
           <h1 className="text-3xl font-bold sm:text-4xl">Deine Stellen</h1>
           <p className="mt-2 text-ink-muted">
-            {profile.roles.slice(0, 3).join(', ')}{profile.roles.length > 3 ? ' …' : ''} · {profile.location}, {profile.radius_km} km
+            {profile.roles.slice(0, 3).join(', ')}{profile.roles.length > 3 ? ' …' : ''} · {[profile.location, ...(profile.extra_locations ?? []).map((x) => x.name)].join(', ')}, {profile.radius_km} km
           </p>
         </div>
         <Link href="/dashboard/profil" className="btn btn-md btn-secondary"><Pencil className="h-4 w-4" aria-hidden="true" />Profil bearbeiten</Link>

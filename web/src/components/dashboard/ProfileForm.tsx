@@ -34,6 +34,7 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
   const levels = profile?.experience_levels ?? [];
   const entry = profile?.entry_kinds ?? [];
   const industries = profile?.industries ?? [];
+  const extra = profile?.extra_locations ?? [];
   const extraIndustries = industries.filter((i) => !KNOWN_INDUSTRIES.has(i));
   return (
     <form action={action} className="space-y-7">
@@ -75,6 +76,17 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
           <label htmlFor="location" className="label">Ort oder Postleitzahl</label>
           <LocationInput defaultValue={profile?.location ?? ''} defaultLat={profile?.lat} defaultLon={profile?.lon} />
           <p className="hint">Tippen und einen Vorschlag auswählen, damit wir am richtigen Ort suchen.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {[0, 1].map((i) => {
+              const x = extra[i];
+              return (
+                <LocationInput key={i} name={`location_${i + 2}`} required={false} label={`Weiterer Ort ${i + 1}`}
+                  placeholder={i === 0 ? 'Weiterer Ort (optional)' : 'Noch ein Ort (optional)'}
+                  defaultValue={x?.name ?? ''} defaultLat={x?.lat} defaultLon={x?.lon} />
+              );
+            })}
+          </div>
+          <p className="hint">Bis zu zwei weitere Orte mit demselben Umkreis, z. B. für Pendler oder einen Umzug.</p>
         </div>
         <div>
           <label htmlFor="radius_km" className="label">Umkreis</label>
