@@ -996,14 +996,35 @@ def plural(n, one, many):
 
 # ---------------------------------------------------------------- Karriereseiten lesen
 
+def abroad_only(location: str | None) -> bool:
+    """Nennt die Ortsangabe nur Orte im Ausland ("London, United Kingdom", "Riyadh, sa", "Paris; Lyon")? Eine
+    Angabe mit einem deutschen Ort ("München; London") oder ohne Ort gilt nicht als Ausland."""
+    import ats_catalog as A
+    import orte
+    loc = (location or "").strip()
+    if not loc or re.search(r"(?i)deutschland|germany|,\s*(de|deu)\b", loc):
+        return False
+    if not (A.FOREIGN.search(loc) or A.foreign_code(loc)):
+        return False
+    keys = place_keys(A.OFFICE_WORDS.sub(" ", loc))
+    if any(k in orte.REGIONS for k in keys) or re.search(r"(?i)niedersachsen|bayern|nordrhein|baden-w|hessen", loc):
+        return False  # "Edewecht/Niedersachsen, Poznań, PL": auch ein deutscher Ort
+    return not any(orte.lookup(k, sure=False) for k in keys)
+
+
 def trim_store_jobs(company: str, res):
-    """Bei Handelsketten (config.RETAIL_CHAIN) nur Stellen außerhalb von Markt, Filiale und Lager behalten."""
+    """Stellen weglassen, die nicht zu unseren Nutzern passen: Stellen nur im Ausland (die Suche ist für
+    Deutschland; viele internationale Firmen listen Tausende) und bei Handelsketten (config.RETAIL_CHAIN) Stellen in
+    Markt, Filiale und Lager."""
     jobs, kind, errors = res
-    if not C.RETAIL_CHAIN.search(company or ""):
-        return res
-    keep = [j for j in jobs if not C.STORE_JOB.search(j.title or "")]
+    keep = [j for j in jobs if not abroad_only(j.location)]
     if len(keep) < len(jobs):
-        errors = list(errors) + [f"INFO: {len(jobs) - len(keep)} Filial- und Lagerstellen ausgelassen"]
+        errors = list(errors) + [f"INFO: {len(jobs) - len(keep)} Stellen im Ausland ausgelassen"]
+    if C.RETAIL_CHAIN.search(company or ""):
+        n = len(keep)
+        keep = [j for j in keep if not C.STORE_JOB.search(j.title or "")]
+        if len(keep) < n:
+            errors = list(errors) + [f"INFO: {n - len(keep)} Filial- und Lagerstellen ausgelassen"]
     return keep, kind, errors
 
 

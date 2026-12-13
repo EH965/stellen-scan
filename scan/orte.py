@@ -44,7 +44,7 @@ def _load():
         for line in open(path, encoding="utf-8"):
             if line.startswith("#"):
                 continue
-            name, lat, lon, n = line.rstrip("\n").split("\t")
+            name, lat, lon, n = line.rstrip("\r\n").split("\t")
             if n == "0" and name.isdigit():
                 _plz[name] = (float(lat), float(lon))
                 continue
