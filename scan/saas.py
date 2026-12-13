@@ -1013,7 +1013,7 @@ def read_pages(targets: list[tuple[str, str]], use_browser: bool, progress=None,
         return res
 
     def browser_one(t):
-        res = fetch_company_isolated(t[1], t[0], timeout=240)
+        res = fetch_company_isolated(t[1], t[0], timeout=300)  # große Portale blättern bis zu 170 s
         tick()
         return res
 

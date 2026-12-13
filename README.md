@@ -15,6 +15,8 @@ Läuft auf GitHub Actions, alles in [`scan/saas.py`](scan/saas.py):
 | `katalog.yml` | nachts 2 Uhr UTC | Katalog ausbauen: Stellenübersichten von Bewerbersystemen aus Common Crawl ([`ats_catalog.py`](scan/ats_catalog.py)) |
 
 Module: `sources.py` (Karriereseiten lesen: Bewerbersysteme, SuccessFactors, Workday, Browser),
+`portal_api.py` (große Portale: Stellenliste über die Datenschnittstelle der Seite mit allen Folgeseiten, Phenom,
+Blättern über Seitenparameter),
 `discover.py` (Karriereseiten finden, Orte umrechnen), `ai.py` (KI: Suchplan je Beruf, Recherche, Prüfung),
 `db.py` (Supabase), `mail.py` (Mails), `config.py` (Filter für Vermittler und Zeitarbeit).
 

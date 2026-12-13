@@ -17,6 +17,8 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse, urlencode
 import requests
 from bs4 import BeautifulSoup
 
+import portal_api as PA
+
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/131.0 Safari/537.36"
@@ -252,9 +254,12 @@ def ashby(company, url):
 def smartrecruiters(company, url):
     m = re.search(r"smartrecruiters\.com/(?:v1/companies/)?([^/?#]+)", url)
     slug = m[1]
+    # ?country=de in der Adresse: nur Stellen in diesem Land (Konzerne wie Bosch haben weltweit Tausende)
+    country = (parse_qs(urlparse(url).query).get("country") or [""])[0]
+    extra = f"&country={country}" if re.fullmatch(r"[a-zA-Z]{2}", country) else ""
     out, offset = [], 0
     while True:
-        data = _get(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100&offset={offset}").json()
+        data = _get(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100&offset={offset}{extra}").json()
         for j in data.get("content", []):
             loc = j.get("location") or {}
             out.append(Job(company, _clean(j.get("name")),
@@ -619,7 +624,9 @@ def _workday_country(facets: list, parent: str | None = None):
 
 
 JOB_TEXT = re.compile(r"\((m|w|d|f|x|gn|all genders?)\s*[/|,]\s*(m|w|d|f|x)[^)]*\)|\bm/w/d\b|\bw/m/d\b|"
-                      r"\bm/f/d\b|\bf/m/d\b|\bd/m/w\b|\bm/w/x\b|all genders|\(gn\*?\)", re.I)
+                      r"\bm/f/d\b|\bf/m/d\b|\bd/m/w\b|\bm/w/x\b|all genders|\(gn\*?\)|"
+                      # gegenderte Titel ohne (m/w/d): "Stationsinspektor:in", "Ingenieur*in", "Elektroniker/-in"
+                      r"\b[a-zäöüß]{4,}(?::|\*|_|/-?)in\b", re.I)
 JOB_HREF = re.compile(r"/(job|jobs|stelle|stellen|stellenangebot|stellenangebote|position|positions|vacanc|"
                       r"karriere|career|careers|offer|ausschreibung|jobdetail|companies/[^/]+/\d+)", re.I)
 TITLE_WORDS = re.compile(r"ingenieur|engineer|konstrukt|entwickl|manager|techniker|specialist|spezialist|"
@@ -664,6 +671,37 @@ LISTING_LINK = re.compile(r"jobsuche|stellenangebote|offene stellen|offene posit
                           r"(view|see|find|explore|browse|search) (all )?(jobs|roles|openings|positions|vacancies)|"
                           r"jobangebote|aktuelle (jobs|stellen)|unsere (jobs|stellen)|vacancies|"
                           r"^jobs$|^karriere$|^careers?$", re.I)
+
+
+CARD_NOISE = re.compile(r"^(teilen|share|mehr erfahren|mehr|details|zum stellenangebot|zur stelle|jetzt bewerben|"
+                        r"bewerben|apply( now)?|learn more|read more|merken|speichern|save|neu|new|top|"
+                        r"vollzeit|teilzeit|full[- ]?time|part[- ]?time|befristet|unbefristet|job-?id\b|ref|"
+                        r"veröffentlicht|posted|\d)", re.I)
+
+
+PLACE_LABEL = re.compile(r"^(locations?|standorte?|ort|arbeitsort|einsatzort|dienstort|city|stadt)\s*:\s*(.*)$", re.I)
+
+
+def _card_place(card: str, title_line: str, title: str) -> str:
+    """Ort aus der Karte einer Stellenliste, wenn der Link selbst nur den Titel trägt: die erste kurze Zeile nach
+    dem Titel ("Essen, Nordrhein-Westfalen, Germany  •  Job-ID: 532650", "Rostock, Personal, Liebherr-Rostock GmbH").
+    Was kein Ort ist, findet die Ortsauflösung später nicht und bleibt dann ohne Ort."""
+    lines = [x.strip() for x in (card or "").split("\n") if x.strip()]
+    # Karten mit Beschriftungen ("Locations:" / "Garching bei München, Germany", "Standort: Berlin")
+    for i, ln in enumerate(lines):
+        m = PLACE_LABEL.match(ln)
+        if m:
+            value = m.group(2).strip() or (lines[i + 1] if i + 1 < len(lines) else "")
+            return re.split(r"\s+[•|·]\s+", value)[0][:80]
+    if any(ln.endswith(":") for ln in lines):
+        return ""  # beschriftete Karte ohne Ortsfeld: die erste Zeile wäre ein anderes Feld ("Teams:")
+    for ln in lines:
+        if ln in (title_line, title) or ln in title or title in ln or len(ln) > 90:
+            continue
+        if CARD_NOISE.match(ln) or JOB_TEXT.search(ln) or ln.endswith(":") or not re.search(r"[A-Za-zÄÖÜäöü]{3}", ln):
+            continue
+        return re.split(r"\s+[•|·]\s+", ln)[0][:80]
+    return ""
 
 
 def _extract(page, company, url):
@@ -734,7 +772,7 @@ def _extract(page, company, url):
             rest = [ln for ln in lines if ln != title_line]
             if rest and len(rest[0]) < 80:
                 loc_line = re.split(r"Angestellte|Werkstudent|Praktikum|Freelance|Teilzeit|Vollzeit", rest[0])[0]
-            loc_line = loc_line or glued_place
+            loc_line = loc_line or glued_place or _card_place(ctx, title_line, text)
             ctx = _clean(ctx)[:400]
             dm = re.search(r"\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}", ctx)
             jobs[href] = Job(company, text, href, _clean(loc_line), parse_date(dm[0]) if dm else None, "Browser",
@@ -756,12 +794,71 @@ def _site(host: str) -> str:
     return ".".join(host.lower().split(".")[-2:])
 
 
+ALL_LINKS_JS = "() => Array.from(document.querySelectorAll('a[href]')).slice(0, 4000).map(a => a.href).join('\\u0001')"
+
+
+def _links(page) -> list[str]:
+    try:
+        return [h for h in (page.evaluate(ALL_LINKS_JS) or "").split("\u0001") if h.startswith("http")]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _load_light(page, url):
+    """Folgeseite einer Liste: ohne Scrollen und Warten auf Ruhe, das macht große Listen schnell."""
+    resp = page.goto(url, timeout=45000, wait_until="domcontentloaded")
+    if resp and resp.status >= 400:
+        raise SourceError(f"HTTP {resp.status}")
+    try:
+        page.wait_for_load_state("load", timeout=8000)
+    except Exception:  # noqa: BLE001
+        pass
+    page.wait_for_timeout(600)
+
+
+def _api_job(company, title, url, loc, posted):
+    return Job(company, _clean(title), url, _clean(loc), posted, "Browser (Schnittstelle)")
+
+
+def _page_by_param(page, company, jobs: dict, list_url: str, enlarged: bool, info) -> int:
+    """Liste über den Seitenparameter ihrer Links durchblättern (?pageNum=1, ?jobOffset=6 …).
+    Gibt die Zahl neuer Stellen zurück."""
+    if not info:
+        return 0
+    key, kind, step, _top = info
+    query = dict(parse_qs(urlparse(list_url).query))
+    cur = int(query[key][0]) if key in query and query[key][0].isdigit() else (0 if kind == "offset" else None)
+    if kind == "offset":
+        step = 100 if enlarged else (step or len(jobs))
+    added, until = 0, time.monotonic() + PA.PAGING_SECONDS
+    for n in range(1, PA.MAX_REQUESTS + 1):
+        if len(jobs) >= PA.MAX_JOBS or time.monotonic() > until:
+            break
+        if kind == "offset":
+            value = (cur or 0) + n * step
+        else:
+            value = (cur if cur is not None else (1 if _top and _top >= 1 else 0)) + n
+        nxt = PA.set_param(list_url, key, value)
+        try:
+            _load_light(page, nxt)
+            more, _ = _extract(page, company, nxt)
+        except Exception:  # noqa: BLE001
+            break
+        new = {k: v for k, v in more.items() if k not in jobs}
+        if not new:
+            break
+        jobs.update(new)
+        added += len(new)
+    return added
+
+
 def generic_browser(company, url, browser: Browser):
     """Beliebige Karriereseite im echten Browser öffnen und Stellenlinks erkennen.
     Stehen dort kaum Stellen, folgt sie einmal einem Link wie 'Stellenangebote' oder 'Zum Jobportal' (auch auf eine
     Subdomain oder ein Bewerbersystem) und nimmt die Seite mit mehr Stellen.
     Gibt (Stellen, URL der gelesenen Liste, Link auf ein direkt lesbares Bewerberportal oder None) zurück."""
     page = browser.page()
+    captured = PA.attach(page)  # JSON-Antworten der Seite: viele Portale laden ihre Liste von einer Schnittstelle
     try:
         _load(page, url)
         jobs, nav = _extract(page, company, url)
@@ -769,7 +866,8 @@ def generic_browser(company, url, browser: Browser):
         final = url
         here = page.url.split("#")[0].rstrip("/")
         nav = [n for n in nav if n.split("#")[0].rstrip("/") != here]
-        if len(jobs) < FEW_JOBS and nav and not portal:
+        # wenige Stellen, aber eine Liste mit Seitenzahlen: hier blättern statt weiterzuspringen (Siemens, 6 je Seite)
+        if len(jobs) < FEW_JOBS and nav and not portal and not (jobs and PA.link_paging(page.url, _links(page))):
             target = nav[0]
             try:
                 _load(page, target)
@@ -779,8 +877,28 @@ def generic_browser(company, url, browser: Browser):
                     jobs, final = more, page.url
             except Exception:  # noqa: BLE001
                 pass
-        if len(jobs) >= 5 and not portal:
-            _follow_pages(page, company, jobs)
+        if not portal:
+            # 1. die Schnittstelle der Seite, mit allen Folgeseiten (Eightfold, Phenom, eigene Portale)
+            api = PA.phenom_jobs(page, company, _links(page), _api_job, parse_date) \
+                or PA.api_jobs(page, company, captured, _links(page), _api_job, parse_date)
+            if len(api) > len(jobs):
+                jobs = api
+            elif len(jobs) >= 3:
+                # 2. fertiges HTML: 100 Einträge je Seite, dann über den Seitenparameter blättern, sonst "weiter"
+                list_url, enlarged, links = page.url, False, _links(page)
+                paging = PA.link_paging(page.url, links)
+                big = PA.size_variant(page.url, links)
+                if big:
+                    try:
+                        _load_light(page, big)
+                        more, _ = _extract(page, company, big)
+                        if len(more) > len(jobs):
+                            jobs.update(more)
+                            list_url, enlarged = big, True
+                    except Exception:  # noqa: BLE001
+                        pass
+                if not _page_by_param(page, company, jobs, list_url, enlarged, paging) and len(jobs) >= 5:
+                    _follow_pages(page, company, jobs)
         if not jobs and not portal:
             body = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
             if NO_JOBS.search(body):
@@ -805,21 +923,59 @@ NEXT_PAGE_JS = """() => {
 MAX_PAGES = 25
 
 
+# Knopf "Weiter" ohne Link: Listen, die per JavaScript blättern (jobs.sap.com: "Als Nächstes")
+NEXT_BUTTON_JS = """() => {
+  const ok = /^(weiter|nächste( seite)?|als nächstes|next( page)?|›|»|>)$/i;
+  for (const b of document.querySelectorAll('button, [role="button"], a:not([href]), a[href="#"], a[href^="javascript"]')) {
+    const t = (b.innerText || '').trim() || (b.getAttribute('aria-label') || '').trim() || (b.title || '').trim();
+    if (!ok.test(t) && !/^(nächste seite|next page|go to next page|zur nächsten seite)$/i.test(b.getAttribute('aria-label') || '')) continue;
+    if (b.disabled || b.getAttribute('aria-disabled') === 'true' || /(^|\\s)(is-)?disabled(\\s|$)/i.test(b.className)) continue;
+    const r = b.getBoundingClientRect(); if (!r.width || !r.height) continue;
+    b.click(); return true;  // per Skript: ein Cookie-Hinweis darüber stört so nicht
+  }
+  return false;
+}"""
+
+
+def _click_next(page) -> bool:
+    try:
+        if not page.evaluate(NEXT_BUTTON_JS):
+            return False
+        try:
+            page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:  # noqa: BLE001
+            pass
+        page.wait_for_timeout(800)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _follow_pages(page, company, jobs: dict, max_pages: int = MAX_PAGES):
-    """Seitenweise Stellenlisten bis zum Ende lesen (höchstens max_pages Folgeseiten, nur auf derselben Domain).
-    Hört auf, sobald eine Seite keine neuen Stellen bringt."""
-    seen = {page.url.split("#")[0]}
-    for _ in range(max_pages):
+    """Seitenweise Stellenlisten bis zum Ende lesen: über Links "Weiter" (nur auf derselben Domain) oder, ohne Link,
+    über einen Knopf "Weiter". Hört nach PA.PAGING_SECONDS auf und sobald eine Seite keine neuen Stellen bringt."""
+    seen, until = {page.url.split("#")[0]}, time.monotonic() + PA.PAGING_SECONDS
+    for _ in range(PA.MAX_REQUESTS):
+        if time.monotonic() > until:
+            return
         try:
             nxt = (page.evaluate(NEXT_PAGE_JS) or "").split("#")[0]
         except Exception:  # noqa: BLE001
             return
-        if not nxt.startswith("http") or nxt in seen or urlparse(nxt).netloc != urlparse(page.url).netloc:
+        url = page.url
+        if nxt.startswith("http") and urlparse(nxt).netloc == urlparse(page.url).netloc:
+            if nxt in seen or len(seen) > max_pages:
+                return
+            seen.add(nxt)
+            try:
+                _load(page, nxt)
+            except Exception:  # noqa: BLE001
+                return
+            url = nxt
+        elif not _click_next(page):
             return
-        seen.add(nxt)
         try:
-            _load(page, nxt)
-            more, _ = _extract(page, company, nxt)
+            more, _ = _extract(page, company, url)
         except Exception:  # noqa: BLE001
             return
         new = {k: v for k, v in more.items() if k not in jobs}
@@ -1019,7 +1175,9 @@ def _read_url(company: str, url: str, browser: Browser):
     original, sniffed = url, False
     if kind == "browser" and not forced and sniff(url) == "successfactors":
         p = urlparse(url)
-        kind, url, sniffed = "successfactors", f"{p.scheme}://{p.netloc}/search/?q=&locationsearch=", True
+        # eine schon gefilterte Suche (?locationsearch=Germany) bleibt, wie sie ist
+        search = url if p.path.startswith("/search") else f"{p.scheme}://{p.netloc}/search/?q=&locationsearch="
+        kind, url, sniffed = "successfactors", search, True
     notes, final = [], url
     _early.flag = False
     if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday", "capgemini"):
