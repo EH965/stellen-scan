@@ -2232,6 +2232,8 @@ def known_for_early_stop(d: DB, employers: dict):
 
 SLUMP_MIN = 20      # ab so vielen Stellen bei der letzten Lesung wird ein Einbruch geprüft
 SLUMP_SHARE = 0.4   # weniger als dieser Anteil der letzten Lesung gilt als Einbruch
+JUMP_MIN = 5        # Sprung: so viele Stellen einer Firma auf einmal erstmals gesehen ...
+JUMP_SHARE = 0.3    # ... und mehr als dieser Anteil ihrer Stellen: Leser liest mehr, keine Einstellungswelle
 
 
 def slump(e: dict, n: int) -> bool:
@@ -2828,7 +2830,7 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
                                                      f"&first_seen=lt.{quote(last, safe='')}")
                     if "arbeitsagentur.de" not in (r.get("url") or "")}
 
-    candidates = []  # (Job, still) – still: speichern, aber nicht melden
+    candidates = []  # (Job, still, Ort der Firma, Firmen-ID) – still: speichern, aber nicht melden
     for l in links:
         e = employers.get(l["employer_id"])
         res = pages.get(l.get("url"))
@@ -2840,25 +2842,38 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
         silent = last is None or never_read or moved or l["created_at"] > last or (l.get("updated_at") or "") > last
         for j in res[0]:
             if j.title and j.url:
-                candidates.append((j, silent, e.get("city")))
+                candidates.append((j, silent, e.get("city"), e["id"]))
     for j in aa_jobs:
-        candidates.append((j, False, None))
+        candidates.append((j, False, None, None))
 
     # Neu ist nur, was seit der letzten Prüfung erstmals aufgetaucht ist. Stellen, die damals schon da waren, aber
     # nicht geprüft wurden (die KI prüft je Scan nur eine begrenzte Zahl), werden still gespeichert, nicht gemeldet.
     seen_before = set()
     if last:
         since = datetime.fromisoformat(last)
-        open_urls = {j.url for j, _s, _c in candidates if j.url and j.url not in known}
+        open_urls = {j.url for j, _s, _c, _e in candidates if j.url and j.url not in known}
         for r in get_in(d, "postings", "url", open_urls, "url,first_seen"):
             if r.get("first_seen") and datetime.fromisoformat(r["first_seen"]) < since:
                 seen_before.add(r["url"])
 
+    # Sprung: Taucht bei einer Firma auf einmal ein großer Teil ihrer Stellen erstmals auf, liest der Leser meist nur
+    # mehr als vorher (ganze Liste statt erster Seite, Seite zum ersten Mal gelesen). Diese Stellen sind längst offen:
+    # still speichern, nicht als neu melden.
+    total, fresh = {}, {}
+    for j, _s, _c, eid in candidates:
+        if eid is not None:
+            total[eid] = total.get(eid, 0) + 1
+            if j.url not in known and j.url not in seen_before:
+                fresh[eid] = fresh.get(eid, 0) + 1
+    jump = {eid for eid, n in fresh.items() if n >= JUMP_MIN and n > JUMP_SHARE * total[eid]}
+    if jump:
+        print(f"  Sprung bei {len(jump)} Firmen: {sum(fresh[e] for e in jump)} Stellen still gespeichert")
+
     hits, quiet = [], []
-    for j, silent, city in candidates:
+    for j, silent, city, eid in candidates:
         if j.url in known:
             continue
-        silent = silent or j.url in seen_before
+        silent = silent or j.url in seen_before or eid in jump
         c = classify(j, profile, places, city)
         if not c:
             continue
