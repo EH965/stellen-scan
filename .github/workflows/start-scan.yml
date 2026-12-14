@@ -3,7 +3,7 @@ name: Startscan (Webseite)
 # Arbeitet wartende Unternehmensscans aus der Webseite ab.
 # Die Webseite startet diesen Workflow direkt (GITHUB_DISPATCH_TOKEN); der Zeitplan alle drei Stunden fängt auf,
 # was liegen bleibt (etwa wenn der Start über GitHub einmal fehlschlägt). Ohne wartenden Scan endet er nach einer
-# Minute, Browser und Pakete werden nur installiert, wenn es Arbeit gibt.
+# Minute. Der Startscan liest keine Seiten live (nur Bestand und Jobbörse), braucht also keinen Browser.
 on:
   workflow_dispatch:
     inputs:
@@ -20,8 +20,8 @@ concurrency:
 jobs:
   start:
     runs-on: ubuntu-latest
-    # Ein Startscan dauert 15 bis 20 Minuten, mit Installation etwas mehr
-    timeout-minutes: 50
+    # Ergebnis nach etwa ein bis zwei Minuten, danach im Hintergrund noch einige Minuten Firmen nachsuchen
+    timeout-minutes: 30
     env:
       SAAS_SUPABASE_URL: ${{ secrets.SAAS_SUPABASE_URL }}
       SAAS_SUPABASE_SERVICE_KEY: ${{ secrets.SAAS_SUPABASE_SERVICE_KEY }}
@@ -40,9 +40,6 @@ jobs:
         id: pending
         if: ${{ !inputs.scan_id }}
         run: python scan/saas.py pending
-      - name: Browser installieren
-        if: ${{ inputs.scan_id || steps.pending.outputs.start != '0' }}
-        run: python -m playwright install --with-deps chromium
       - name: Startscan
         if: ${{ inputs.scan_id || steps.pending.outputs.start != '0' }}
         run: |

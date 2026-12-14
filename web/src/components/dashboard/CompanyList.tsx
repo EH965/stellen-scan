@@ -58,7 +58,7 @@ function prettyUrl(url: string) {
 function careersText(r: CompanyRow) {
   if (r.careers_status === 'searching') return 'Karriereseite wird gesucht …';
   if (r.careers_status === 'checking') return 'Zugriff wird geprüft …';
-  if (r.careers_status === 'queued') return 'Wartet';
+  if (r.careers_status === 'queued') return r.careers_note || 'Wartet';
   if (r.careers_status === 'missing') return r.careers_note || 'Keine Karriereseite gefunden';
   return null;
 }

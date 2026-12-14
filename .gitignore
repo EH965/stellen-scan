@@ -11,3 +11,4 @@ node_modules/
 scan/out/
 web/public/vendor/
 pruefliste_*.csv
+fehlende_firmen_spaeter.csv

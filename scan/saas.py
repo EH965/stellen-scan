@@ -331,9 +331,8 @@ def classify_postings(d: DB, jobs: list) -> dict[str, str]:
     alle Nutzer. Gibt url -> Feld zurück; fehlt eine URL, ist die Einordnung gescheitert."""
     jobs = list({j.url: j for j in jobs}.values())
     known = {}
-    if not DRY:
-        for r in get_in(d, "postings", "url", [j.url for j in jobs], "url,field", "&field=not.is.null"):
-            known[r["url"]] = r["field"]
+    for r in get_in(d, "postings", "url", [j.url for j in jobs], "url,field", "&field=not.is.null"):
+        known[r["url"]] = r["field"]
     todo = [j for j in jobs if j.url not in known]
     if not todo or not ai.enabled():
         return known
@@ -349,7 +348,7 @@ def classify_postings(d: DB, jobs: list) -> dict[str, str]:
         print(f"  Einordnen in Felder übersprungen: {err}")
         return {}
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=10) as ex:
         results = list(ex.map(run, chunks))
     rows, t = [], now().isoformat()
     for chunk, fields in zip(chunks, results):
@@ -373,22 +372,21 @@ def ensure_fields(d: DB, uid: str, profile: dict):
     except Exception as e:  # noqa: BLE001
         print(f"  Berufsfelder übersprungen: {e}")
         return
-    print(f"  Berufsfelder: {', '.join(profile['fields'])}")
+    print(f"  Berufsfelder: {len(profile['fields'])}")  # Protokolle sind öffentlich: keine Profilangaben
     if profile["fields"] and not DRY:
         d.patch("search_profiles", f"user_id=eq.{uid}", {"fields": profile["fields"]})
 
 
-def read_details(d: DB, jobs: list) -> dict[str, dict]:
+def read_details(d: DB, jobs: list, fetch: bool = True) -> dict[str, dict]:
     """Anzeigentext der Kandidaten lesen und daraus verlangte Jahre und einen Satz zur Tätigkeit ziehen. Einmal je
     Stelle für alle Nutzer, gespeichert in postings; unlesbare Seiten werden auch vermerkt und nicht erneut
     versucht. Gibt url -> {years, summary} zurück (nur für Stellen mit Ergebnis)."""
     jobs = list({j.url: j for j in jobs}.values())
     known: dict[str, dict] = {}
-    if not DRY:
-        for r in get_in(d, "postings", "url", [j.url for j in jobs], "url,req_years,summary", "&details_at=not.is.null"):
-            known[r["url"]] = {"years": r["req_years"], "summary": r["summary"]}
+    for r in get_in(d, "postings", "url", [j.url for j in jobs], "url,req_years,summary", "&details_at=not.is.null"):
+        known[r["url"]] = {"years": r["req_years"], "summary": r["summary"]}
     todo = [j for j in jobs if j.url not in known]
-    if not todo or not ai.enabled():
+    if not todo or not ai.enabled() or not fetch:  # fetch=False: Startscan, nichts live lesen
         return known
 
     def text(j):
@@ -600,7 +598,8 @@ def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
     return [h for h in hits if id(h) not in ids]
 
 
-def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, stats: dict | None = None) -> list:
+def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, stats: dict | None = None,
+          fetch: bool = True) -> list:
     """cands: (Job, score, Hinweis) nach den harten Filtern (Ort, Erfahrungsstufe, Ausschlusswörter, Vermittler).
     Die KI entscheidet je Stelle, ob sich die Person darauf bewerben würde: nach der Art der Arbeit, nicht nach
     Wörtern im Titel ("UAV Systems Engineer - Propulsion" passt zu "Entwicklungsingenieur"). Urteile werden je
@@ -656,7 +655,7 @@ def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, s
     # ohne KI weg. Mit einem Satz aus der Anzeige prüft die KI auch Treffer über Titel und Feld, denn der Titel kann
     # täuschen ("Systems Engineer" in der Funktechnik). Ohne lesbaren Text bleiben die ohne KI drin: über den Titel
     # allein urteilt die KI hier nur zufällig anders.
-    info = read_details(d, [h[0] for h in near + sure])
+    info = read_details(d, [h[0] for h in near + sure], fetch)
     levels = profile.get("experience_levels")
     too_senior, ask, sure_ids = 0, [], {id(h) for h in sure}
     for h in near + sure:
@@ -689,7 +688,7 @@ def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, s
         print(f"  KI-Prüfung übersprungen: {err}")
         return None
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=10) as ex:
         results = list(ex.map(check, chunks))
     failed = 0
     for chunk, fits in zip(chunks, results):
@@ -972,12 +971,18 @@ def aa_for_profile(profile: dict, days=None, pages=1):
 
 # ---------------------------------------------------------------- Mail
 
+def mask_mail(addr: str) -> str:
+    """Für Protokolle (das Projekt ist öffentlich, die Protokolle der Läufe auch): a***@domain.de."""
+    user, _, dom = (addr or "").partition("@")
+    return f"{user[:1]}***@{dom}" if dom else "***"
+
+
 def send_mail(to: str, subject: str, body: str):
     if DRY:
         out = Path("out")
         out.mkdir(exist_ok=True)
         (out / f"mail-{re.sub(r'[^a-z0-9]+', '-', to.lower())}.html").write_text(body, encoding="utf-8")
-        print(f"  [Testlauf] Mail an {to}: {subject}")
+        print(f"  [Testlauf] Mail an {mask_mail(to)}: {subject}")
         return
     key = os.environ.get("RESEND_API_KEY")
     if not key:
@@ -985,7 +990,7 @@ def send_mail(to: str, subject: str, body: str):
         return
     r = requests.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {key}"},
                       json={"from": MAIL_FROM, "to": [to], "subject": subject, "html": body}, timeout=60)
-    print(f"  Mail an {to}: {r.status_code}")
+    print(f"  Mail an {mask_mail(to)}: {r.status_code}")
     if not r.ok:
         print(f"  Mail-Fehler: {r.text[:200]}")
 
@@ -1351,7 +1356,7 @@ def stored_employers(d: DB, profile: dict, center: tuple, radius: int) -> dict:
     passendem Titel oder Berufsfeld hatten. Unabhängig von Branchen: so findet der Startscan für jeden Beruf, was
     schon in der Datenbank liegt, und muss diese Seiten nicht noch einmal lesen."""
     patterns, fields = search_patterns(profile), profile.get("fields") or []
-    if DRY or not (patterns or fields):
+    if not (patterns or fields):
         return {}
     since = (now() - timedelta(days=STORED_DAYS)).isoformat()
     try:
@@ -1488,13 +1493,17 @@ class LiveList:
             e = emps.get(k)
             if not e or e["id"] in self.manual or e["id"] in {r["employer"]["id"] for r in self.rows.values()}:
                 continue
+            real = is_real_careers(e.get("careers_url"))  # im Bestand: der tägliche Abruf liest sie
             self.rows[k] = {"employer": e, "km": f.get("km"), "via": via, "hint": f.get("careers_url"),
-                            "website": f.get("website") or e.get("website")}
+                            "website": f.get("website") or e.get("website"),
+                            "ok": real, "url": e["careers_url"] if real else None}
             locked = self.free and self.visible >= FREE_EMPLOYERS
             self.visible += not locked
             links.append({"user_id": self.uid, "employer_id": e["id"], "origin": "scan", "active": True,
-                          "distance_km": f.get("km"), "careers_status": "queued", "found_via": via,
-                          "updated_at": now().isoformat(), "locked": locked})
+                          "distance_km": f.get("km"), "careers_status": "ok" if real else "queued",
+                          "careers_url": e["careers_url"] if real else None,
+                          "careers_note": None if real else "Karriereseite wird im Hintergrund gesucht",
+                          "found_via": via, "updated_at": now().isoformat(), "locked": locked})
         if not DRY:
             # in kleinen Gruppen, damit die Liste im Dashboard sichtbar wächst
             for i in range(0, len(links), 20):
@@ -1540,6 +1549,110 @@ def merge_same_careers(d: DB, uid: str, live: "LiveList") -> int:
     return len(drop)
 
 
+def recheck_hits(d: DB, uid: str, profile: dict, hits: list):
+    """Teil 2 des Startscans: Anzeigentexte der Treffer lesen, die noch niemand gelesen hat (einmal je Stelle für alle).
+    Verlangt eine Stelle mehr Berufsjahre, als die Person gewählt hat, verschwindet sie wieder aus der Liste, wie es
+    die Prüfung mit Anzeigentext gleich getan hätte."""
+    info = read_details(d, [h[0] for h in hits])
+    levels = profile.get("experience_levels")
+    drop = [h[0] for h in hits if not years_ok((info.get(h[0].url) or {}).get("years"), levels)]
+    if drop and not DRY:
+        t = now().isoformat()
+        d.upsert("posting_verdicts", [{"user_id": uid, "posting_url": j.url, "fits": False, "checked_at": t,
+                                       "reason": f"verlangt {info[j.url]['years']} Jahre"} for j in drop],
+                 "user_id,posting_url")
+        for j in drop:
+            d.delete("user_postings", f"user_id=eq.{uid}&posting_url=eq.{quote(j.url, safe='')}"
+                                      f"&origin=eq.startscan&status=in.(neu,gesehen)")
+    print(f"  Hintergrund: {len(drop)} Treffer verlangen laut Anzeige mehr Erfahrung, entfernt")
+
+
+def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, later: list, max_emp: int):
+    """Teil 2 des Startscans, nachdem die Person ihr Ergebnis hat: Firmen der KI-Recherche übernehmen und für Firmen
+    ohne bekannte Karriereseite die Seite suchen. Stellen werden hier nicht gelesen: was gefunden wird, steht danach im
+    Bestand, der nächste tägliche Abruf liest es und der nächste regelmäßige Lauf schickt neue passende Stellen."""
+    t0 = time.time()
+    for job in jobs:
+        try:
+            extra = screen(profile, job.result(timeout=600))
+            before = set(live.rows)
+            live.add(extra, "ki", limit=max_emp - len(live.rows))
+            later += [k for k in live.rows if k not in before and not live.rows[k].get("ok")]
+        except Exception as ex:  # noqa: BLE001
+            print(f"  KI-Recherche übersprungen: {ex}")
+    print(f"  Hintergrund: {len(later)} Firmen ohne bekannte Karriereseite ({time.time() - t0:.0f}s)")
+    need_ai, lock = [], threading.Lock()
+    queued = "Wird beim nächsten täglichen Abruf gelesen"
+
+    def handle(key):
+        r = live.rows[key]
+        e = r["employer"]
+        live.set(key, careers_status="searching")
+        res = resolve_careers({"name": e["name"], "website": r["website"], "logo_url": e.get("logo_url"),
+                               "careers_url": r["hint"] or e.get("careers_url")})
+        r["res"] = res
+        r["url"], r["ok"] = res["careers_url"], res["ok"]
+        emp_update = {k: v for k, v in (("website", res["website"]), ("logo_url", res["logo_url"])) if v and not e.get(k)}
+        if res["need_ai"] and ai.enabled():
+            with lock:
+                need_ai.append(key)
+        else:
+            status = "ok" if res["ok"] else ("error" if res["careers_url"] else "missing")
+            live.set(key, careers_status=status, careers_url=res["careers_url"],
+                     careers_note=queued if res["ok"] else
+                     (res["note"] or ("Keine Karriereseite gefunden" if status == "missing" else None)))
+            if res["ok"] and not is_real_careers(e.get("careers_url")):
+                emp_update["careers_url"] = res["careers_url"]
+        if emp_update and not DRY:
+            d.patch("employers", f"id=eq.{e['id']}", emp_update)
+
+    def safe_handle(key):
+        try:  # eine kaputte Adresse darf nicht alles abbrechen: nur diese Firma fällt aus
+            handle(key)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  Karriereseite von {live.rows[key]['employer'].get('name')}: Fehler {ex}")
+            live.set(key, careers_status="error", careers_note="Karriereseite konnte nicht geprüft werden")
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        list(ex.map(safe_handle, later))
+
+    lookup, rest = need_ai[:MAX_AI_LOOKUPS], need_ai[MAX_AI_LOOKUPS:]
+
+    def ai_batch(batch):
+        try:
+            found_pages = ai.find_career_pages(
+                [{"key": k, "name": live.rows[k]["employer"]["name"], "city": live.rows[k]["employer"].get("city"),
+                  "website": live.rows[k]["res"]["website"]} for k in batch], profile["location"])
+        except Exception as ex:  # noqa: BLE001
+            print(f"  KI-Suche fehlgeschlagen: {ex}")
+            found_pages = {}
+        for k in batch:
+            hit = found_pages.get(k) or {}
+            url, e = D.board_root(hit.get("careers_url")), live.rows[k]["employer"]
+            if url and D.not_careers(url):
+                url = None
+            if not url:
+                live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
+                continue
+            ok, note = D.check_careers(url)
+            live.rows[k]["url"], live.rows[k]["ok"] = url, ok
+            live.set(k, careers_status="ok" if ok else "error", careers_url=url,
+                     careers_note=queued if ok else (note or None))
+            if ok and not DRY:
+                upd = {"careers_url": url}
+                if hit.get("website") and not e.get("website"):
+                    upd["website"] = hit["website"]
+                d.patch("employers", f"id=eq.{e['id']}", upd)
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        list(ex.map(ai_batch, [lookup[i:i + 4] for i in range(0, len(lookup), 4)]))
+    for k in rest:
+        live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
+    found = sum(1 for k in later if live.rows[k].get("ok"))
+    print(f"  Hintergrund: {found} von {len(later)} Karriereseiten gefunden, im Bestand für den täglichen Abruf "
+          f"({time.time() - t0:.0f}s)")
+
+
 def start_scan(d: DB, scan: dict):
     sid, uid = scan["id"], scan["user_id"]
     print(f"Startscan {sid} für {uid}")
@@ -1572,7 +1685,7 @@ def start_scan(d: DB, scan: dict):
                 profile |= {"role_variants": plan["titles"], "search_terms": plan["terms"],
                             "employer_types": plan["employer_types"]}
                 print(f"  Ähnliche Jobtitel: {', '.join(plan['titles'])}")
-                print(f"  Suchbegriffe: {', '.join(plan['terms'])}")
+                print(f"  Suchbegriffe: {len(plan['terms'])}")
                 print(f"  Arbeitgeberarten: {'; '.join(plan['employer_types'])}")
                 if not DRY:
                     d.patch("search_profiles", f"user_id=eq.{uid}", {
@@ -1586,7 +1699,7 @@ def start_scan(d: DB, scan: dict):
         # Orte mit halb so vielen Websuchen, damit ein Startscan mit 3 Orten höchstens etwa doppelt so viel kostet.
         sites = [x for x in profile_sites(profile) if x["center"]]
         if len(sites) > 1:
-            print(f"  Suchorte: {', '.join(x['name'] for x in sites)}")
+            print(f"  Suchorte: {len(sites)}")
         max_emp = MAX_EMPLOYERS + 100 * (len(sites) - 1) if sites else MAX_EMPLOYERS
         bg = ThreadPoolExecutor(max_workers=2)
         research_jobs, role_jobs = [], []
@@ -1597,7 +1710,7 @@ def start_scan(d: DB, scan: dict):
                 small = [i for i in industries if DRY or not catalog_covered(d, i + NICHE, c, radius)]
                 boards = [i for i in industries if DRY or not catalog_covered(d, i + ATS, c, radius)]
                 if todo or small or boards:
-                    print(f"  Neue Recherche ({site['name']}) für: "
+                    print(f"  Neue Recherche (Suchort {n + 1}) für: "
                           f"{', '.join(todo + [i + NICHE for i in small] + [i + ATS for i in boards])}")
                     research_jobs.append(bg.submit(research_catalog, d, todo, sp, c, radius, [], small, boards,
                                                    int(RESEARCH_SEARCHES * share)))
@@ -1644,148 +1757,39 @@ def start_scan(d: DB, scan: dict):
         print(f"  Arbeitsagentur: {len(found)} Firmen, {len(aa_keep)} passen")
         live.add(aa_keep, "arbeitsagentur", limit=max_emp - reserve - len(live.rows))
 
-        for job in research_jobs:
-            update_scan(d, sid, phase="KI recherchiert weitere Arbeitgeber")
-            try:
-                extra = job.result(timeout=600)
-                live.add(screen(profile, extra), "ki", limit=max_emp - len(live.rows))
-            except Exception as ex:  # noqa: BLE001
-                print(f"  KI-Recherche übersprungen: {ex}")
-        for job in role_jobs:
-            update_scan(d, sid, phase="KI recherchiert weitere Arbeitgeber")
-            try:
-                extra = screen(profile, job.result(timeout=600))
-                print(f"  Recherche nach Arbeitgeberarten: {len(extra)} Firmen passen")
-                live.add(extra, "ki", limit=max_emp - len(live.rows))
-            except Exception as ex:  # noqa: BLE001
-                print(f"  Recherche nach Arbeitgeberarten übersprungen: {ex}")
-        bg.shutdown(wait=False)
+        # Die KI-Recherche (Websuche, dauert Minuten) läuft weiter; ihre Firmen übernimmt Teil 2 nach dem Ergebnis.
         print(f"  {len(live.rows)} Firmen ({time.time() - t0:.0f}s)")
 
-        # 2 Karriereseiten finden und prüfen
+        # 2 Karriereseiten: nur, was unser Bestand schon kennt. Im Startscan wird keine Seite live gelesen (die Person
+        #   soll in etwa einer Minute ihr Ergebnis sehen; gelesen wird nur im täglichen Abruf). Firmen ohne bekannte
+        #   Karriereseite sucht Teil 2 nach dem Ergebnis im Hintergrund; der nächste tägliche Abruf liest sie dann.
         keys = list(live.rows)
-        update_scan(d, sid, step=2, phase=PHASES[2], pages_total=len(keys), pages_read=0)
-        done = 0
-        need_ai = []
-        lock = threading.Lock()
-
-        def handle(key):
-            nonlocal done
-            r = live.rows[key]
-            e = r["employer"]
-            live.set(key, careers_status="searching")
-            if read_recently(e) and (not r["hint"] or D.board_root(r["hint"]) == e["careers_url"]):
-                # in den letzten Stunden fehlerfrei gelesen: die Seite gibt es, keine neue Prüfung
-                res = {"website": r["website"] or e.get("website"), "logo_url": e.get("logo_url"),
-                       "careers_url": e["careers_url"], "ok": True, "note": "", "need_ai": False}
-            else:
-                res = resolve_careers({"name": e["name"], "website": r["website"], "logo_url": e.get("logo_url"),
-                                       "careers_url": r["hint"] or e.get("careers_url")})
-            r["res"] = res
-            r["url"], r["ok"] = res["careers_url"], res["ok"]
-            emp_update = {k: v for k, v in (("website", res["website"]), ("logo_url", res["logo_url"])) if v and not e.get(k)}
-            if res["need_ai"] and ai.enabled():
-                with lock:
-                    need_ai.append(key)
-            else:
-                status = "ok" if res["ok"] else ("error" if res["careers_url"] else "missing")
-                live.set(key, careers_status=status, careers_url=res["careers_url"],
-                         careers_note=res["note"] or ("Keine Karriereseite gefunden" if status == "missing" else None))
-                if res["ok"] and not is_real_careers(e.get("careers_url")):
-                    emp_update["careers_url"] = res["careers_url"]
-                with lock:
-                    done += 1
-                    if done % 3 == 0:
-                        update_scan(d, sid, pages_read=done)
-            if emp_update and not DRY:
-                d.patch("employers", f"id=eq.{e['id']}", emp_update)
-
-        def safe_handle(key):
-            # eine kaputte Adresse darf nicht den ganzen Scan abbrechen: nur diese Firma fällt aus
-            try:
-                handle(key)
-            except Exception as ex:  # noqa: BLE001
-                nonlocal done
-                print(f"  Karriereseite von {live.rows[key]['employer'].get('name')}: Fehler {ex}")
-                live.set(key, careers_status="error", careers_note="Karriereseite konnte nicht geprüft werden")
-                with lock:
-                    done += 1
-
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            list(ex.map(safe_handle, keys))
-
-        if need_ai:
-            update_scan(d, sid, phase="KI sucht fehlende Karriereseiten")
-            lookup, rest = need_ai[:MAX_AI_LOOKUPS], need_ai[MAX_AI_LOOKUPS:]
-            batches = [lookup[i:i + 4] for i in range(0, len(lookup), 4)]  # kleine Gruppen: gründlichere Suche
-
-            def ai_batch(batch):
-                nonlocal done
-                try:
-                    found_pages = ai.find_career_pages(
-                        [{"key": k, "name": live.rows[k]["employer"]["name"], "city": live.rows[k]["employer"].get("city"),
-                          "website": live.rows[k]["res"]["website"]} for k in batch], profile["location"])
-                except Exception as ex:  # noqa: BLE001
-                    print(f"  KI-Suche fehlgeschlagen: {ex}")
-                    found_pages = {}
-                for k in batch:
-                    hit = found_pages.get(k) or {}
-                    url, e = D.board_root(hit.get("careers_url")), live.rows[k]["employer"]
-                    if url and D.not_careers(url):
-                        url = None
-                    if url:
-                        live.set(k, careers_status="checking", careers_url=url)
-                        ok, note = D.check_careers(url)
-                        live.rows[k]["url"], live.rows[k]["ok"] = url, ok
-                        live.set(k, careers_status="ok" if ok else "error", careers_note=note or None)
-                        if ok and not DRY:
-                            upd = {"careers_url": url}
-                            if hit.get("website") and not e.get("website"):
-                                upd["website"] = hit["website"]
-                            if not e.get("logo_url") and (hit.get("website") or live.rows[k]["res"]["website"]):
-                                upd["logo_url"] = D.inspect_site(hit.get("website") or live.rows[k]["res"]["website"]).get("logo")
-                            d.patch("employers", f"id=eq.{e['id']}", upd)
-                    else:
-                        live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
-                    with lock:
-                        done += 1
-                update_scan(d, sid, pages_read=done)
-
-            with ThreadPoolExecutor(max_workers=3) as ex:
-                list(ex.map(ai_batch, batches))
-            for k in rest:
-                live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
-        update_scan(d, sid, pages_read=len(keys))
+        later = [k for k in keys if not live.rows[k].get("ok")]
+        update_scan(d, sid, step=2, phase=PHASES[2], pages_total=len(keys), pages_read=len(keys))
         merged = merge_same_careers(d, uid, live)
-        print(f"  Karriereseiten geprüft, {merged} doppelte Firmen zusammengefasst ({time.time() - t0:.0f}s)")
+        print(f"  {len(keys) - len(later)} Firmen mit bekannter Karriereseite, {len(later)} für den Hintergrund, "
+              f"{merged} doppelte zusammengefasst ({time.time() - t0:.0f}s)")
 
-        # 3 Stellen lesen
+        # 3 Stellen aus der Datenbank: letzte Lesung des täglichen Abrufs
         if not DRY:
             mine = d.get("user_employers", f"select=employer_id,careers_url,careers_status,employers(id,name,city,careers_url,website,size,crawler_status,crawler_checked_at,crawler_count)"
                                             f"&user_id=eq.{uid}&active=eq.true")
         else:
-            mine = [{"employer_id": r["employer"]["id"], "careers_url": (r.get("res") or {}).get("careers_url"),
-                     "careers_status": "ok" if (r.get("res") or {}).get("ok") else "missing", "employers": r["employer"]}
+            mine = [{"employer_id": r["employer"]["id"], "careers_url": r.get("url"),
+                     "careers_status": "ok" if r.get("ok") else "queued", "employers": r["employer"]}
                     for r in live.rows.values()]
         readable = [m for m in mine if m["careers_status"] == "ok" and m.get("careers_url")]
         by_norm = {norm_name(m["employers"]["name"]): {**m["employers"], "careers_url": m.get("careers_url")
                                                         if m["careers_status"] == "ok" else m["employers"].get("careers_url")}
                    for m in mine}
-        # Firmen ohne lesbare Karriereseite (fehlt, blockt einfache Abrufe, lädt nur per JavaScript): ihre Stellen
-        # aus der Jobbörse, gesucht nach dem Firmennamen. So fehlen Siemens, Infineon & Co. nicht ganz.
-        via_aa = {aa_search_url(m["employers"]["name"], m["employers"].get("city")): m
-                  for m in mine if m not in readable and m["employers"].get("name")}
-        city_of = {m["careers_url"]: m["employers"].get("city") for m in readable}
-        eid_of = {m["careers_url"]: m["employer_id"] for m in readable}
-        for url, m in via_aa.items():
-            city_of[url], eid_of[url] = m["employers"].get("city"), m["employer_id"]
-        # Zähler über alles, was gelesen wird (auch Jobbörse je Firma): sonst steht "140 von 140", während noch gelesen wird
-        n_read = len(readable) + len(via_aa)
-        update_scan(d, sid, step=3, phase=PHASES[3], pages_total=n_read, pages_read=0)
+        known = [m for m in readable if m["employers"].get("crawler_checked_at")
+                 and m["careers_url"] == m["employers"].get("careers_url")]
+        city_of = {m["careers_url"]: m["employers"].get("city") for m in known}
+        update_scan(d, sid, step=3, phase=PHASES[3], pages_total=len(known), pages_read=0)
         free = not premium(d, uid)
         feed = HitFeed(d, uid, profile, free)
 
-        # Stellen der Jobbörse sind schon da: sofort auswählen und zeigen, dann je Schub gelesener Karriereseiten
+        # Stellen der Jobbörse sind schon da: sofort auswählen und zeigen
         rows, cands = [], []
         for j in aa_jobs:
             e = by_norm.get(norm_name(j.company))
@@ -1798,79 +1802,37 @@ def start_scan(d: DB, scan: dict):
         feed.add(rows, cands)
         update_scan(d, sid, postings_found=len(feed.hits))
 
-        def on_batch(batch: dict, store: bool = True):
-            rows, cands = [], []
+        def on_batch(batch: dict):
+            cands = []
             for url, (jobs, _kind, _errs) in batch.items():
                 for j in jobs:
-                    if not j.title or not j.url:
-                        continue
-                    if store:  # Stellen aus dem Seitenspeicher nicht neu speichern: last_seen bliebe sonst falsch
-                        rows.append(posting_row(j, eid_of.get(url)))
-                    c = classify(j, profile, places, city_of.get(url))
-                    if c:
-                        cands.append((j, *c))
-            feed.add(rows, cands)
+                    if j.title and j.url:
+                        c = classify(j, profile, places, city_of.get(url))
+                        if c:
+                            cands.append((j, *c))
+            feed.add([], cands)
             update_scan(d, sid, postings_found=len(feed.hits))
 
-        # Seitenspeicher: Karriereseiten, die in den letzten FRESH_HOURS Stunden gelesen wurden (zentraler Abruf,
-        # andere Nutzer), kommen aus der Datenbank. Nur der Rest wird jetzt gelesen.
-        recent = [m for m in readable if read_recently(m["employers"], m["careers_url"])]
-        stored = cached_jobs(d, [m["employers"] for m in recent]) if recent and not DRY else {}
-        # Sicherung: liefert der Speicher deutlich weniger, als beim Lesen gezählt wurde (Stellen hängen an einem
-        # doppelten Firmeneintrag), wird die Seite doch gelesen
-        cached = {m["careers_url"]: (stored.get(m["careers_url"], []), "gespeichert", []) for m in recent
-                  if len(stored.get(m["careers_url"]) or []) >= 0.8 * (m["employers"].get("crawler_count") or 0)}
-        items = list(cached.items())
-        for i in range(0, len(items), 15):
-            on_batch(dict(items[i:i + 15]), store=False)
-            update_scan(d, sid, pages_read=min(i + 15, len(items)))
-        if cached:
-            print(f"  {len(cached)} Karriereseiten aus dem Speicher ({sum(len(v[0]) for v in cached.values())} Stellen, "
-                  f"{time.time() - t0:.0f}s)")
-        sources.KNOWN.clear()  # der Startscan braucht alle Stellen, kein früher Abbruch
-        pages = read_pages([(m["careers_url"], m["employers"]["name"]) for m in readable if m["careers_url"] not in cached]
-                           + [(url, m["employers"]["name"]) for url, m in via_aa.items()], use_browser=has_browser(),
-                           progress=lambda n: update_scan(d, sid, pages_read=min(len(cached) + n, n_read)),
-                           on_batch=on_batch)
-        pages.update(cached)
-        extra = aa_fill(pages, [(m["careers_url"], m["employers"]["name"], m["employers"].get("city"),
-                                 m["employers"].get("size")) for m in readable])
-        if extra:
-            on_batch({url: (jobs, "arbeitsagentur", []) for url, jobs in extra.items()})
-        update_scan(d, sid, pages_read=n_read)
-        print(f"  {len(readable)} Karriereseiten gelesen, {len(via_aa)} Firmen über die Jobbörse ({time.time() - t0:.0f}s)")
-        for url, m in via_aa.items():
-            n = len(pages.get(url, ([], "", []))[0])
-            if n and not DRY:
-                d.patch("user_employers", f"user_id=eq.{uid}&employer_id=eq.{m['employer_id']}",
-                        {"careers_note": f"{plural(n, 'Stelle', 'Stellen')} über die Jobbörse"})
-        for m in readable:
-            jobs, kind, errs = pages.get(m["careers_url"], ([], "", []))
-            problem = "; ".join(x for x in errs if not x.startswith("INFO"))
-            if DRY:
-                continue
-            if jobs:
-                note = plural(len(jobs), "offene Stelle", "offene Stellen")
-            elif problem:
-                note = "Stellen konnten nicht gelesen werden"
-            else:
-                note = "Gerade keine offenen Stellen erkannt"
-            d.patch("user_employers", f"user_id=eq.{uid}&employer_id=eq.{m['employer_id']}",
-                    {"careers_note": note, **({"careers_status": "error"} if problem and not jobs else {})})
-            portal = portal_of(errs)
-            if portal and jobs:
-                d.patch("user_employers", f"user_id=eq.{uid}&employer_id=eq.{m['employer_id']}", {"careers_url": portal})
-            if m["careers_url"] == m["employers"].get("careers_url") and m["careers_url"] not in cached:
-                values = {"crawler_kind": kind, "crawler_count": len(jobs), "crawler_status": problem or "ok",
-                          "crawler_checked_at": now().isoformat()}
-                if not problem:
-                    values["baseline_at"] = now().isoformat()
-                if portal and jobs:
-                    values["careers_url"] = portal
-                if slump(m["employers"], len(jobs)) and not portal:  # siehe save_pages
-                    values = {"crawler_status": f"Einbruch: {len(jobs)} statt {m['employers'].get('crawler_count')} "
-                                                f"Stellen" + (f" ({problem[:150]})" if problem else "")}
-                d.patch("employers", f"id=eq.{m['employer_id']}", values)
+        stored = cached_jobs(d, [m["employers"] for m in known]) if known else {}
+        items = list(stored.items())
+        for i in range(0, len(items), 40):
+            on_batch({u: (jobs, "gespeichert", []) for u, jobs in items[i:i + 40]})
+            update_scan(d, sid, pages_read=min(i + 40, len(items)))
+        n_read = len(stored)
+        print(f"  {n_read} Karriereseiten aus dem Bestand ({sum(len(v) for v in stored.values())} Stellen, "
+              f"{time.time() - t0:.0f}s)")
+        if not DRY:  # Hinweis je Firma in einem Rutsch (einzeln wären es Hunderte Anfragen)
+            notes = []
+            for m in readable:
+                url = m["employers"].get("careers_url")
+                if m in known and url in stored:
+                    note = (plural(len(stored[url]), "offene Stelle", "offene Stellen") if stored[url]
+                            else "Gerade keine offenen Stellen erkannt")
+                else:
+                    note = "Wird beim nächsten täglichen Abruf gelesen"
+                notes.append({"user_id": uid, "employer_id": m["employer_id"], "careers_note": note,
+                              "updated_at": now().isoformat()})
+            d.upsert("user_employers", notes, "user_id,employer_id")
 
         # 4 Auswahl
         update_scan(d, sid, step=4, phase=PHASES[4])
@@ -1883,14 +1845,16 @@ def start_scan(d: DB, scan: dict):
 
         # 5 Mail
         update_scan(d, sid, step=5, phase=PHASES[5])
-        n_ok = sum(1 for m in mine if m["careers_status"] == "ok")
+        n_ok = n_read
         shown = FREE_JOBS if free else 20
         top = hits[:shown]
         subject = f"Dein Stellenscan: {plural(len(mine), 'Firma', 'Firmen')}, {plural(len(hits), 'passende Stelle', 'passende Stellen')}"
         intro = (f"Im Umkreis von {radius} km um {profile['location']} haben wir {plural(len(mine), 'Firma', 'Firmen')} "
                  f"gefunden und bei {n_ok} die Karriereseite gelesen. "
                  f"{plural(len(hits), 'Stelle passt', 'Stellen passen')} gerade zu deinem Profil"
-                 f"{f', hier die ersten {shown}' if len(hits) > shown else ''}.")
+                 f"{f', hier die ersten {shown}' if len(hits) > shown else ''}."
+                 + (" Weitere Firmen in deiner Region prüfen wir im Hintergrund; neue passende Stellen dort schicken "
+                    "wir dir mit der nächsten Mail." if later else ""))
         footer = "Du bekommst diese Mail, weil du einen Startscan bei Stellen-Scan gemacht hast."
         if free and len(hits) > FREE_JOBS:
             upsell = (f"{plural(len(hits) - FREE_JOBS, 'weitere Stelle wartet', 'weitere Stellen warten')} auf dich",
@@ -1913,6 +1877,16 @@ def start_scan(d: DB, scan: dict):
                      "last_scan_at": now().isoformat(), "next_scan_at": nxt.isoformat()})
         update_scan(d, sid, status="done", phase="Fertig", finished_at=now().isoformat())
         print(f"  Fertig: {len(mine)} Firmen, {n_ok} Karriereseiten, {len(hits)} Treffer ({time.time() - t0:.0f}s)")
+        try:  # Teil 2: das Ergebnis steht, die Person wartet nicht mehr
+            recheck_hits(d, uid, profile, hits)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  Hintergrund: Anzeigen nicht nachgeprüft: {ex}")
+        try:
+            background_employers(d, profile, live, research_jobs + role_jobs, later, max_emp)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  Hintergrund: Fehler {ex}")
+        bg.shutdown(wait=False)
+        print(f"  Hintergrund fertig ({time.time() - t0:.0f}s)")
     except Exception as e:  # noqa: BLE001
         print(f"  Fehler: {e}")
         update_scan(d, sid, status="failed", error=str(e)[:300], finished_at=now().isoformat())
@@ -1999,7 +1973,8 @@ class HitFeed:
         alive = {id(h) for h in dedupe(self.hits + cands)}
         new = [h for h in cands if id(h) in alive]
         stats: dict = {}
-        passed = judge(self.d, self.uid, self.profile, new, self.budget, stats)
+        # Startscan: Anzeigentexte nur, soweit schon gelesen; der Rest wird nach dem Ergebnis nachgeprüft
+        passed = judge(self.d, self.uid, self.profile, new, self.budget, stats, fetch=False)
         self.budget = max(0, self.budget - stats.get("checked", 0))
         # Dieselbe Anzeige von der Karriereseite ersetzt die aus der Jobbörse
         keep = {id(h) for h in dedupe(self.hits + passed)}
