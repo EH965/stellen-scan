@@ -6,7 +6,7 @@ name: Zentraler Abruf (Karriereseiten)
 # Startscans nehmen bis zu 24 Stunden alte Seiten (SCAN_FRESH_HOURS) und sind in bekannten Regionen schnell fertig.
 on:
   schedule:
-    - cron: "0 10 * * *"  # 3 bis 4 Stunden: fertig vor den regelmäßigen Läufen um 16 und 17 Uhr UTC
+    - cron: "0 9 * * *"  # 10 Uhr (Sommer 11 Uhr); 3 bis 5 Stunden, fertig vor der Mail um 18 Uhr deutscher Zeit
   workflow_dispatch:
     inputs:
       limit:
