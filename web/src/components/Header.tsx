@@ -1,13 +1,6 @@
-import { getUser } from '@/lib/supabase/server';
 import HeaderNav from './HeaderNav';
 
-export default async function Header() {
-  let authenticated = false;
-  try {
-    const { user } = await getUser();
-    authenticated = Boolean(user);
-  } catch {
-    authenticated = false;
-  }
-  return <HeaderNav authenticated={authenticated} />;
+/** Kopfzeile: Anmeldestatus prüft HeaderNav im Browser, damit jede Seite statisch ausgeliefert werden kann. */
+export default function Header() {
+  return <HeaderNav />;
 }

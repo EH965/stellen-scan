@@ -20,8 +20,24 @@ const accountLinks = [
   { href: '/dashboard/konto', label: 'Konto', icon: Settings },
 ];
 
-export default function HeaderNav({ authenticated }: { authenticated: boolean }) {
+/** Anmeldestatus im Browser: Der Kopf liest kein Cookie auf dem Server, sonst könnten Seiten wie /jobs/... nicht
+ *  vorab gebaut werden (Next.js bricht vorgefertigte Seiten ab, die beim Erneuern Cookies lesen). */
+export default function HeaderNav() {
   const pathname = usePathname();
+  const [authenticated, setAuthenticated] = useState(() => pathname.startsWith('/dashboard'));
+
+  useEffect(() => {
+    const supabase = createClient();
+    let alive = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (alive) setAuthenticated(Boolean(data.session));
+    });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setAuthenticated(Boolean(session)));
+    return () => {
+      alive = false;
+      data.subscription.unsubscribe();
+    };
+  }, []);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
