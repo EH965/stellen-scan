@@ -141,9 +141,10 @@ class Places:
     wie saas.place_key, lat leer = in Deutschland nicht gefunden), dann Nominatim mit countrycodes=de, höchstens eine
     Anfrage pro Sekunde und höchstens `budget` Anfragen je Lauf. Orte im Ausland gelten als nicht deutsch."""
 
-    def __init__(self, cache: dict, keys_fn, geocode_fn, budget: int = 3000, offline=None):
+    def __init__(self, cache: dict, keys_fn, geocode_fn, budget: int = 3000, offline=None, ok_fn=None):
         self.cache, self.keys, self.geocode, self.budget = cache, keys_fn, geocode_fn, budget
         self.offline = offline  # Ortsliste ohne Online-Dienst (orte.lookup), vor Nominatim gefragt
+        self.ok_fn = ok_fn      # hat die letzte Online-Suche fehlerfrei geantwortet? Dann ist "nicht gefunden" echt
         self.fresh: list[dict] = []
 
     def where(self, location: str):
@@ -169,8 +170,10 @@ class Places:
                 if not pos and re.search(r"\s(bei|b\.|near)\s", k):  # "Ruderting bei Passau"
                     pos = self.geocode(re.split(r"\s(?:bei|b\.|near)\s", k)[0])
                 self.cache[k] = pos
-                if pos:  # nur Treffer merken: ein "nicht gefunden" kann auch eine Störung bei Nominatim gewesen sein
+                if pos:
                     self.fresh.append({"name": k, "lat": pos[0], "lon": pos[1]})
+                elif self.ok_fn and self.ok_fn():  # "nicht gefunden" nur merken, wenn es keine Störung war
+                    self.fresh.append({"name": k, "lat": None, "lon": None})
             if self.cache[k]:
                 return self.cache[k], k
         return None

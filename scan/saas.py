@@ -66,7 +66,7 @@ load_env()
 import ai  # noqa: E402
 import config as C  # noqa: E402
 import discover as D  # noqa: E402
-from db import DB, norm_title  # noqa: E402
+from db import DB, _send, norm_title  # noqa: E402
 import sources  # noqa: E402
 from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect, fetch_company,  # noqa: E402
                      fetch_company_isolated, fetch_text)
@@ -448,8 +448,10 @@ def place_keys(location: str | None) -> list[str]:
     """Orte aus einer Ortsangabe, zum Umrechnen in Koordinaten: "Munich, Bavaria, Germany" -> ["munich"],
     "82110 Germering, Oberbayern" -> ["82110 germering"], "Karlsruhe, Germany, München" -> ["karlsruhe", "münchen"]."""
     out = []
-    for part in re.split(r";|\||/|,|\(|\)| und | or | oder |\s-\s", location or ""):
+    location = re.sub(r"<[^>]*>", " ", location or "")  # "Neckarsulm<br/>" aus Listen mit HTML im Ortsfeld
+    for part in re.split(r";|\||/|,|\(|\)| und | or | oder |\s-\s", location):
         s = re.sub(r"\s+", " ", PLACE_NOISE.sub(" ", part)).strip().lower()[:80]
+        s = re.sub(r"^(?:stadt|gemeinde)\s+(?=\S{3})", "", s)  # "Stadt Ulm" (nicht "Markt Schwaben": Ortsname)
         if len(s) >= 3 and s not in out:
             out.append(s)
     return out
@@ -2082,7 +2084,7 @@ def dedupe(hits):
 
 def auth_email(d: DB, uid: str) -> str | None:
     base = d.base.replace("/rest/v1", "")
-    r = requests.get(f"{base}/auth/v1/admin/users/{uid}", headers=d.h, timeout=30)
+    r = _send("GET", f"{base}/auth/v1/admin/users/{uid}", headers=d.h, timeout=30)
     return r.json().get("email") if r.ok else None
 
 
@@ -2520,8 +2522,15 @@ def german_places(d: DB, budget: int):
     # Störungen bei Nominatim, z. B. stand "bremen" als nicht gefunden im Speicher)
     cache = {g["name"]: (g["lat"], g["lon"]) for g in d.get("geo_places", "select=name,lat,lon&lat=not.is.null")
              if not g["name"].startswith("welt:")}
+    # "In Deutschland nicht gefunden" (Seattle, Kyiv) 30 Tage lang glauben, statt die Ortssuche jeden Tag neu damit zu
+    # füllen. Gemerkt wird das nur, wenn Nominatim fehlerfrei geantwortet hat (siehe Places, D.geo_lookup_ok).
+    fresh_since = quote((now() - timedelta(days=30)).isoformat(), safe="")
+    for g in d.get("geo_places", f"select=name&lat=is.null&checked_at=gte.{fresh_since}"):
+        if not g["name"].startswith("welt:"):
+            cache.setdefault(g["name"], None)
     import orte
-    return A.Places(cache, place_keys, D.settlement_in_germany, budget=budget, offline=orte.lookup)
+    return A.Places(cache, place_keys, D.settlement_in_germany, budget=budget, offline=orte.lookup,
+                    ok_fn=D.geo_lookup_ok)
 
 
 def save_places(d: DB, places):

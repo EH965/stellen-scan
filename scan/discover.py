@@ -99,10 +99,20 @@ def _settlement(place: str, country: str | None = None) -> list:
             r = requests.get("https://nominatim.openstreetmap.org/search", params=params,
                              headers={"User-Agent": UA_BOT}, timeout=20)
             data = r.json() if r.ok else []
+            _geo_ok.ok = r.ok
         except Exception:  # noqa: BLE001
             data = []
+            _geo_ok.ok = False
         _geo_last[0] = time.time()
     return data
+
+
+_geo_ok = threading.local()
+
+
+def geo_lookup_ok() -> bool:
+    """Hat die letzte Nominatim-Anfrage dieses Threads fehlerfrei geantwortet (auch wenn sie nichts fand)?"""
+    return getattr(_geo_ok, "ok", False)
 
 
 def settlement_in_germany(place: str) -> tuple[float, float] | None:
