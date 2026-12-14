@@ -101,8 +101,32 @@ class SourceError(Exception):
 
 # ---------------------------------------------------------------- helpers
 
-def _get(url, **kw):
+# Anbieter, die viele unserer Firmen gemeinsam bedienen, bremsen bei zu vielen Anfragen (HTTP 429). Dort fragen
+# wir nacheinander mit Abstand (Sekunden), auch wenn mehrere Firmen parallel gelesen werden.
+PACE = {"personio": 1.0}
+_pace_lock = {k: threading.Lock() for k in PACE}
+_pace_last = {k: 0.0 for k in PACE}
+
+
+def _pace(key: str):
+    with _pace_lock[key]:
+        wait = _pace_last[key] + PACE[key] - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _pace_last[key] = time.monotonic()
+
+
+def _retry_after(r, attempt: int) -> float:
+    try:
+        return min(60.0, max(1.0, float(r.headers.get("Retry-After", ""))))
+    except ValueError:
+        return 10.0 * (attempt + 1)
+
+
+def _get(url, pace: str | None = None, **kw):
     for attempt in range(3):
+        if pace:
+            _pace(pace)
         try:
             r = HTTP.get(url, timeout=TIMEOUT, **kw)
         except requests.RequestException as e:
@@ -111,7 +135,7 @@ def _get(url, **kw):
                 continue
             raise SourceError(f"Verbindungsfehler: {str(e)[:100]}")
         if r.status_code == 429 and attempt < 2:
-            time.sleep(5 * (attempt + 1))
+            time.sleep(_retry_after(r, attempt) if pace else 5 * (attempt + 1))
             continue
         if r.status_code >= 400:
             raise SourceError(f"HTTP {r.status_code} bei {url[:80]}")
@@ -190,11 +214,13 @@ def greenhouse(company, url):
 def personio(company, url):
     host = urlparse(url if "://" in url else "https://" + url).netloc
     try:
-        r = _get(f"https://{host}/xml?language=de")
-    except SourceError:
+        r = _get(f"https://{host}/xml?language=de", pace="personio")
+    except SourceError as e:
+        if "429" in str(e):  # gebremst: die andere Adresse desselben Anbieters ist genauso gebremst
+            raise
         alt = host.replace(".personio.de", ".personio.com") if host.endswith(".de") else \
             host.replace(".personio.com", ".personio.de")
-        r = _get(f"https://{alt}/xml?language=de")
+        r = _get(f"https://{alt}/xml?language=de", pace="personio")
         host = alt
     soup = BeautifulSoup(r.content, "xml")
     out = []
@@ -1295,28 +1321,60 @@ _robots: dict[str, object] = {}
 _robots_lock = threading.Lock()
 
 
+def robots_rules(text: str) -> list[tuple[bool, str]]:
+    """Regeln der robots.txt für alle Programme ("User-agent: *") als (erlaubt, Muster)."""
+    rules, group, in_rules = [], False, False
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if ":" not in line:
+            continue
+        key, val = (x.strip() for x in line.split(":", 1))
+        key = key.lower()
+        if key == "user-agent":
+            if in_rules:  # neue Gruppe beginnt
+                group, in_rules = False, False
+            group = group or val == "*"
+        elif key in ("allow", "disallow"):
+            in_rules = True
+            if group and val:
+                rules.append((key == "allow", val))
+    return rules
+
+
+def robots_match(rules: list[tuple[bool, str]], url: str) -> bool:
+    """Nach RFC 9309 (wie Google): die längste passende Regel entscheidet, bei Gleichstand gewinnt Erlauben.
+    Pythons robotparser nimmt dagegen die erste passende Zeile und sperrt so z. B. Infineon fälschlich
+    ("Disallow: /" vor "Allow: /careers")."""
+    u = urlparse(url)
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    best, allowed = -1, True
+    for allow, pat in rules:
+        rx = re.escape(pat.rstrip("$")).replace(r"\*", ".*") + ("$" if pat.endswith("$") else "")
+        if re.match(rx, path) and (len(pat) > best or (len(pat) == best and allow)):
+            best, allowed = len(pat), allow
+    return allowed
+
+
 def robots_allows(url: str) -> bool:
     """Erlaubt die robots.txt der Seite den Abruf dieser Adresse (Regeln für alle Programme, "*")? Einmal je Seite
     und Prozess gelesen. Fehlt die Datei oder ist sie nicht erreichbar, gilt der Abruf als erlaubt."""
-    from urllib import robotparser
     u = urlparse(re.sub(r"\s*#browser$", "", url))
     if not u.scheme.startswith("http") or not u.netloc:
         return True
     host = f"{u.scheme}://{u.netloc}"
     with _robots_lock:
-        rp = _robots.get(host)
-    if rp is None:
-        rp = False
+        rules = _robots.get(host)
+    if rules is None:
+        rules = []
         try:
             r = HTTP.get(host + "/robots.txt", timeout=15)
             if r.status_code < 400 and "<html" not in r.text[:500].lower():
-                rp = robotparser.RobotFileParser()
-                rp.parse(r.text.splitlines())
+                rules = robots_rules(r.text)
         except Exception:  # noqa: BLE001
             pass
         with _robots_lock:
-            _robots[host] = rp
-    return True if rp is False else rp.can_fetch("*", url)
+            _robots[host] = rules
+    return robots_match(rules, re.sub(r"\s*#browser$", "", url))
 
 
 def fetch_company(company: str, careers_url: str, browser: Browser):

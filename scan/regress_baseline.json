@@ -113,6 +113,12 @@
   "kind": "browser",
   "place_share": 0.0
  },
+ "Konzmann Gruppe": {
+  "date": "2026-12-14",
+  "jobs": 144,
+  "kind": "personio",
+  "place_share": 0.979
+ },
  "Kuka": {
   "date": "2026-12-13",
   "jobs": 52,
@@ -160,6 +166,12 @@
   "jobs": 367,
   "kind": "browser",
   "place_share": 1.0
+ },
+ "Riedel Bau": {
+  "date": "2026-12-14",
+  "jobs": 75,
+  "kind": "personio",
+  "place_share": 0.973
  },
  "SAP": {
   "date": "2026-12-13",

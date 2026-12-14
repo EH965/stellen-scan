@@ -8,7 +8,7 @@ Anton Robotics	https://join.com/companies/anton-roboticscom	join.com
 Intercopter	https://helitravel.softgarden.io/de/vacancies	Softgarden
 OHB	https://career-ohb.csod.com/ux/ats/careersite/4/home?c=career-ohb&lang=de-DE	Cornerstone, Datenschnittstelle der Seite
 Mercedes	https://group.mercedes-benz.com/karriere/jobsuche/	Datenschnittstelle mit JSON im Adressparameter
-Infineon	https://jobs.infineon.com/careers	Datenschnittstelle, nur im Browser abrufbar
+Infineon	https://jobs.infineon.com/careers	Datenschnittstelle, nur im Browser abrufbar; robots.txt "Disallow: /" vor "Allow: /careers" (längste Regel gilt)
 Deutsche Bahn	https://db.jobs/service/search/de-de/5441588?qli=true&query=&sort=score&country=Deutschland	gegenderte Titel, Seitengröße 100
 Celonis	https://careers.celonis.com/join-us/open-positions	Datenschnittstelle
 Audi	https://www.audi.com/de/karriere-bei-audidriven-by-tech-driven-by-people-17124	Datenschnittstelle hinter Übersichtsseite
@@ -22,7 +22,7 @@ Siemens	https://jobs.siemens.com/de_DE/externaljobs/SearchJobs/?42386=%5B812132%
 Liebherr	https://www.liebherr.com/de-de/karriere/offene-stellen-3364212	Blättern über ?p=
 SAP	https://jobs.sap.com/de/stellen/	Weiter-Knopf hinter Cookie-Hinweis, beschriftete Karten
 MBDA Deutschland	https://www.mbda-careers.de/karriere/stellenangebote/	nachgeladene Liste, Weiter-Knopf, Ortsspalte in Blockkarten
-Diehl	https://new.diehl.com/career/de/jobs-bewerbung/stellenboerse	große Liste ohne Orte
+Diehl	https://new.diehl.com/career/de/jobs-bewerbung/stellenboerse	große Liste ohne Orte; robots.txt mit Allow-Ausnahmen
 Commerzbank	https://jobs.commerzbank.com/index.php?ac=search_result	Datenschnittstelle
 Siemens Healthineers	https://careers.siemens-healthineers.com/global/en/search-results	Phenom
 Kuka	https://www.kuka.com/de-de/unternehmen/karriere/stellenangebote	Stellenportal hinter Übersichtsseite
@@ -35,3 +35,5 @@ Inelta	https://www.inelta.de/jobs/offene-stellen	Stellen als PDF
 VR-Bank	https://vr.mein-check-in.de/60069346	kleines Bewerbersystem
 BMW	https://www.bmwgroup.jobs/de/de.html	Jobsuche bleibt leer (Schutz), Übersicht
 Deutsche Bank	https://careers.db.com/professionals/search-roles	Geschichten statt Stellen dürfen nicht zählen
+Konzmann Gruppe	https://konzmann-gmbh.jobs.personio.com/	Personio (gebremst: Abstand zwischen Anfragen)
+Riedel Bau	https://riedel-bau-ag.jobs.personio.com/	Personio .com/.de
