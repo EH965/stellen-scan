@@ -8,14 +8,14 @@ import { landingData, placeFor, publishedPages, topicFor, TOPICS, PLACES } from 
 
 // Alle 6 Stunden neu aus der Datenbank (muss hier als Zahl stehen, entspricht REVALIDATE)
 export const revalidate = 21600;
-// Seiten, die erst nach dem Build genug Daten bekommen, entstehen beim ersten Aufruf
+// Jede Seite entsteht beim ersten Aufruf und bleibt dann 6 Stunden zwischengespeichert. Nicht beim Build vorbauen:
+// 244 Seiten auf einmal überlasten die Datenbank, und ein Zeitlimit dort blockierte die ganze Veröffentlichung.
 export const dynamicParams = true;
 
 type Params = { thema: string; ort: string };
 
 export async function generateStaticParams(): Promise<Params[]> {
-  const { entries } = await publishedPages();
-  return entries.map((e) => ({ thema: e.topic, ort: e.place }));
+  return [];
 }
 
 async function resolve(params: Promise<Params>) {

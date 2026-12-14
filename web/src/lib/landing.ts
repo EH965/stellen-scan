@@ -206,24 +206,17 @@ export async function landingData(topic: Topic, place: Place): Promise<LandingDa
       .range(a, b),
   );
   const { near, isLocal } = localContext(place, employers);
-  const ids = [...near.keys()];
-  const postings: Posting[] = [];
-  // In Blöcken, damit die Adresse der Abfrage nicht zu lang wird
-  for (let i = 0; i < ids.length; i += 150) {
-    const chunk = ids.slice(i, i + 150);
-    postings.push(
-      ...(await fetchAll<Posting>((a, b) =>
-        db
-          .from('postings')
-          .select('url, link_url, title, location, first_seen, lat, lon, employer_id')
-          .in('employer_id', chunk)
-          .gte('last_seen', since())
-          .filter('title', 'imatch', pgRegex(topic))
-          .order('url')
-          .range(a, b),
-      )),
-    );
-  }
+  // Eine Abfrage in der Datenbank (landing_postings) statt vieler Blöcke: München dauert so ~1 s statt über 60 s
+  const { data, error } = await db.rpc('landing_postings', {
+    min_lat: place.lat - dLat,
+    max_lat: place.lat + dLat,
+    min_lon: place.lon - dLon,
+    max_lon: place.lon + dLon,
+    pattern: pgRegex(topic),
+    since: since(),
+  });
+  if (error) throw new Error(error.message);
+  const postings = (data ?? []) as Posting[];
   postings.sort((a, b) => b.first_seen.localeCompare(a.first_seen));
 
   const seen = new Set<string>();
