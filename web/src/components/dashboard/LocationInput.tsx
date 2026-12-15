@@ -9,8 +9,8 @@ import type { Place } from '@/lib/places';
  * so sucht der Scan am richtigen Ort (Halle an der Saale, nicht Halle in Westfalen). Ohne Auswahl prüft der
  * Server die Eingabe beim Speichern.
  */
-export default function LocationInput({ defaultValue, defaultLat, defaultLon, name = 'location', required = true, placeholder = 'z. B. München oder 80331', label }: {
-  defaultValue: string; defaultLat?: number | null; defaultLon?: number | null; name?: string; required?: boolean; placeholder?: string; label?: string;
+export default function LocationInput({ defaultValue, defaultLat, defaultLon, name = 'location', required = true, placeholder = 'z. B. München oder 80331', label, autoFocus }: {
+  defaultValue: string; defaultLat?: number | null; defaultLon?: number | null; name?: string; required?: boolean; placeholder?: string; label?: string; autoFocus?: boolean;
 }) {
   const [text, setText] = useState(defaultValue);
   const [chosen, setChosen] = useState<{ lat: number; lon: number } | null>(
@@ -78,6 +78,7 @@ export default function LocationInput({ defaultValue, defaultLat, defaultLon, na
         id={name}
         name={name}
         required={required}
+        autoFocus={autoFocus}
         aria-label={label}
         autoComplete="off"
         role="combobox"

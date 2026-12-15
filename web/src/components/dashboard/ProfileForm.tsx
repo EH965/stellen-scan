@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { useFormStatus } from 'react-dom';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight, Loader2, Plus } from 'lucide-react';
 import { saveProfile, type FormState } from '@/app/actions';
 import LocationInput from './LocationInput';
 import { ENTRY_OPTIONS, EXPERIENCE_OPTIONS, INDUSTRIES, type SearchProfile } from '@/lib/types';
@@ -29,6 +29,33 @@ function Submit({ label }: { label: string }) {
   );
 }
 
+/** Bis zu zwei weitere Orte: erst sichtbar nach Klick auf Plus, je Klick ein Feld. Gespeicherte Orte sind gleich da. */
+function ExtraLocations({ extra }: { extra: NonNullable<SearchProfile['extra_locations']> }) {
+  const [shown, setShown] = useState(Math.min(2, extra.filter((x) => x?.name).length));
+  const [added, setAdded] = useState(false);
+  return (
+    <>
+      {[0, 1].slice(0, shown).map((i) => {
+        const x = extra[i];
+        return (
+          <div key={i} className="mt-2">
+            <LocationInput name={`location_${i + 2}`} required={false} label={`Weiterer Ort ${i + 1}`}
+              placeholder="Weiterer Ort" autoFocus={added && i === shown - 1}
+              defaultValue={x?.name ?? ''} defaultLat={x?.lat} defaultLon={x?.lon} />
+          </div>
+        );
+      })}
+      {shown < 2 && (
+        <button type="button" onClick={() => { setShown(shown + 1); setAdded(true); }}
+          aria-label="Weiteren Ort hinzufügen" title="Weiteren Ort hinzufügen"
+          className="mt-2 flex h-9 w-9 items-center justify-center rounded-full border border-line-control bg-surface-raised text-ink-muted transition-colors hover:border-accent hover:text-ink">
+          <Plus className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+    </>
+  );
+}
+
 export default function ProfileForm({ profile, next, submitLabel, showRescan }: { profile?: SearchProfile | null; next: string; submitLabel: string; showRescan?: boolean }) {
   const [state, action] = useActionState<FormState, FormData>(saveProfile, {});
   const levels = profile?.experience_levels ?? [];
@@ -44,7 +71,6 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
       <div>
         <label htmlFor="roles" className="label">Gesuchte Rollen</label>
         <textarea id="roles" name="roles" rows={2} required className="input" defaultValue={profile?.roles.join(', ')} placeholder="z. B. Konstrukteur, Mechanical Engineer, Entwicklungsingenieur Mechanik" />
-        <p className="hint">Mehrere Rollen mit Komma trennen. Deutsch und Englisch helfen, weil Firmen beides nutzen.</p>
       </div>
 
       <fieldset>
@@ -77,25 +103,13 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
           <input type="checkbox" name="include_agencies" defaultChecked={Boolean(profile?.include_agencies)} className="h-4 w-4 flex-shrink-0 accent-[var(--primary)]" />
           Auch Stellen von Zeitarbeit und Personalvermittlung
         </label>
-        <p className="mt-2 text-sm text-ink-muted">Mehr Stellen, aber oft ohne Namen der eigentlichen Firma. In der Mail markiert.</p>
       </fieldset>
 
       <div className="grid gap-7 sm:grid-cols-[1fr_180px]">
         <div>
           <label htmlFor="location" className="label">Ort oder Postleitzahl</label>
           <LocationInput defaultValue={profile?.location ?? ''} defaultLat={profile?.lat} defaultLon={profile?.lon} />
-          <p className="hint">Tippen und einen Vorschlag auswählen, damit wir am richtigen Ort suchen.</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {[0, 1].map((i) => {
-              const x = extra[i];
-              return (
-                <LocationInput key={i} name={`location_${i + 2}`} required={false} label={`Weiterer Ort ${i + 1}`}
-                  placeholder={i === 0 ? 'Weiterer Ort (optional)' : 'Noch ein Ort (optional)'}
-                  defaultValue={x?.name ?? ''} defaultLat={x?.lat} defaultLon={x?.lon} />
-              );
-            })}
-          </div>
-          <p className="hint">Bis zu zwei weitere Orte mit demselben Umkreis, z. B. für Pendler oder einen Umzug.</p>
+          <ExtraLocations extra={extra} />
         </div>
         <div>
           <label htmlFor="radius_km" className="label">Umkreis</label>
@@ -126,7 +140,6 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
       <div>
         <label htmlFor="exclude_terms" className="label">Ausschließen <Optional /></label>
         <input id="exclude_terms" name="exclude_terms" className="input" defaultValue={profile?.exclude_terms.join(', ')} placeholder="z. B. Vertrieb, Teamleitung, Elektronik" />
-        <p className="hint">Stellen mit diesen Wörtern im Titel melden wir nicht.</p>
       </div>
 
 
