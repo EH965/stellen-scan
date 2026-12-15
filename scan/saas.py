@@ -1374,7 +1374,7 @@ def stored_employers(d: DB, profile: dict, center: tuple, radius: int) -> dict:
     out = {}
     for e in emps:
         r = by_id[e["id"]]
-        out[e["name_norm"]] = {"name": e["name"], "city": e.get("city"), "km": round(r["km"], 1),
+        out[e["name_norm"]] = {"id": e["id"], "name": e["name"], "city": e.get("city"), "km": round(r["km"], 1),
                                "website": e.get("website"), "careers_url": e.get("careers_url"), "size": e.get("size"),
                                "hits": r["hits"], "info": f"{r['hits']} passende Stellen, z. B. {r['sample']}"[:120]}
     return dict(sorted(out.items(), key=lambda kv: (-kv[1]["hits"], kv[1]["km"])))
@@ -2763,7 +2763,7 @@ def catalog_news(d: DB, profile: dict) -> int:
     uid, industries = profile["user_id"], profile.get("industries") or []
     radius = profile.get("radius_km") or 25
     centers = [x["center"] for x in profile_sites(profile) if x["center"]]
-    if DRY or not industries or not centers:
+    if DRY or not centers:
         return 0
     start = d.get("scans", f"select=created_at&user_id=eq.{uid}&kind=eq.start&order=created_at.desc&limit=1")
     marks = [x for x in (profile.get("catalog_seen_at"), start[0]["created_at"] if start else None) if x]
@@ -2772,7 +2772,7 @@ def catalog_news(d: DB, profile: dict) -> int:
     since, stamp = max(marks), now().isoformat()
     arr = "{" + ",".join('"' + i.replace('"', "") + '"' for i in industries) + "}"
     rows = {}
-    for lat, lon in centers:
+    for lat, lon in (centers if industries else []):
         dlat, dlon = radius / 111, radius / (111 * max(0.2, math.cos(math.radians(lat))))
         for r in d.get("employers", f"select={EMP_COLS}&industries=ov.{quote(arr)}&created_at=gt.{quote(since)}"
                                     f"&lat=gte.{lat - dlat}&lat=lte.{lat + dlat}&lon=gte.{lon - dlon}&lon=lte.{lon + dlon}"):
@@ -2790,6 +2790,16 @@ def catalog_news(d: DB, profile: dict) -> int:
             found[r["id"]] = {"name": r["name"], "city": r.get("city"), "km": round(km, 1),
                               "careers_url": r.get("careers_url"), "info": ", ".join(r.get("industries") or [])}
     keep = screen(profile, found) if found else {}
+    # Firmen aus dem Bestand mit passenden Stellen im Umkreis, wie im Startscan, unabhängig von Branchen: so kommen
+    # neu aufgenommene Firmen (z. B. ohne Branchenangabe) auch zu bestehenden Nutzern. Der Titel passt schon, daher ohne KI.
+    stock = 0
+    for c in centers:
+        for f in stored_employers(d, profile, c, radius).values():
+            core = name_core(f["name"])
+            if f["km"] <= radius and f["id"] not in have and f["id"] not in keep and core not in cores:
+                cores.add(core)
+                keep[f["id"]] = {"name": f["name"], "city": f.get("city"), "km": f["km"], "careers_url": f.get("careers_url")}
+                stock += 1
     new = [{"user_id": uid, "employer_id": eid, "origin": "scan", "active": True, "distance_km": f["km"],
             "found_via": "katalog", "careers_url": f["careers_url"] if is_real_careers(f["careers_url"]) else None,
             "careers_status": "ok" if is_real_careers(f["careers_url"]) else "missing",
@@ -2798,9 +2808,8 @@ def catalog_news(d: DB, profile: dict) -> int:
     if new:
         d.insert_ignore("user_employers", new, "user_id,employer_id")
     d.patch("search_profiles", f"user_id=eq.{uid}", {"catalog_seen_at": stamp})
-    if found:
-        print(f"  Neu im Katalog: {len(found)} Firmen, {len(new)} passen: "
-              + ", ".join(f["name"] for f in keep.values())[:300])
+    if found or stock:
+        print(f"  Neu für diese Suche: {len(new)} Firmen ({stock} mit passenden Stellen im Bestand)")
     return len(new)
 
 
@@ -2839,6 +2848,12 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
                                                      f"&first_seen=lt.{quote(last, safe='')}")
                     if "arbeitsagentur.de" not in (r.get("url") or "")}
 
+    # Verknüpfungen, die der letzte Lauf selbst angelegt hat (neue Firmen aus Bestand oder Jobbörse), liest erst
+    # dieser Lauf: ihre Stellen sind meist längst offen und gelten nicht als neu
+    def _ts(v):
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+    linked_cut = _ts(last) - timedelta(hours=2) if last else None
+
     candidates = []  # (Job, still, Ort der Firma, Firmen-ID) – still: speichern, aber nicht melden
     for l in links:
         e = employers.get(l["employer_id"])
@@ -2848,7 +2863,8 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
         first_jobs = (e.get("crawler_status") or "ok") != "ok" and e["id"] not in had_jobs
         never_read = l.get("url") == e.get("careers_url") and (not e.get("baseline_at") or first_jobs)
         moved = bool(portal_of(res[2]))  # Stellenliste gerade erst gefunden: bestehende Stellen nicht als neu melden
-        silent = last is None or never_read or moved or l["created_at"] > last or (l.get("updated_at") or "") > last
+        silent = (last is None or never_read or moved or _ts(l["created_at"]) > linked_cut
+                  or (l.get("updated_at") or "") > last)
         for j in res[0]:
             if j.title and j.url:
                 candidates.append((j, silent, e.get("city"), e["id"]))
