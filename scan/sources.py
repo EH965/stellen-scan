@@ -299,6 +299,38 @@ def smartrecruiters(company, url):
     return out
 
 
+def beesite(company, url):
+    """BeeSite-Stellenbörsen (Milch & Zucker), z. B. Deutsche Bank: die offene Such-Schnittstelle, die auch die eigene
+    Karriereseite nutzt. Adresse: https://api-<firma>.beesite.de/search/?country=46&site=<Seite der Anzeige>
+    country: Code des Landes in dieser Börse (Deutsche Bank: 46 = Deutschland); site: Anzeige = site + Nummer."""
+    p = urlparse(url)
+    q = parse_qs(p.query)
+    api = f"{p.scheme}://{p.netloc}/search/"
+    country, site = (q.get("country") or [""])[0], (q.get("site") or [""])[0]
+    crit = [{"CriterionName": "PositionLocation.Country", "CriterionValue": country}] if country.isdigit() else []
+    out, first = [], 1
+    while True:
+        query = {"LanguageCode": "DE", "SearchCriteria": crit, "SearchParameters": {
+            "FirstItem": first, "CountItem": 100, "Sort": [{"Criterion": "PublicationStartDate", "Direction": "DESC"}],
+            "MatchedObjectDescriptor": ["PositionID", "PositionTitle", "PositionLocation.CityName", "PublicationStartDate"]}}
+        res = _get(api + "?" + urlencode({"data": json.dumps(query)})).json().get("SearchResult") or {}
+        items = res.get("SearchResultItems") or []
+        for it in items:
+            m = it.get("MatchedObjectDescriptor") or {}
+            pid = str(m.get("PositionID") or it.get("MatchedObjectId") or "")
+            if not pid or not m.get("PositionTitle"):
+                continue
+            cities = dict.fromkeys(_clean(x.get("CityName")) for x in (m.get("PositionLocation") or []) if x.get("CityName"))
+            # Nummer auch vor dem #: manche Stellen in der Kette schneiden den Teil hinter # ab
+            link = f"{site}?job={pid}#/professional/job/{pid}" if site else f"{api.replace('/search/', '/jobhtml/')}{pid}.json"
+            out.append(Job(company, _clean(m.get("PositionTitle")), link, "; ".join(cities),
+                           parse_date(m.get("PublicationStartDate")), "BeeSite"))
+        first += 100
+        if not items or first > min(res.get("SearchResultCountAll") or 0, 5000):
+            break
+    return out
+
+
 def _sf_place(href: str) -> str:
     """Ort aus der Stellenadresse, wenn die Kachel keinen zeigt: /job/München-Area-Sales-Manager-80997/123/
     -> "München, 80997" (erstes Wort und Postleitzahl am Ende)."""
@@ -1169,6 +1201,8 @@ def detect(url: str) -> str:
         return "smartrecruiters"
     if "myworkdayjobs.com" in u:
         return "workday"
+    if ".beesite.de/search" in u:
+        return "beesite"
     if "capgemini.com" in u and re.search(r"/(careers|karriere|jobs?)\b|job-search", u):
         return "capgemini"
     if "/search/?" in u and ("locationsearch" in u or "q=" in u):
@@ -1252,6 +1286,8 @@ def _read(kind: str, company: str, url: str, browser: Browser):
         return workday(company, url, browser)
     if kind == "capgemini":
         return capgemini(company, url)
+    if kind == "beesite":
+        return beesite(company, url)
     raise SourceError(f"unbekannte Art {kind}")
 
 
@@ -1269,7 +1305,8 @@ def _read_url(company: str, url: str, browser: Browser):
         kind, url, sniffed = "successfactors", search, True
     notes, final = [], url
     _early.flag = False
-    if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday", "capgemini"):
+    if kind in ("greenhouse", "personio", "recruitee", "lever", "ashby", "smartrecruiters", "workday", "capgemini",
+                "beesite"):
         jobs = _read(kind, company, url, browser)
     elif kind == "successfactors":
         try:

@@ -65,6 +65,12 @@
   "kind": "browser",
   "place_share": 0.0
  },
+ "Deutsche Bank API": {
+  "date": "2026-12-15",
+  "jobs": 1107,
+  "kind": "beesite",
+  "place_share": 0.947
+ },
  "Diehl": {
   "date": "2026-12-13",
   "jobs": 477,
