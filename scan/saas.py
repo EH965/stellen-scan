@@ -1659,6 +1659,75 @@ def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, lat
           f"({time.time() - t0:.0f}s)")
 
 
+def browser_ready(wait: int = 300) -> bool:
+    """Ist der Browser benutzbar? Im Startscan-Workflow installiert er sich parallel (SCAN_BROWSER_READY: Datei, die
+    nach der Installation entsteht); darauf höchstens `wait` Sekunden warten. Lokal: installiert oder nicht."""
+    flag = os.environ.get("SCAN_BROWSER_READY")
+    if not flag:
+        return has_browser()
+    end = time.time() + wait
+    while not os.path.exists(flag) and time.time() < end:
+        time.sleep(5)
+    return os.path.exists(flag) and has_browser()
+
+
+RESEARCH_WAIT = 180   # Sekunden ab Start des Startscans, die das Ergebnis höchstens auf die KI-Recherche wartet
+NEW_PAGES_MAX = 80    # so viele noch nie gelesene Karriereseiten liest Teil 3 des Startscans höchstens
+
+
+def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict, free: bool):
+    """Teil 3 des Startscans, nach dem Ergebnis: Karriereseiten der Firmenliste, die noch nie gelesen wurden (neu aus
+    Recherche und Katalog), gleich lesen, wie es der tägliche Abruf täte, und passende Stellen ins Dashboard. Den
+    Browser installiert der Workflow parallel zum Scan (browser_ready); ohne ihn nur Seiten, die ohne gehen. Ohne
+    KI-Nachlesen leerer Seiten: das macht der tägliche Abruf.
+    Gespeichert werden nur Lesungen ohne Fehler und mit Stellen; alles andere bleibt für den täglichen Abruf liegen."""
+    t0 = time.time()
+    browser = browser_ready()
+    mine = d.get("user_employers", "select=employer_id,careers_url,careers_status,employers(id,name,careers_url,"
+                                   "website,logo_url,city,baseline_at,crawler_count,size,source,crawler_status,"
+                                   f"crawler_checked_at)&user_id=eq.{uid}&active=eq.true&careers_status=eq.ok")
+    todo = [m for m in mine if m["employers"] and m.get("careers_url") == m["employers"].get("careers_url")
+            and not m["employers"].get("crawler_checked_at") and is_real_careers(m["careers_url"])
+            and not D.not_careers(m["careers_url"])
+            and (browser or not any(detect(p.strip()) in ("workday", "browser")
+                                    for p in m["careers_url"].split("|") if p.strip()))]
+    todo = todo[:NEW_PAGES_MAX]
+    if not todo:
+        return
+    employers = {m["employer_id"]: m["employers"] for m in todo}
+    url_to_eids: dict[str, list] = {}
+    for m in todo:
+        url_to_eids.setdefault(m["careers_url"], []).append(m["employer_id"])
+    pages = read_pages([(m["careers_url"], m["employers"]["name"]) for m in todo], use_browser=browser, depth=2)
+    good = {u: r for u, r in pages.items() if r[0] and not [x for x in r[2] if not x.startswith("INFO")]}
+    shared = german_places(d, budget=300)
+    place_pages(shared, good)
+    save_places(d, shared)
+    save_pages(d, good, url_to_eids, employers, set())
+    city_of = {m["careers_url"]: m["employers"].get("city") for m in todo}
+    cands = []
+    for url, (jobs, _kind, _errs) in good.items():
+        for j in jobs:
+            if j.title and j.url:
+                c = classify(j, profile, places, city_of.get(url))
+                if c:
+                    cands.append((j, *c))
+    before = len(feed.hits)
+    feed.add([], cands)
+    hits = feed.finish()
+    if not DRY:
+        t = now().isoformat()
+        d.upsert("user_employers", [
+            {"user_id": uid, "employer_id": eid, "updated_at": t,
+             "careers_note": (plural(len(good[url][0]), "offene Stelle", "offene Stellen") if url in good
+                              else "Wird beim nächsten täglichen Abruf gelesen")}
+            for url, eids in url_to_eids.items() for eid in eids], "user_id,employer_id")
+        if free:
+            lock_employers(d, uid)
+    print(f"  Hintergrund: {len(good)} von {len(todo)} neuen Karriereseiten gelesen, "
+          f"{len(hits) - before} weitere Treffer ({time.time() - t0:.0f}s)")
+
+
 def start_scan(d: DB, scan: dict):
     sid, uid = scan["id"], scan["user_id"]
     print(f"Startscan {sid} für {uid}")
@@ -1763,12 +1832,31 @@ def start_scan(d: DB, scan: dict):
         print(f"  Arbeitsagentur: {len(found)} Firmen, {len(aa_keep)} passen")
         live.add(aa_keep, "arbeitsagentur", limit=max_emp - reserve - len(live.rows))
 
-        # Die KI-Recherche (Websuche, dauert Minuten) läuft weiter; ihre Firmen übernimmt Teil 2 nach dem Ergebnis.
+        # KI-Recherche (Websuche): ihre Firmen gehören zum Ergebnis, sonst sieht die Person nur einen Bruchteil.
+        #   Gewartet wird höchstens RESEARCH_WAIT ab Start; was dann noch fehlt, übernimmt Teil 2 im Hintergrund.
+        pending = research_jobs + role_jobs
+        if pending:
+            update_scan(d, sid, step=1, phase="Weitere Firmen werden recherchiert")
+        for job in list(pending):
+            left = t0 + RESEARCH_WAIT - time.time()
+            if left <= 0:
+                break
+            try:
+                extra = screen(profile, job.result(timeout=left))
+            except TimeoutError:
+                break
+            except Exception as ex:  # noqa: BLE001
+                print(f"  KI-Recherche übersprungen: {ex}")
+                pending.remove(job)
+                continue
+            pending.remove(job)
+            live.add(extra, "ki", limit=max_emp - len(live.rows))
+        if pending:
+            print(f"  KI-Recherche nach {RESEARCH_WAIT}s noch nicht fertig: Rest im Hintergrund")
         print(f"  {len(live.rows)} Firmen ({time.time() - t0:.0f}s)")
 
-        # 2 Karriereseiten: nur, was unser Bestand schon kennt. Im Startscan wird keine Seite live gelesen (die Person
-        #   soll in etwa einer Minute ihr Ergebnis sehen; gelesen wird nur im täglichen Abruf). Firmen ohne bekannte
-        #   Karriereseite sucht Teil 2 nach dem Ergebnis im Hintergrund; der nächste tägliche Abruf liest sie dann.
+        # 2 Karriereseiten: nur, was unser Bestand schon kennt. Bis zum Ergebnis wird keine Seite live gelesen. Firmen
+        #   ohne bekannte Karriereseite sucht Teil 2 nach dem Ergebnis im Hintergrund, Teil 3 liest neue Seiten dann.
         keys = list(live.rows)
         later = [k for k in keys if not live.rows[k].get("ok")]
         update_scan(d, sid, step=2, phase=PHASES[2], pages_total=len(keys), pages_read=len(keys))
@@ -1888,9 +1976,13 @@ def start_scan(d: DB, scan: dict):
         except Exception as ex:  # noqa: BLE001
             print(f"  Hintergrund: Anzeigen nicht nachgeprüft: {ex}")
         try:
-            background_employers(d, profile, live, research_jobs + role_jobs, later, max_emp)
+            background_employers(d, profile, live, pending, later, max_emp)
         except Exception as ex:  # noqa: BLE001
             print(f"  Hintergrund: Fehler {ex}")
+        try:  # Teil 3: Karriereseiten, die noch nie gelesen wurden, gleich lesen statt erst im täglichen Abruf
+            read_new_pages(d, uid, profile, feed, places, free)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  Hintergrund: neue Karriereseiten nicht gelesen: {ex}")
         bg.shutdown(wait=False)
         print(f"  Hintergrund fertig ({time.time() - t0:.0f}s)")
     except Exception as e:  # noqa: BLE001

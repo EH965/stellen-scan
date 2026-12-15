@@ -13,6 +13,22 @@ export const SCAN_STEPS = ['Suchprofil', 'Firmen suchen', 'Karriereseiten finden
 
 /** Startscan live: Fortschritt oben, darunter wächst die Firmenliste mit Häkchen und X. Sobald Stellen gelesen
  * werden, zeigt die Liste die passenden Stellen, die schubweise dazukommen (ohne Abo 10 frei, der Rest gesperrt). */
+/** Laufzeit des Scans ab dem Klick (m:ss), zählt jede Sekunde hoch, solange er läuft. */
+function Elapsed({ from, until }: { from: string; until: string | null }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (until) return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [until]);
+  const sec = Math.max(0, Math.floor(((until ? Date.parse(until) : nowMs) - Date.parse(from)) / 1000));
+  return (
+    <span className="text-base font-medium tabular-nums text-ink-muted" aria-label={`Laufzeit ${Math.floor(sec / 60)} Minuten ${sec % 60} Sekunden`}>
+      {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')}
+    </span>
+  );
+}
+
 export default function LiveScan({ initialScan, initialRows, initialJobs = [], initialLocked = 0 }: {
   initialScan: Scan;
   initialRows: CompanyRow[];
@@ -56,7 +72,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
         for (const row of next) {
           if (!seen.current.has(row.employer_id)) {
             seen.current.add(row.employer_id);
-            added[row.employer_id] = Math.min(n++ * 45, 1800);
+            added[row.employer_id] = Math.min(n++ * 150, 6000);  // nacheinander einblenden, höchstens 6 s
           }
         }
         if (n) setDelays((prev) => ({ ...prev, ...added }));
@@ -110,6 +126,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
             <h1 id="scan-title" className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               {live && <Loader2 className="h-6 w-6 flex-shrink-0 animate-spin text-primary motion-reduce:animate-[spin_3s_linear_infinite]" aria-hidden="true" />}
               {scan.status === 'done' ? 'Stellenscan fertig' : scan.status === 'failed' ? 'Stellenscan abgebrochen' : 'Dein Stellenscan läuft'}
+              {scan.created_at && (live || scan.finished_at) && <Elapsed from={scan.created_at} until={live ? null : scan.finished_at} />}
             </h1>
             <p className="mt-1 text-ink-muted" aria-live="polite">
               {scan.status === 'queued' ? 'Wird gestartet …' : scan.status === 'failed' ? scan.error || 'Bitte noch einmal starten.' : scan.phase || 'Läuft …'}

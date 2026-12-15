@@ -3,7 +3,8 @@ name: Startscan (Webseite)
 # Arbeitet wartende Unternehmensscans aus der Webseite ab.
 # Die Webseite startet diesen Workflow direkt (GITHUB_DISPATCH_TOKEN); der Zeitplan alle drei Stunden fängt auf,
 # was liegen bleibt (etwa wenn der Start über GitHub einmal fehlschlägt). Ohne wartenden Scan endet er nach einer
-# Minute. Der Startscan liest keine Seiten live (nur Bestand und Jobbörse), braucht also keinen Browser.
+# Minute. Bis zum Ergebnis liest der Startscan keine Seiten live (nur Bestand und Jobbörse); danach liest er neue
+# Karriereseiten mit dem Browser, der parallel installiert wird.
 on:
   workflow_dispatch:
     inputs:
@@ -42,7 +43,11 @@ jobs:
         run: python scan/saas.py pending
       - name: Startscan
         if: ${{ inputs.scan_id || steps.pending.outputs.start != '0' }}
+        env:
+          SCAN_BROWSER_READY: /tmp/browser-ready
         run: |
+          # Browser parallel zum Scan installieren: erst Teil 3 (neue Karriereseiten lesen, nach dem Ergebnis) braucht ihn
+          (python -m playwright install --with-deps chromium > /tmp/browser-install.log 2>&1 && touch /tmp/browser-ready) &
           if [ -n "${{ inputs.scan_id }}" ]; then
             python scan/saas.py start --scan-id "${{ inputs.scan_id }}"
           else
