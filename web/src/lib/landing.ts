@@ -138,32 +138,28 @@ function localContext(place: Place, employers: Employer[]) {
 
 export type IndexEntry = { topic: string; place: string; jobs: number; employers: number };
 
-/** Welche Seiten genug Daten haben. Einmal je REVALIDATE gerechnet und zwischengespeichert (klein: nur Zahlen). */
+/** Welche Seiten genug Daten haben. Gezählt wird in der Datenbank (landing_index, gleiche Regeln wie localContext):
+ *  vorher holte die Website dafür alle aktuellen Stellen (über 250.000 Zeilen, über 60 s, Build brach ab).
+ *  Einmal je REVALIDATE gerechnet und zwischengespeichert (klein: nur Zahlen). */
 export const landingIndex = unstable_cache(
   async (): Promise<{ entries: IndexEntry[]; updatedAt: string }> => {
     const db = createServiceClient();
-    const [employers, postings] = await Promise.all([
-      fetchAll<Employer>((a, b) => db.from('employers').select('id, name, city, lat, lon, careers_url, logo_url, website').not('lat', 'is', null).order('id').range(a, b)),
-      fetchAll<Posting>((a, b) =>
-        db.from('postings').select('url, link_url, title, location, first_seen, lat, lon, employer_id').gte('last_seen', since()).not('employer_id', 'is', null).order('url').range(a, b),
-      ),
-    ]);
-    const entries: IndexEntry[] = [];
-    for (const place of PLACES) {
-      const { near, isLocal } = localContext(place, employers);
-      if (near.size < MIN_EMPLOYERS) continue;
-      const local = postings.filter((p) => near.has(p.employer_id) && isLocal(p));
-      for (const topic of TOPICS) {
-        const re = jsRegex(topic);
-        // Wie auf der Seite: gleicher Titel bei derselben Firma zählt einmal
-        const hits = new Set(local.filter((p) => re.test(p.title)).map((p) => `${p.employer_id}|${p.title.toLowerCase().trim()}`));
-        const emp = new Set([...hits].map((k) => k.split('|')[0])).size;
-        if (hits.size >= MIN_JOBS && emp >= MIN_EMPLOYERS) entries.push({ topic: topic.slug, place: place.slug, jobs: hits.size, employers: emp });
-      }
-    }
+    const { data, error } = await db.rpc('landing_index', {
+      places: PLACES.map((p) => ({ slug: p.slug, name: p.name, lat: p.lat, lon: p.lon, r: p.radiusKm, aliases: p.aliases ?? [] })),
+      topics: TOPICS.map((t) => ({ slug: t.slug, pattern: pgRegex(t) })),
+      since: since(),
+    });
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as { topic: string; place: string; jobs: number; employers: number; near_employers: number }[];
+    const order = (r: { topic: string; place: string }) =>
+      PLACES.findIndex((p) => p.slug === r.place) * 100 + TOPICS.findIndex((t) => t.slug === r.topic);
+    const entries = rows
+      .filter((r) => r.near_employers >= MIN_EMPLOYERS && r.jobs >= MIN_JOBS && r.employers >= MIN_EMPLOYERS)
+      .sort((a, b) => order(a) - order(b))
+      .map((r) => ({ topic: r.topic, place: r.place, jobs: r.jobs, employers: r.employers }));
     return { entries, updatedAt: new Date().toISOString() };
   },
-  ['landing-index-v1'],
+  ['landing-index-v2'],
   { revalidate: REVALIDATE, tags: ['landing'] },
 );
 
