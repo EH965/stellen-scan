@@ -71,6 +71,7 @@ export type SearchProfile = {
   radius_km: number;
   experience_levels: ExperienceLevel[];
   entry_kinds: EntryKind[];
+  include_agencies?: boolean;
   fields: string[];
   industries: string[];
   wish_companies: string[];

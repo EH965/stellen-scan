@@ -71,6 +71,15 @@ export default function ProfileForm({ profile, next, submitLabel, showRescan }: 
         </div>
       </fieldset>
 
+      <fieldset>
+        <legend className="label">Personaldienstleister <Optional /></legend>
+        <label className={`${CHOICE} min-h-11 py-2`}>
+          <input type="checkbox" name="include_agencies" defaultChecked={Boolean(profile?.include_agencies)} className="h-4 w-4 flex-shrink-0 accent-[var(--primary)]" />
+          Auch Stellen von Zeitarbeit und Personalvermittlung
+        </label>
+        <p className="mt-2 text-sm text-ink-muted">Mehr Stellen, aber oft ohne Namen der eigentlichen Firma. In der Mail markiert.</p>
+      </fieldset>
+
       <div className="grid gap-7 sm:grid-cols-[1fr_180px]">
         <div>
           <label htmlFor="location" className="label">Ort oder Postleitzahl</label>

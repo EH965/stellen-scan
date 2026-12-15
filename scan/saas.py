@@ -292,7 +292,8 @@ def far_in_text(text: str, profile: dict, places: dict, employer_city: str | Non
 def classify(job: Job, profile: dict, places: dict, employer_city: str | None):
     """(score, Hinweis) oder None, wenn die Stelle nicht passt. score 0: kein Suchwort im Titel, aber nicht
     ausgeschlossen und am richtigen Ort; ob sie passt, entscheidet judge()."""
-    if C.AGENCY_PATTERN.search(job.company or ""):
+    agency = bool(C.AGENCY_PATTERN.search(job.company or ""))
+    if agency and not profile.get("include_agencies"):
         return None
     if title_blocked(job.title, profile):
         return None
@@ -300,7 +301,8 @@ def classify(job: Job, profile: dict, places: dict, employer_city: str | None):
     where = place_status(job, profile, places, employer_city)
     if where == "fern":
         return None
-    return sc, ("Grenzfall Ort" if where == "grenzfall" else "")
+    notes = ["Grenzfall Ort" if where == "grenzfall" else "", "über Personaldienstleister" if agency else ""]
+    return sc, ", ".join(n for n in notes if n)
 
 
 JUDGE_FLOOR = float(os.environ.get("SCAN_JUDGE_FLOOR", 0.40))  # darunter: Titel klar fern vom Profil, ohne KI aus
@@ -919,11 +921,13 @@ def aa_for_profile(profile: dict, days=None, pages=1):
     roles = ((profile.get("roles") or [])[:4] + (profile.get("search_terms") or []) + (profile.get("roles") or [])[4:]
              + (profile.get("role_variants") or []))
     where = [s["name"] for s in profile_sites(profile)] or [profile["location"]]
+    # Option im Profil: auch Zeitarbeit und private Vermittler (ohne die Filter liefert die Jobbörse alles)
+    agencies = {"zeitarbeit": None, "pav": None} if profile.get("include_agencies") else {}
     for loc, role in [(w, r) for w in where for r in list(dict.fromkeys(r.strip() for r in roles if r and r.strip()))[:MAX_ROLES]]:
         for page in range(1, pages + 1):
             try:
                 res = arbeitsagentur_search(role, loc, profile.get("radius_km") or 25, days=days,
-                                            extra={"page": page})
+                                            extra={"page": page, **agencies})
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{role}: {e}")
                 break
@@ -937,9 +941,9 @@ def aa_for_profile(profile: dict, days=None, pages=1):
     for loc, role in [(w, r) for w in where for r in (profile.get("roles") or [])[:3]]:
         queries = []
         if set(kinds) & {"praktikum", "trainee", "abschlussarbeit"}:
-            queries.append((role, {"angebotsart": 34}))
+            queries.append((role, {"angebotsart": 34, **agencies}))
         if "werkstudent" in kinds:
-            queries.append((f"Werkstudent {role}", {}))
+            queries.append((f"Werkstudent {role}", dict(agencies)))
         for q, extra in queries:
             try:
                 jobs += arbeitsagentur_search(q, loc, profile.get("radius_km") or 25, days=days, extra=extra)

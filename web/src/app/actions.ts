@@ -81,6 +81,7 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
     wish_companies: wishCompanies,
     exclude_terms: exclude,
     entry_kinds: entryKinds,
+    include_agencies: formData.get('include_agencies') === 'on',
     updated_at: new Date().toISOString(),
   };
 
