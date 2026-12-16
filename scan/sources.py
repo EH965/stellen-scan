@@ -541,6 +541,32 @@ def _ld_description(soup) -> str:
     return ""
 
 
+def _ld_place(soup) -> str:
+    """Arbeitsort(e) aus den strukturierten Daten der Anzeige: "80331 München, DE; New Delhi, IN". Viele Seiten nennen
+    den Ort nur dort (rohde-schwarz.com), nicht im Text."""
+    out = []
+    for s in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(s.string or "")
+        except ValueError:
+            continue
+        items = data if isinstance(data, list) else data.get("@graph", [data]) if isinstance(data, dict) else []
+        for it in items:
+            if not (isinstance(it, dict) and it.get("@type") == "JobPosting"):
+                continue
+            locs = it.get("jobLocation") or []
+            for loc in (locs if isinstance(locs, list) else [locs]):
+                a = (loc or {}).get("address") if isinstance(loc, dict) else None
+                if isinstance(a, dict):
+                    country = a.get("addressCountry")
+                    country = country.get("name") if isinstance(country, dict) else country
+                    s2 = " ".join(str(x).strip() for x in (a.get("postalCode"), a.get("addressLocality")) if x)
+                    s2 = ", ".join(x for x in (s2, str(country or "").strip()) if x)
+                    if s2 and s2 not in out:
+                        out.append(s2)
+    return "; ".join(out[:5])
+
+
 def fetch_text(url: str) -> str:
     """Text einer einzelnen Anzeige, ohne Browser. Zuerst die strukturierte Beschreibung (JSON-LD JobPosting, die
     liefern Jobbörse, Workday, softgarden, Personio, Recruitee …), sonst der Seitentext ohne Menüs. Leer, wenn die
@@ -549,6 +575,7 @@ def fetch_text(url: str) -> str:
     if r.status_code >= 400:
         return ""
     soup = BeautifulSoup(r.content, "lxml")  # aus den Bytes: so gilt die Zeichenkodierung der Seite
+    place = _ld_place(soup)
     text = _ld_description(soup)
     if not text:
         for t in soup(["script", "style", "nav", "header", "footer", "noscript", "form", "svg"]):
@@ -556,7 +583,9 @@ def fetch_text(url: str) -> str:
         box = soup.find(attrs={"itemprop": "description"}) or soup.find("main") or soup.find("article") or soup.body
         text = box.get_text(" ", strip=True) if box else ""
     text = _clean(text)
-    return text[:TEXT_MAX] if len(text) >= 300 else ""
+    if len(text) < 300:
+        return ""
+    return (f"Arbeitsort laut Anzeige: {place}\n\n" if place else "") + text[:TEXT_MAX]
 
 
 # ---------------------------------------------------------------- Browser

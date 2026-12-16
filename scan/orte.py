@@ -76,6 +76,32 @@ def _by_name(k: str, sure: bool = True):
     return None  # mehrere Orte dieses Namens, keiner klar eine größere Stadt ("Neustadt", "Bergen"): Nominatim mit seinem Wissen entscheiden lassen
 
 
+def candidates(key: str) -> list[tuple[float, float]] | None:
+    """Alle deutschen Orte, die ein Ortsschlüssel meinen kann: [(lat, lon), …], oder None, wenn die Ortsliste den
+    Namen nicht kennt. Mit Postleitzahl nur deren Ort. Für die Frage "liegt die Stelle im Umkreis?": Liegt keiner der
+    gleichnamigen Orte nahe, liegt auch die Stelle nicht nahe ("Lindenberg" gibt es fünfmal, keinmal bei München)."""
+    if _names is None:
+        _load()
+    k = re.sub(r"\s+", " ", (key or "").strip().lower())
+    m = re.match(r"^(\d{5})\b", k) or re.search(r"\b(\d{5})$", k)
+    if m and m.group(1) in _plz:
+        return [_plz[m.group(1)]]
+    k = re.sub(r"^\d{5}\s+|\s+\d{5}$", "", k).strip(" .-")
+    k = EXONYMS.get(k, k)
+    if k in REGIONS or len(k) < 3:
+        return None
+    groups = _names.get(k) or _names.get(_fold(k))
+    if not groups:  # Umlaut fehlt ("munster"): beide Schreibweisen gelten
+        groups = [g for v in _umlaut_variants(k) for g in (_names.get(v) or [])]
+    if not groups:  # Stadtteil einer größeren Stadt: "münchen-schwabing", "berlin mitte"
+        head = EXONYMS.get(re.split(r"[-\s(]", k, maxsplit=1)[0], None) or re.split(r"[-\s(]", k, maxsplit=1)[0]
+        if head != k and len(head) >= 3:
+            groups = [g for g in (_names.get(head) or _names.get(_fold(head)) or []) if g[2] >= BIG]
+    else:
+        groups = groups + [g for v in _umlaut_variants(k) for g in (_names.get(v) or [])]
+    return [g[:2] for g in groups] or None
+
+
 def lookup(key: str, sure: bool = False):
     """(lat, lon) für einen Ortsschlüssel wie saas.place_keys ihn liefert ("82110 germering", "münchen", "frankfurt
     am main"), sonst None. Dörfer mit nur einer Postleitzahl nur, wenn die Ortsangabe sicher deutsch ist (sure:

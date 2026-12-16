@@ -9,7 +9,7 @@ export default async function LiveScanPreview({ searchParams }: { searchParams: 
   const now = new Date().toISOString();
   const scan: Scan = {
     id: 'vorschau', kind: 'start', status: q.status === 'running' ? 'running' : 'done', step: 3, employers_found: 141, pages_read: Number(q.read) || 64, pages_total: 118,
-    postings_found: 37, error: null, phase: 'Stellen werden gelesen', created_at: now, finished_at: null,
+    postings_found: 37, error: null, phase: 'Karriereseiten werden gelesen', created_at: now, finished_at: null,
   };
   const firms: [string, string][] = [['Airbus', 'Taufkirchen'], ['Blackwave GmbH', 'Ottobrunn'], ['ACENTISS GmbH', 'Ottobrunn']];
   const rows: CompanyRow[] = firms.map(([name, city], i) => ({

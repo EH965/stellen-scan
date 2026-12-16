@@ -31,7 +31,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import requests
 
@@ -66,6 +66,7 @@ load_env()
 import ai  # noqa: E402
 import config as C  # noqa: E402
 import discover as D  # noqa: E402
+import orte  # noqa: E402
 from db import DB, _send, norm_title  # noqa: E402
 import sources  # noqa: E402
 from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect, fetch_company,  # noqa: E402
@@ -165,7 +166,6 @@ FAR_CITY = re.compile(
     r"lyon|marseille|bordeaux|tallinn|riga|vilnius|new york|san francisco|seattle|boston|austin|toronto|"
     r"washington|montreal|bangalore|bengaluru|pune|hyderabad|chennai|shanghai|beijing|tokyo|singapore|sydney|tel aviv|dubai)\b",
     re.I)
-GENERIC_PLACE = re.compile(r"^\s*$|remote|homeoffice|home office|deutschlandweit|germany|deutschland|bundesweit|hybrid", re.I)
 
 
 def norm_name(name: str) -> str:
@@ -245,30 +245,117 @@ def title_score(title: str, profile: dict) -> int:
     return score
 
 
-def place_status(job: Job, profile: dict, places: dict, employer_city: str | None) -> str:
-    """'ok', 'grenzfall' oder 'fern'."""
+REMOTE_PLACE = re.compile(r"remote|homeoffice|home office|home-office|mobiles arbeiten|deutschlandweit|bundesweit",
+                          re.I)
+REMOTE_HERE = re.compile(r"germany|deutschland|\bdach\b|emea|europe|europa", re.I)
+MANY_PLACES = re.compile(r"multiple locations|various locations|several locations|mehrere standorte|"
+                         r"verschiedene standorte|diverse standorte|alle standorte", re.I)
+URL_PLZ = re.compile(r"/job/[^/]+-(\d{5})/\d+/?$")  # SuccessFactors: /job/Münster-Titel-48165/1466918933/
+
+
+def job_location(job: Job) -> str:
+    """Ortsangabe der Stelle; fehlt sie, die Postleitzahl aus der Adresse der Anzeige (SuccessFactors-Seiten wie
+    jobs.fraunhofer.de nennen den Ort in der Liste nicht, aber in jeder Anzeigenadresse)."""
+    loc = (job.location or "").strip()
+    if not loc and job.url:
+        m = URL_PLZ.search(unquote(job.url))
+        if m:
+            loc = m.group(1)
+    return loc
+
+
+_CENTERS: dict = {}
+_NAMES: dict = {}
+
+
+def _place_names(places: dict):
+    """Ein Suchmuster für alle Orte im Umkreis (ganze Wörter), einmal je Ortsliste gebaut."""
+    hit = _NAMES.get(id(places))
+    if hit and hit[0] is places and hit[1] == len(places):
+        return hit[2]
+    words = sorted((n for n in places if len(n) > 2 and not n.isdigit()), key=len, reverse=True)
+    rx = re.compile(r"(?<![\wäöüß])(" + "|".join(map(re.escape, words)) + r")(?![\wäöüß])") if words else None
+    _NAMES[id(places)] = (places, len(places), rx)
+    return rx
+
+
+def search_centers(profile: dict) -> list[tuple[float, float]]:
+    key = (profile.get("lat"), profile.get("lon"), profile.get("location"),
+           json.dumps(profile.get("extra_locations") or [], sort_keys=True, default=str))
+    if key not in _CENTERS:
+        _CENTERS[key] = [s["center"] for s in profile_sites(profile) if s["center"]]
+    return _CENTERS[key]
+
+
+def _near_verdict(cands: list, profile: dict) -> str | None:
+    """'ok', 'grenzfall' oder 'fern' für Orte mit Koordinaten (der nächste zählt); None ohne Suchort."""
+    centers = search_centers(profile)
+    if not centers or not cands:
+        return None
     radius = profile.get("radius_km") or 25
-    if far_in_text(f"{job.title} {job.location or ''}", profile, places, employer_city):
-        return "fern"
+    near = min(D.km_between(c, p) for c in centers for p in cands)
+    return "ok" if near <= radius else "grenzfall" if near <= radius * 1.15 + FAR_SLACK_KM else "fern"
+
+
+def place_check(job: Job, profile: dict, places: dict, employer_city: str | None,
+                spread: bool = False) -> tuple[str, bool]:
+    """(Urteil, sicher). Urteil 'ok', 'grenzfall', 'fern' oder 'unklar' (ohne Ort aus einer deutschlandweiten Liste);
+    sicher: der Ort ist bekannt, nicht nur vermutet. Nennt die Anzeige einen Ort, zählt nur er: "Deutschland" oder "hybrid" daneben machen ihn nicht passend.
+    Ohne Ort gilt der Firmensitz, außer die Liste der Firma reicht über ganz Deutschland (spread: Fraunhofer,
+    Konzerne); dann entscheidet der Ort aus der Anzeige (drop_far), ohne ihn wird die Stelle nicht gezeigt."""
+    radius = profile.get("radius_km") or 25
+    raw = job_location(job)
+    if far_in_text(f"{job.title} {raw}", profile, places, employer_city):
+        return "fern", True
     km = job.extra.get("entfernung")
     if km is not None:
         try:
             km = float(km)
-            return "ok" if km <= radius else "grenzfall" if km <= radius * 1.15 else "fern"
+            return ("ok" if km <= radius else "grenzfall" if km <= radius * 1.15 else "fern"), True
         except (TypeError, ValueError):
             pass
-    loc = (job.location or "").lower()
-    if GENERIC_PLACE.search(loc):
-        return "ok"
-    if employer_city and employer_city.lower() in loc:
-        return "ok"
-    for name, dist in places.items():
-        if len(name) > 2 and name in loc:
-            return "ok" if dist <= radius else "grenzfall"
-    for plz in re.findall(r"\b\d{5}\b", loc):
-        if plz in places:
-            return "ok" if places[plz] <= radius else "grenzfall"
-    return "fern"
+    loc = MANY_PLACES.sub(" ", raw.lower())
+    if REMOTE_PLACE.search(loc) and REMOTE_HERE.search(loc):  # "Remote - Germany, Austria, Poland", "EMEA - Remote"
+        return "ok", False
+    keys = [k for k in (re.sub(r"^[^\wäöüß]+|[^\wäöüß.)]+$", "", p) for part in place_keys(loc)
+                        for p in re.split(r"\s*[•·]\s*", part)) if len(k) >= 3]
+    if not keys:  # kein Ort genannt: leer, nur "Deutschland", "hybrid" …
+        if REMOTE_PLACE.search(loc):
+            return "ok", False
+        if spread:  # Konzern mit Stellen in ganz Deutschland: Ort erst aus der Anzeige (drop_far)
+            return "unklar", False
+        # Firmensitz: liegt er laut Ortsliste sicher fern (Verband in München, Suche in Karlsruhe), dann nicht
+        home = _near_verdict(orte.candidates(place_key(employer_city)) or [], profile) if employer_city else None
+        return ("fern" if home == "fern" else "ok"), False
+    verdicts = []
+    names = _place_names(places)
+    for k in keys[:6]:
+        v = _near_verdict(orte.candidates(k) or [], profile)
+        if v:
+            # Die Ortsliste kennt den Namen: Liegt keiner der gleichnamigen Orte nahe, auch die Stelle nicht. Die Liste
+            # der Orte im Umkreis (aus der Jobbörse) kann dann ein gleichnamiges Dorf ohne Postleitzahl enthalten.
+            verdicts.append((v, True))
+            continue
+        if employer_city and employer_city.lower() in k:
+            return "ok", True
+        known = [places[m] for m in names.findall(k)] if names else []
+        known += [places[p] for p in re.findall(r"\b\d{5}\b", k) if p in places]
+        if known:
+            verdicts.append(("ok" if min(known) <= radius else "grenzfall", True))
+        elif REMOTE_PLACE.search(k):
+            verdicts.append(("ok", False))
+        else:  # unbekannt: Ort im Ausland, Weiler, oder gar kein Ort ("Production, Operations & Quality")
+            verdicts.append(("fern", False))
+    for want in ("ok", "grenzfall"):
+        hit = [s for v, s in verdicts if v == want]
+        if hit:
+            return want, any(hit)
+    return "fern", any(s for _v, s in verdicts)
+
+
+def place_status(job: Job, profile: dict, places: dict, employer_city: str | None, spread: bool = False) -> str:
+    """'ok', 'grenzfall', 'unklar' oder 'fern' (siehe place_check)."""
+    return place_check(job, profile, places, employer_city, spread)[0]
 
 
 def far_in_text(text: str, profile: dict, places: dict, employer_city: str | None) -> bool:
@@ -289,19 +376,40 @@ def far_in_text(text: str, profile: dict, places: dict, employer_city: str | Non
     return not any(re.search(r"\b" + re.escape(n) + r"\b", low) for n in near | homes)
 
 
-def classify(job: Job, profile: dict, places: dict, employer_city: str | None):
+def spread_lists(lists: dict, profile: dict, places: dict, cities: dict | None = None) -> set:
+    """Stellenlisten (Schlüssel -> Stellen), die über den Umkreis hinaus reichen: mindestens zwei Stellen liegen
+    sicher fern (Ort bekannt) und sie sind mindestens ein Fünftel der Stellen mit Ort. Stellen ohne Ort aus solchen
+    Listen gelten nicht als am Firmensitz. Unbekannte Angaben (Abteilungen im Ortsfeld) zählen nicht als fern."""
+    out = set()
+    for key, jobs in lists.items():
+        named = far = 0
+        for j in jobs:
+            if not place_keys(job_location(j)):
+                continue
+            named += 1
+            v, sure = place_check(j, profile, places, (cities or {}).get(key))
+            far += v == "fern" and sure
+        if far >= 2 and far * 5 >= named:
+            out.add(key)
+    return out
+
+
+def classify(job: Job, profile: dict, places: dict, employer_city: str | None, spread: bool = False):
     """(score, Hinweis) oder None, wenn die Stelle nicht passt. score 0: kein Suchwort im Titel, aber nicht
-    ausgeschlossen und am richtigen Ort; ob sie passt, entscheidet judge()."""
+    ausgeschlossen und am richtigen Ort; ob sie passt, entscheidet judge(). spread: die Liste der Firma reicht über
+    ganz Deutschland, eine Stelle ohne Ort liegt dann nicht sicher am Firmensitz."""
     agency = bool(C.AGENCY_PATTERN.search(job.company or ""))
     if agency and not profile.get("include_agencies"):
         return None
     if title_blocked(job.title, profile):
         return None
     sc = title_score(job.title, profile)
-    where = place_status(job, profile, places, employer_city)
+    where = place_status(job, profile, places, employer_city, spread)
     if where == "fern":
         return None
-    notes = ["Grenzfall Ort" if where == "grenzfall" else "", "über Personaldienstleister" if agency else ""]
+    if where == "unklar":  # Ort erst aus der Anzeige; ohne ihn lässt drop_far die Stelle weg. Je Person vermerkt:
+        job.extra.setdefault("ort_unklar", set()).add(profile.get("user_id"))  # die Stellen teilen sich alle Nutzer
+    notes =["Grenzfall Ort" if where == "grenzfall" else "", "über Personaldienstleister" if agency else ""]
     return sc, ", ".join(n for n in notes if n)
 
 
@@ -493,7 +601,8 @@ def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
     for r in rows:
         k = keys[r["url"]]
         if k and k not in cache:
-            p = D.geocode_cached(place_key(r["location"]), near(r))  # höchstens eine Anfrage pro Sekunde
+            # zuerst die Ortsliste (ohne Online-Dienst, eindeutige Orte), dann Nominatim: höchstens eine Anfrage/Sekunde
+            p = orte.lookup(place_key(r["location"])) or D.geocode_cached(place_key(r["location"]), near(r))
             cache[k] = {"name": k, "lat": p[0] if p else None, "lon": p[1] if p else None}
             fresh.append(cache[k])
         # In Deutschland nicht gefunden: weltweit suchen. Ein Ort im Ausland ("San Antonio") darf nicht still den
@@ -569,36 +678,56 @@ def near_union(*parts: dict) -> dict:
 
 
 def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
-    """Treffer, deren Arbeitsort laut Anzeige klar außerhalb des Umkreises liegt (die Liste der Karriereseite nannte
-    keinen Ort, die Anzeige schon: "Aachen"). Das Urteil wird gespeichert, damit die Stelle nicht wiederkommt."""
-    centers = [s["center"] for s in profile_sites(profile) if s["center"]]
+    """Letzte Ortsprüfung vor dem Eintragen und Melden. Maßgeblich ist der gespeicherte Ort der Stelle: Er kann aus der
+    Anzeige stammen (read_details), wenn die Liste der Karriereseite keinen nannte. Kennt die Ortsliste den Ort,
+    entscheidet sie (keiner der gleichnamigen Orte nahe: raus), sonst die Koordinaten aus locate. Stellen mit unklarem
+    Ort (ohne Ort aus einer deutschlandweiten Liste, siehe classify) bleiben nur, wenn die Anzeige einen nahen Ort nennt.
+    Ferne Stellen werden je Person vermerkt, damit sie nicht wiederkommen; unklare nicht, ihr Ort kann noch kommen."""
+    centers = search_centers(profile)
     if not centers or not hits:
         return hits
     limit = (profile.get("radius_km") or 25) * 1.15 + FAR_SLACK_KM
+    stored = {} if DRY else {r["url"]: r.get("location") or "" for r in
+                             get_in(d, "postings", "url", {h[0].url for h in hits}, "url,location")}
 
     def near(p):
         return any(D.km_between(c, p) <= limit for c in centers)
 
-    far = []
+    far, unclear = [], []
     for h in hits:
-        p = pos.get(h[0].url)
+        j = h[0]
+        if j.extra.get("entfernung") is not None:  # Jobbörse: Entfernung gemessen, das zählt (classify)
+            continue
+        loc = (stored.get(j.url) or "").strip() or job_location(j)
+        keys = place_keys(loc)
+        known = [v for k in keys[:6] for v in [_near_verdict(orte.candidates(k) or [], profile)] if v]
+        if known:
+            if all(v == "fern" for v in known):
+                far.append(h)
+            continue
+        if not keys and profile.get("user_id") in (j.extra.get("ort_unklar") or ()):
+            unclear.append(h)
+            continue
+        p = pos.get(j.url)
         if not p or near(p):
             continue
         # Mehrere Orte genannt ("Karlsruhe, München"): liegt einer im Umkreis, bleibt die Stelle
-        others = [D.geocode_cached(k, centers[0]) for k in place_keys(h[0].location)[1:4]]
+        others = [D.geocode_cached(k, centers[0]) for k in keys[1:4]]
         if any(o and near(o) for o in others):
             continue
         far.append(h)
-    if not far:
+    if not far and not unclear:
         return hits
-    if not DRY:
+    if far and not DRY:
         t = now().isoformat()
         d.upsert("posting_verdicts", [{"user_id": uid, "posting_url": h[0].url, "fits": False,
                                        "reason": "Ort laut Anzeige außerhalb", "checked_at": t} for h in far],
                  "user_id,posting_url")
-    print(f"  {len(far)} Treffer liegen laut Anzeige außerhalb des Umkreises: "
-          f"{', '.join(sorted({h[0].location or '?' for h in far}))[:200]}")
-    ids = {id(h) for h in far}
+    if far:
+        print(f"  {len(far)} Treffer liegen laut Anzeige außerhalb des Umkreises")
+    if unclear:
+        print(f"  {len(unclear)} Treffer ohne Ort aus deutschlandweiten Listen weggelassen")
+    ids = {id(h) for h in far + unclear}
     return [h for h in hits if id(h) not in ids]
 
 
@@ -1187,8 +1316,10 @@ def rescue_empty(results: dict, names: dict, use_browser: bool, depth: int = 0) 
 
 # ---------------------------------------------------------------- Startscan
 
-PHASES = ["Suchprofil wird ausgewertet", "Firmen werden gesucht", "Karriereseiten werden gesucht",
-          "Stellen werden gelesen", "Passende Stellen werden ausgewählt", "Ergebnis wird verschickt"]
+# Texte für den Ladebildschirm (scans.phase): was gerade passiert, in Worten der Nutzer
+PHASES = ["Dein Suchprofil wird ausgewertet", "Firmen in deiner Nähe werden gesucht",
+          "Karriereseiten der Firmen werden zugeordnet", "Karriereseiten werden gelesen",
+          "KI prüft, welche Stellen zu dir passen", "Dein Ergebnis wird per Mail verschickt"]
 
 
 def _ts(v) -> datetime | None:
@@ -1705,11 +1836,12 @@ def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict
     save_places(d, shared)
     save_pages(d, good, url_to_eids, employers, set())
     city_of = {m["careers_url"]: m["employers"].get("city") for m in todo}
+    spread = spread_lists({u: r[0] for u, r in good.items()}, profile, places, city_of)
     cands = []
     for url, (jobs, _kind, _errs) in good.items():
         for j in jobs:
             if j.title and j.url:
-                c = classify(j, profile, places, city_of.get(url))
+                c = classify(j, profile, places, city_of.get(url), url in spread)
                 if c:
                     cands.append((j, *c))
     before = len(feed.hits)
@@ -1799,6 +1931,7 @@ def start_scan(d: DB, scan: dict):
         if wish:
             live.add(wish, "wunsch")
 
+        update_scan(d, sid, step=1, phase="Top-Arbeitgeber in deiner Nähe werden geprüft")
         top = near_union(*[top_employers(x["center"], radius) for x in sites])
         if top:
             top = screen(profile, top)
@@ -1806,7 +1939,7 @@ def start_scan(d: DB, scan: dict):
             live.add(top, "top")
 
         if sites:
-            update_scan(d, sid, step=1, phase="Gespeicherte Stellen der Region werden durchsucht")
+            update_scan(d, sid, step=1, phase="Gespeicherte Stellen deiner Region werden durchsucht")
             stored = near_union(*[stored_employers(d, profile, x["center"], radius) for x in sites])
             if stored:
                 stored = screen(profile, stored)
@@ -1814,11 +1947,11 @@ def start_scan(d: DB, scan: dict):
                 live.add(stored, "speicher", limit=min(STORED_MAX * len(sites), max_emp - reserve - len(live.rows)))
 
         if industries and sites:
-            update_scan(d, sid, step=1, phase="Firmenkatalog der Region wird durchsucht")
+            update_scan(d, sid, step=1, phase="Firmenkatalog deiner Region wird durchsucht")
             cat = screen(profile, near_union(*[catalog_employers(d, industries, x["center"], radius) for x in sites]))
             live.add(cat, "katalog", limit=max_emp - reserve - len(live.rows))
 
-        update_scan(d, sid, step=1, phase="Jobbörse der Arbeitsagentur wird durchsucht")
+        update_scan(d, sid, step=1, phase="Jobs der Arbeitsagentur werden gelesen")
         aa_jobs, found, places, errors = aa_for_profile(profile, pages=AA_PAGES)
         if not aa_jobs and errors:
             print("  Jobbörse nicht erreichbar: " + errors[0])
@@ -1836,7 +1969,7 @@ def start_scan(d: DB, scan: dict):
         #   Gewartet wird höchstens RESEARCH_WAIT ab Start; was dann noch fehlt, übernimmt Teil 2 im Hintergrund.
         pending = research_jobs + role_jobs
         if pending:
-            update_scan(d, sid, step=1, phase="Weitere Firmen werden recherchiert")
+            update_scan(d, sid, step=1, phase="KI-Agenten suchen im Web nach Firmen in deiner Nähe")
         for job in list(pending):
             left = t0 + RESEARCH_WAIT - time.time()
             if left <= 0:
@@ -1901,13 +2034,14 @@ def start_scan(d: DB, scan: dict):
             for url, (jobs, _kind, _errs) in batch.items():
                 for j in jobs:
                     if j.title and j.url:
-                        c = classify(j, profile, places, city_of.get(url))
+                        c = classify(j, profile, places, city_of.get(url), url in spread)
                         if c:
                             cands.append((j, *c))
             feed.add([], cands)
             update_scan(d, sid, postings_found=len(feed.hits))
 
         stored = cached_jobs(d, [m["employers"] for m in known]) if known else {}
+        spread = spread_lists(stored, profile, places, city_of)
         items = list(stored.items())
         for i in range(0, len(items), 40):
             on_batch({u: (jobs, "gespeichert", []) for u, jobs in items[i:i + 40]})
@@ -2966,6 +3100,14 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
                 candidates.append((j, silent, e.get("city"), e["id"]))
     for j in aa_jobs:
         candidates.append((j, False, None, None))
+    # Listen, die über den Umkreis hinaus reichen (Konzerne): dort sagt eine Stelle ohne Ort nichts über den Ort
+    page_jobs, page_city = {}, {}
+    for l in links:
+        e, res = employers.get(l["employer_id"]), pages.get(l.get("url"))
+        if e and res:
+            page_jobs[l["url"]], page_city[l["url"]] = res[0], e.get("city")
+    spread_urls = spread_lists(page_jobs, profile, places, page_city)
+    spread_eids = {l["employer_id"] for l in links if l.get("url") in spread_urls}
 
     # Neu ist nur, was seit der letzten Prüfung erstmals aufgetaucht ist. Stellen, die damals schon da waren, aber
     # nicht geprüft wurden (die KI prüft je Scan nur eine begrenzte Zahl), werden still gespeichert, nicht gemeldet.
@@ -2995,7 +3137,7 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
         if j.url in known:
             continue
         silent = silent or j.url in seen_before or eid in jump
-        c = classify(j, profile, places, city)
+        c = classify(j, profile, places, city, eid in spread_eids)
         if not c:
             continue
         too_old = j.posted is not None and (date.today() - j.posted).days > MAX_AGE_MAIL_DAYS
