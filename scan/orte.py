@@ -34,6 +34,42 @@ def _fold(s: str) -> str:
     return s.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
 
 
+# Zusätze, mit denen Anzeigen und Ortsliste denselben Ort verschieden schreiben: "Bad Homburg vor der Höhe",
+# "Weiden in der Oberpfalz", "Garching b. München", "Lutherstadt Wittenberg", "St. Wendel" / "Sankt Wendel"
+_TAIL = re.compile(r"\s+(?:vor der|v\. ?d\.|in der|i\. ?d\.|an der|a\. ?d\.|am|a\. ?m\.|im|bei|b\.|ob der|"
+                   r"ot|ortsteil)\s+.*$")
+_HEAD = re.compile(r"^(?:lutherstadt|hansestadt|universitätsstadt|kreisstadt|große kreisstadt|stadt|gemeinde)\s+(?=\S{3})")
+_SANKT = re.compile(r"^(?:st\.\s*|st\s+)")
+_COUNTRY = re.compile(r"^(?:de|deu|ger|germany|deutschland)(?:[\s\-–:]+)|\s+(?:de|deu)$")
+
+
+_PREFIXES = {"groß", "gross", "klein", "hohen", "nieder", "ober", "unter", "sankt", "nord", "west", "mittel", "markt"}
+
+
+def _norm(k: str) -> str:
+    return _SANKT.sub("sankt ", k)
+
+
+def _index_keys(name: str) -> set:
+    keys = {name, _fold(name), _norm(name)}
+    for k in list(keys):
+        for short in (_TAIL.sub("", k), _HEAD.sub("", k)):
+            if len(short) >= 3 and short != k:
+                keys.add(short)
+    return keys
+
+
+def _query_keys(k: str) -> list:
+    """Schreibweisen, unter denen ein Ortsschlüssel in der Liste stehen kann, die genaueste zuerst."""
+    k = _COUNTRY.sub("", k).strip(" .-–")
+    out = [k, _norm(k)]
+    for x in list(out):
+        for short in (_TAIL.sub("", x), _HEAD.sub("", x)):
+            if len(short) >= 3:
+                out.append(short)
+    return list(dict.fromkeys(x for x in out if x))
+
+
 def _load():
     global _names
     with _lock:
@@ -48,8 +84,13 @@ def _load():
             if n == "0" and name.isdigit():
                 _plz[name] = (float(lat), float(lon))
                 continue
-            for k in {name, _fold(name)}:
+            for k in _index_keys(name):
                 names.setdefault(k, []).append((float(lat), float(lon), int(n)))
+        # Doppelnamen auch unter dem ersten Teil, wenn es den nicht schon gibt ("Straßlach-Dingharting" -> "straßlach")
+        for k in [k for k in names if "-" in k]:
+            head = k.split("-", 1)[0]
+            if len(head) >= 4 and head not in names and head not in REGIONS and head not in _PREFIXES:
+                names[head] = list(names[k])
         for v in names.values():
             v.sort(key=lambda g: -g[2])
         _names = names
@@ -90,6 +131,10 @@ def candidates(key: str) -> list[tuple[float, float]] | None:
     k = EXONYMS.get(k, k)
     if k in REGIONS or len(k) < 3:
         return None
+    for v in _query_keys(k):  # "St. Wendel", "Weiden in der Oberpfalz", "DE-Berlin": wie in der Liste geschrieben
+        if v != k and v not in REGIONS and not (_names.get(k) or _names.get(_fold(k))) and (_names.get(v) or _names.get(_fold(v))):
+            k = v
+            break
     groups = _names.get(k) or _names.get(_fold(k))
     if not groups:  # Umlaut fehlt ("munster"): beide Schreibweisen gelten
         groups = [g for v in _umlaut_variants(k) for g in (_names.get(v) or [])]
@@ -97,7 +142,12 @@ def candidates(key: str) -> list[tuple[float, float]] | None:
         head = EXONYMS.get(re.split(r"[-\s(]", k, maxsplit=1)[0], None) or re.split(r"[-\s(]", k, maxsplit=1)[0]
         if head != k and len(head) >= 3:
             groups = [g for g in (_names.get(head) or _names.get(_fold(head)) or []) if g[2] >= BIG]
-    else:
+    if not groups and "-" in k:  # Doppelname, den die Liste getrennt führt ("Zeulenroda-Triebes"): nur eindeutige Orte
+        head = k.split("-", 1)[0].strip()
+        one = _names.get(head) or _names.get(_fold(head)) or []
+        if len(head) >= 4 and head not in REGIONS and len(one) == 1:
+            groups = one
+    elif groups:
         groups = groups + [g for v in _umlaut_variants(k) for g in (_names.get(v) or [])]
     return [g[:2] for g in groups] or None
 
@@ -116,6 +166,10 @@ def lookup(key: str, sure: bool = False):
     k = EXONYMS.get(k, k)
     if k in REGIONS or len(k) < 3:
         return at_plz
+    for v in _query_keys(k):
+        if v != k and v not in REGIONS and not (_names.get(k) or _names.get(_fold(k))) and (_names.get(v) or _names.get(_fold(v))):
+            k = v
+            break
     pos = _by_name(k, sure)
     if pos:
         # Postleitzahl und Ort passen nicht zusammen ("83080 Dessau-Roßlau"): der Ortsname zählt
@@ -129,4 +183,8 @@ def lookup(key: str, sure: bool = False):
         groups = _names.get(head) or _names.get(_fold(head))
         if groups and groups[0][2] >= BIG and (len(groups) == 1 or groups[0][2] >= CLEAR * groups[1][2]):
             return groups[0][:2]
+    if sure:  # Doppelname, den die Liste getrennt führt ("Zeulenroda-Triebes"): candidates kennt nur eindeutige
+        c = candidates(k)
+        if c and len(c) == 1:
+            return c[0]
     return None

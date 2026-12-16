@@ -560,7 +560,9 @@ def _ld_place(soup) -> str:
                 if isinstance(a, dict):
                     country = a.get("addressCountry")
                     country = country.get("name") if isinstance(country, dict) else country
-                    s2 = " ".join(str(x).strip() for x in (a.get("postalCode"), a.get("addressLocality")) if x)
+                    # Platzhalter weglassen: "- -" (softgarden), "38" (Alloheim), "EUR" (Workday: Region statt Ort)
+                    s2 = " ".join(str(x).strip() for x in (a.get("postalCode"), a.get("addressLocality"))
+                                  if x and re.search(r"[^\W\d_]{2}|\d{4,5}", str(x)) and str(x).strip() != "EUR")
                     s2 = ", ".join(x for x in (s2, str(country or "").strip()) if x)
                     if s2 and s2 not in out:
                         out.append(s2)
@@ -586,6 +588,52 @@ def fetch_text(url: str) -> str:
     if len(text) < 300:
         return ""
     return (f"Arbeitsort laut Anzeige: {place}\n\n" if place else "") + text[:TEXT_MAX]
+
+
+WORKDAY_JOB = re.compile(r"^(https://([\w-]+)\.wd\d+\.myworkdayjobs\.com)/(?:[a-z]{2}-[A-Z]{2}/)?([^/]+)/(job/.+?)/?$")
+# Beschriftete Ortsangabe im Anzeigentext: "Standort: München", "Arbeitsort\n80331 München"
+# (Beschriftung allein in der Zeile oder mit Doppelpunkt: "Standort finden" im Menü zählt nicht)
+AD_PLACE_LABEL = re.compile(r"(?im)^(?:arbeitsort|einsatzort|dienstort|standort|arbeitsplatz|job location|location|ort)"
+                         r"[ \t]*(?:[:：][ \t]*\n?|\n)([^\n]{3,80})")
+
+
+def ad_place(url: str) -> str | None:
+    """Arbeitsort aus der Anzeige selbst, für Stellen, deren Liste keinen (oder nur "Deutschland") nennt. Wie Google
+    for Jobs und die großen Jobportale: zuerst die Angabe des Bewerbersystems (Workday-Schnittstelle), dann die
+    strukturierten Daten der Anzeige (JSON-LD jobLocation, Pflichtangabe für Google for Jobs), dann eine beschriftete
+    Angabe im Text ("Standort: …"). "" wenn die Anzeige keinen Ort nennt, None wenn sie nicht lesbar war.
+    Ob die Angabe ein Ort ist, prüft der Aufrufer mit der Ortsliste."""
+    wd = WORKDAY_JOB.match(url.split("?")[0])
+    if wd:
+        base, tenant, site, path = wd.groups()
+        try:
+            r = HTTP.get(f"{base}/wday/cxs/{tenant}/{site}/{path}", headers={"Accept": "application/json"}, timeout=15)
+            if r.status_code == 200:
+                info = r.json().get("jobPostingInfo") or {}
+                country = ((info.get("country") or {}).get("descriptor") or "").strip()
+                where = [x for x in [info.get("location")] + list(info.get("additionalLocations") or []) if x]
+                return "; ".join(f"{w}, {country}" if country else w for w in where[:5])
+        except (requests.RequestException, ValueError):
+            pass
+    r = HTTP.get(url, timeout=15)
+    if r.status_code in (404, 410):
+        return ""
+    if r.status_code >= 400:
+        return None
+    soup = BeautifulSoup(r.content, "lxml")
+    place = _ld_place(soup)
+    if place:
+        return place
+    for t in soup(["script", "style", "nav", "header", "footer", "noscript", "form", "svg"]):
+        t.decompose()
+    import orte
+    found = []
+    for m in AD_PLACE_LABEL.finditer(soup.get_text("\n", strip=True)):
+        f = m.group(1).strip(" :|-–")
+        # nur, was die Ortsliste als Ort kennt ("Magdeburg", "80331 München"); "Vollzeit" o. Ä. nicht
+        if any(orte.candidates(k.strip()) for k in re.split(r"[,;/|()]", f.lower()) if len(k.strip()) >= 3):
+            found.append(f)
+    return "; ".join(list(dict.fromkeys(found))[:3])
 
 
 # ---------------------------------------------------------------- Browser

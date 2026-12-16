@@ -251,6 +251,7 @@ REMOTE_HERE = re.compile(r"germany|deutschland|\bdach\b|emea|europe|europa", re.
 MANY_PLACES = re.compile(r"multiple locations|various locations|several locations|mehrere standorte|"
                          r"verschiedene standorte|diverse standorte|alle standorte", re.I)
 URL_PLZ = re.compile(r"/job/[^/]+-(\d{5})/\d+/?$")  # SuccessFactors: /job/Münster-Titel-48165/1466918933/
+URL_PLACE = re.compile(r"/job/([^/,]{3,40}),-[A-Za-z]{2,3}-\(([A-Z]{2})\)-")  # /job/Heidenheim,-BW-(DE)-Titel/123/
 
 
 def job_location(job: Job) -> str:
@@ -261,6 +262,9 @@ def job_location(job: Job) -> str:
         m = URL_PLZ.search(unquote(job.url))
         if m:
             loc = m.group(1)
+        m = None if loc else URL_PLACE.search(unquote(job.url))
+        if m:
+            loc = f"{m.group(1).replace('-', ' ')}, {m.group(2)}"
     return loc
 
 
@@ -318,7 +322,7 @@ def place_check(job: Job, profile: dict, places: dict, employer_city: str | None
     if REMOTE_PLACE.search(loc) and REMOTE_HERE.search(loc):  # "Remote - Germany, Austria, Poland", "EMEA - Remote"
         return "ok", False
     keys = [k for k in (re.sub(r"^[^\wäöüß]+|[^\wäöüß.)]+$", "", p) for part in place_keys(loc)
-                        for p in re.split(r"\s*[•·]\s*", part)) if len(k) >= 3]
+                        for p in re.split(r"\s*[•·]\s*", part)) if len(k) >= 3 and k not in orte.REGIONS]
     if not keys:  # kein Ort genannt: leer, nur "Deutschland", "hybrid" …
         if REMOTE_PLACE.search(loc):
             return "ok", False
@@ -533,11 +537,12 @@ def read_details(d: DB, jobs: list, fetch: bool = True) -> dict[str, dict]:
         if not txt:
             rows.append({"url": j.url, "company": j.company, "title": j.title, "req_years": None, "summary": None,
                          "details_at": t})
-    # Ort aus der Anzeige, wo die Liste keinen hatte: Der allgemeine Leser von Karriereseiten findet ihn selten,
-    # manchmal steht dort sogar ein Bereich ("Production, Operations & Quality")
+    # Ort aus der Anzeige, wo die Liste keinen bestimmten hatte (leer, "Germany", Bundesland): Der allgemeine Leser von
+    # Karriereseiten findet ihn selten, manchmal steht dort sogar ein Bereich ("Production, Operations & Quality")
     moved = []
     for (j, _txt), x in zip(have, results):
-        if x and x.get("place") and (not j.location or j.source.startswith("Browser")):
+        if x and x.get("place") and not needs_place(x["place"]) and (needs_place(job_location(j))
+                                                                     or j.source.startswith("Browser")):
             j.location = x["place"]
             moved.append({"url": j.url, "company": j.company, "title": j.title, "location": x["place"], "lat": None,
                           "lon": None})
@@ -574,8 +579,9 @@ def place_key(location: str | None) -> str:
 
 def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
     """Koordinaten für die Karte, einmal je Stelle: der Ort der Stelle umgerechnet (Nominatim, gleichnamige Orte nahe
-    der Firma bevorzugt, Ergebnisse in geo_places gemerkt), sonst der Standort der Firma. Stellen aus der Jobbörse
-    bringen sie schon mit. Gibt url -> (lat, lon) für alle Stellen mit Koordinaten zurück."""
+    der Firma bevorzugt, aber nicht bei Namen, die die Ortsliste mehrfach kennt; Ergebnisse in geo_places gemerkt),
+    sonst für diesen Lauf der Standort der Firma (nicht gespeichert). Stellen aus der Jobbörse bringen sie schon mit.
+    Gibt url -> (lat, lon) für alle Stellen mit Koordinaten zurück."""
     if DRY or not urls:
         return {}
     rows = get_in(d, "postings", "url", set(urls), "url,company,title,location,employer_id,lat,lon")
@@ -602,12 +608,14 @@ def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
         k = keys[r["url"]]
         if k and k not in cache:
             # zuerst die Ortsliste (ohne Online-Dienst, eindeutige Orte), dann Nominatim: höchstens eine Anfrage/Sekunde
-            p = orte.lookup(place_key(r["location"])) or D.geocode_cached(place_key(r["location"]), near(r))
+            # Die Ortsliste kennt den Namen, aber mehrfach ("Lindenberg"): nicht den Ort nahe der Firma raten lassen
+            pk = place_key(r["location"])
+            p = orte.lookup(pk) or (None if orte.candidates(pk) else D.geocode_cached(pk, near(r)))
             cache[k] = {"name": k, "lat": p[0] if p else None, "lon": p[1] if p else None}
             fresh.append(cache[k])
         # In Deutschland nicht gefunden: weltweit suchen. Ein Ort im Ausland ("San Antonio") darf nicht still den
         # Firmensitz bekommen, sonst sieht die Stelle aus, als läge sie im Umkreis.
-        if k and cache[k].get("lat") is None and f"welt:{k}" not in cache:
+        if k and cache[k].get("lat") is None and f"welt:{k}" not in cache and not orte.candidates(place_key(r["location"])):
             p = D.geocode_cached(place_key(r["location"]), None, country=None)
             cache[f"welt:{k}"] = {"name": f"welt:{k}", "lat": p[0] if p else None, "lon": p[1] if p else None}
             fresh.append(cache[f"welt:{k}"])
@@ -619,11 +627,13 @@ def locate(d: DB, urls: list[str]) -> dict[str, tuple[float, float]]:
         g = cache.get(k) or {}
         if g.get("lat") is None:
             g = cache.get(f"welt:{k}") or {}
-        # Firmensitz nur, wenn die Anzeige keinen Ort nennt oder er nirgends zu finden ist
-        p = (g["lat"], g["lon"]) if g.get("lat") is not None else near(r)
-        if p:
-            pos[r["url"]] = p
-            out.append({"url": r["url"], "company": r["company"], "title": r["title"], "lat": p[0], "lon": p[1]})
+        # Firmensitz nur für die Karte dieses Laufs, nicht gespeichert: Er ist nicht der Arbeitsort, und die Suche im
+        # Speicher (stored_matches) nähme ihn sonst dafür
+        if g.get("lat") is not None:
+            pos[r["url"]] = (g["lat"], g["lon"])
+            out.append({"url": r["url"], "company": r["company"], "title": r["title"], "lat": g["lat"], "lon": g["lon"]})
+        elif near(r):
+            pos[r["url"]] = near(r)
     if out:
         d.upsert("postings", out, "url")
     print(f"  Karte: {len(out)} von {len(rows)} Stellen verortet ({len(fresh)} Orte neu umgerechnet)")
@@ -677,6 +687,9 @@ def near_union(*parts: dict) -> dict:
     return dict(sorted(out.items(), key=lambda kv: kv[1].get("km") if kv[1].get("km") is not None else 999))
 
 
+AD_PLACE_SECONDS = 90  # je Lauf höchstens so lange Orte aus Anzeigen der Treffer nachlesen
+
+
 def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
     """Letzte Ortsprüfung vor dem Eintragen und Melden. Maßgeblich ist der gespeicherte Ort der Stelle: Er kann aus der
     Anzeige stammen (read_details), wenn die Liste der Karriereseite keinen nannte. Kennt die Ortsliste den Ort,
@@ -687,8 +700,23 @@ def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
     if not centers or not hits:
         return hits
     limit = (profile.get("radius_km") or 25) * 1.15 + FAR_SLACK_KM
-    stored = {} if DRY else {r["url"]: r.get("location") or "" for r in
-                             get_in(d, "postings", "url", {h[0].url for h in hits}, "url,location")}
+    rows = [] if DRY else get_in(d, "postings", "url", {h[0].url for h in hits},
+                                 "url,company,title,location,lat,lon,detail_checked_at")
+    # Ort noch nicht aus der Anzeige gelesen, und die Liste nennt keinen bestimmten: jetzt lesen (je Anzeige einmal)
+    todo = [r for r in rows if not r.get("detail_checked_at") and needs_place(r.get("location"))]
+    from_ad = set()
+    if todo:
+        stamp = now().isoformat()
+        got = [ad_place_row(r, f, stamp) for r, f in read_ad_places(todo, AD_PLACE_SECONDS, per_host=60, workers=12)]
+        got = [g for g in got if "detail_checked_at" in g]
+        if got:
+            upsert_mixed(d, "postings", got, "url")
+            new = {g["url"]: g["location"] for g in got if g.get("location")}
+            from_ad = set(new)
+            for r in rows:
+                r["location"] = new.get(r["url"], r.get("location"))
+        print(f"  Orte aus {len(got)} von {len(todo)} Anzeigen nachgelesen")
+    stored = {r["url"]: r.get("location") or "" for r in rows}
 
     def near(p):
         return any(D.km_between(c, p) <= limit for c in centers)
@@ -705,8 +733,12 @@ def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
             if all(v == "fern" for v in known):
                 far.append(h)
             continue
-        if not keys and profile.get("user_id") in (j.extra.get("ort_unklar") or ()):
-            unclear.append(h)
+        if needs_place(loc):  # auch die Anzeige nennt keinen bestimmten Ort
+            if profile.get("user_id") in (j.extra.get("ort_unklar") or ()):
+                unclear.append(h)  # deutschlandweite Liste: der Firmensitz sagt nichts
+            continue                # sonst gilt der Firmensitz (classify)
+        if j.url in from_ad:  # die Anzeige nennt einen Ort, den die Ortsliste nicht kennt: Ausland ("New Delhi, IN")
+            far.append(h)
             continue
         p = pos.get(j.url)
         if not p or near(p):
@@ -2635,114 +2667,126 @@ DETAIL_MAX = int(os.environ.get("SCAN_DETAIL_MAX", 4000))         # Anzeigen je 
 DETAIL_SECONDS = int(os.environ.get("SCAN_DETAIL_SECONDS", 1500))  # Zeitbudget dafür
 DETAIL_PER_HOST = 400   # je Seite und Lauf höchstens so viele Anzeigen (der Rest an den nächsten Tagen)
 DETAIL_SKIP = re.compile(r"\.pdf($|\?)|linkedin\.com|xing\.com|arbeitsagentur\.de|mailto:", re.I)
-GERMAN_COUNTRY = re.compile(r"^(de|deu|germany|deutschland)$", re.I)
+GERMAN_HINT = re.compile(r"germany|deutschland|\bde\b|\bdeu\b|bundesweit|deutschlandweit", re.I)
 
 
-def _job_postings(html: str) -> list[dict]:
-    """JobPosting-Einträge aus den strukturierten Daten einer Anzeige (JSON-LD, wie Google for Jobs sie liest)."""
-    out = []
-
-    def walk(x):
-        if isinstance(x, dict):
-            if "JobPosting" in str(x.get("@type")):
-                out.append(x)
-            for v in x.values():
-                walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
-    for raw in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", html, re.S | re.I):
-        try:
-            walk(json.loads(raw.strip()))
-        except Exception:  # noqa: BLE001
-            continue
-    return out
+def needs_place(location: str | None) -> bool:
+    """Nennt die Ortsangabe keinen bestimmten Ort in Deutschland, obwohl die Stelle wohl in Deutschland liegt? Leer,
+    nur "Deutschland", "hybrid", "Remote", ein Bundesland, "Elbit Systems Deutschland GmbH" … Dann wird der Ort aus
+    der Anzeige gelesen. Orte im Ausland ("Seattle, WA") und bekannte deutsche Orte brauchen das nicht."""
+    low = MANY_PLACES.sub(" ", (location or "").lower())
+    keys = [k for k in place_keys(low) if len(k) >= 3]
+    if any(orte.candidates(k) for k in keys):
+        return False
+    return not keys or all(k in orte.REGIONS for k in keys) or bool(GERMAN_HINT.search(low))
 
 
-def _ld_places(posting: dict) -> list[tuple[str, str]]:
-    """(Ortsangabe, Land) je Arbeitsort der Anzeige: "80331 München", "DE"."""
-    locs = posting.get("jobLocation") or []
-    out = []
-    for loc in locs if isinstance(locs, list) else [locs]:
-        adr = (loc or {}).get("address") if isinstance(loc, dict) else None
-        if isinstance(adr, list):
-            adr = adr[0] if adr else None
-        if isinstance(adr, str):
-            out.append((adr.strip(), ""))
-            continue
-        if not isinstance(adr, dict):
-            continue
-        country = adr.get("addressCountry") or ""
-        if isinstance(country, dict):
-            country = country.get("name") or country.get("@id") or ""
-        city = str(adr.get("addressLocality") or "").strip()
-        if city and city not in ("-", "@", "Unknown"):
-            out.append((city, str(country).strip()))
-    return out
+def ad_place_row(r: dict, found: str | None, stamp: str, coords=None) -> dict:
+    """Zeile für postings aus dem Ort, den die Anzeige nennt (sources.ad_place). Ein Ort in Deutschland ersetzt die
+    grobe Angabe der Liste und bekommt Koordinaten; ein Ort im Ausland ersetzt sie ohne Koordinaten (die Stelle gilt
+    dann als fern). Nennt die Anzeige nichts, bleibt der Text, und Koordinaten vom Firmensitz fallen weg: Sie sagen
+    nichts über den Arbeitsort (Fraunhofer Münster stand sonst in München)."""
+    row = {"url": r["url"], "company": r["company"], "title": r["title"], "detail_checked_at": stamp}
+    if found is None:  # Seite nicht lesbar: beim nächsten Lauf erneut
+        row.pop("detail_checked_at")
+        return row
+    found = re.sub(r"\s+", " ", found).strip()[:300]
+    german = [k for k in place_keys(found) if len(k) >= 3 and orte.candidates(k)]
+    if german:
+        pos = None
+        for k in german:
+            pos = (coords or (lambda x: orte.lookup(x, sure=True)))(k)
+            if pos:
+                break
+        row |= {"location": found, "lat": pos[0] if pos else None, "lon": pos[1] if pos else None}
+    elif found and not needs_place(found) and re.search(r"[^\W\d_]{3}", found):
+        row |= {"location": found, "lat": None, "lon": None}
+    elif r.get("hq"):
+        row |= {"lat": None, "lon": None}
+    return row
 
 
-def detail_places(d: DB, places):
-    """Ort aus der Anzeige nachlesen, wenn die Stellenliste keinen nennt: viele Anzeigen tragen strukturierte Daten
-    für Google for Jobs mit dem Arbeitsort. Ohne KI, eine einfache Abfrage je Anzeige, einmal je Anzeige
-    (detail_checked_at), je Seite nacheinander mit Pause. Stellen im Ausland bekommen den Ort als Text, aber keine
-    Koordinaten (die Umkreissuche ist nur für Deutschland)."""
-    import requests
-    since = (now() - timedelta(days=3)).isoformat()
-    rows = d.get("postings", "select=url,company,title,location&lat=is.null&detail_checked_at=is.null"
-                             f"&source=like.Browser*&last_seen=gte.{quote(since, safe='')}&order=last_seen.desc",
-                 most=DETAIL_MAX)
+def upsert_mixed(d: DB, table: str, rows: list[dict], on: str):
+    """Zeilen mit verschiedenen Feldern speichern: je Feldsatz ein Paket (PostgREST will in einem Paket gleiche)."""
+    groups: dict[tuple, list] = {}
+    for r in rows:
+        groups.setdefault(tuple(sorted(r)), []).append(r)
+    for part in groups.values():
+        d.upsert(table, part, on)
+
+
+def read_ad_places(rows: list[dict], seconds: float, per_host: int = DETAIL_PER_HOST, workers: int = 8):
+    """Ort aus jeder Anzeige lesen (sources.ad_place), je Seite nacheinander mit Pause, mehrere Seiten zugleich.
+    Gibt [(Zeile, Fund)] zurück; Fund None: nicht gelesen (Zeit um, Seite gestört)."""
     by_host: dict[str, list] = {}
     for r in rows:
         if r["url"].startswith("http") and not DETAIL_SKIP.search(r["url"]):
             by_host.setdefault(urlparse(r["url"]).netloc, []).append(r)
-    if not by_host:
-        return
-    print(f"Orte aus Anzeigen nachlesen: {sum(len(v) for v in by_host.values())} Anzeigen auf {len(by_host)} Seiten")
-    until = time.monotonic() + DETAIL_SECONDS
-    headers = {"User-Agent": sources.UA, "Accept-Language": "de-DE,de;q=0.9,en;q=0.5"}
+    until = time.monotonic() + seconds
 
     def host_rows(items):
         done = []
-        with requests.Session() as http:
-            for r in items[:DETAIL_PER_HOST]:
-                if time.monotonic() > until:
-                    break
-                try:
-                    resp = http.get(r["url"], headers=headers, timeout=15)
-                    found = _job_postings(resp.text) if resp.status_code < 400 else []
-                except Exception:  # noqa: BLE001
-                    found = []
-                done.append((r, [p for jp in found for p in _ld_places(jp)]))
-                time.sleep(0.5)
+        for r in items[:per_host]:
+            if time.monotonic() > until:
+                break
+            try:
+                found = sources.ad_place(r["url"])
+            except Exception:  # noqa: BLE001
+                found = None
+            done.append((r, found))
+            time.sleep(0.5)
         return done
 
-    results = []
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    out = []
+    with ThreadPoolExecutor(max_workers=workers) as ex:
         for part in ex.map(host_rows, list(by_host.values())):
-            results += part
-    stamp, out, placed, foreign = now().isoformat(), [], 0, 0
-    for r, cands in results:
-        row = {"url": r["url"], "company": r["company"], "title": r["title"], "location": r.get("location") or "",
-               "lat": None, "lon": None, "detail_checked_at": stamp}
-        for text, country in cands:
-            if country and not GERMAN_COUNTRY.match(country):
-                continue
-            w = places.where(text)
-            if w:
-                row["location"], (row["lat"], row["lon"]) = text[:300], w[0]
-                placed += 1
-                break
-        else:
-            if cands and places.budget <= 0:
-                continue  # Ortssuche für heute aufgebraucht: diese Anzeige am nächsten Tag erneut
-            if cands and not row["location"]:  # nur Ausland (oder unbekannter Ort): als Text zeigen
-                row["location"] = ", ".join(x for x in cands[0] if x)[:300]
-                foreign += 1
-        out.append(row)
+            out += part
+    return out
+
+
+def detail_places(d: DB, places=None, since_days: int | None = 3, seconds: int = DETAIL_SECONDS,
+                  most: int | None = DETAIL_MAX, workers: int = 8, per_host: int = DETAIL_PER_HOST):
+    """Ort aus der Anzeige nachlesen, wenn die Stellenliste keinen bestimmten nennt (leer, "Deutschland", "hybrid",
+    Bundesland): einmal je Anzeige (detail_checked_at), ohne KI. Stellen mit bestimmtem Ort oder im Ausland werden
+    nur als geprüft vermerkt. since_days None: alle gespeicherten Stellen (Nachholen)."""
+    flt = ("select=url,company,title,location,lat,lon,employer_id,source&detail_checked_at=is.null"
+           "&or=(lat.is.null,location.is.null,location.eq.,location.ilike.*germany*,location.ilike.*deutschland*,"
+           "location.ilike.*remote*,location.ilike.*hybrid*,location.ilike.*standort*)")
+    if since_days is not None:
+        flt += f"&last_seen=gte.{quote((now() - timedelta(days=since_days)).isoformat(), safe='')}"
+    rows = [r for r in d.get("postings", flt + "&order=last_seen.desc", most=most)
+            if r.get("source") != "Arbeitsagentur"]
+    if not rows:
+        return
+    stamp = now().isoformat()
+    todo = [r for r in rows if needs_place(r.get("location"))]
+    skip = [{"url": r["url"], "company": r["company"], "title": r["title"], "detail_checked_at": stamp}
+            for r in rows if not needs_place(r.get("location"))]
+    if skip and not DRY:
+        d.upsert("postings", skip, "url")
+    firms = {e["id"]: e for e in get_in(d, "employers", "id", {r["employer_id"] for r in todo if r.get("employer_id")},
+                                         "id,lat,lon")}
+    for r in todo:  # Koordinaten sind die des Firmensitzes (locate), nicht vom Arbeitsort
+        e = firms.get(r.get("employer_id")) or {}
+        r["hq"] = r.get("lat") is not None and (r.get("lat"), r.get("lon")) == (e.get("lat"), e.get("lon"))
+    print(f"Orte aus Anzeigen nachlesen: {len(todo)} Anzeigen ohne bestimmten Ort, {len(skip)} mit Ort vermerkt")
+    coords = (lambda k: (places.where(k) or [None])[0]) if places is not None else None
+    # Ort steht schon in der Adresse der Anzeige (SuccessFactors: Postleitzahl oder "Heidenheim,-BW-(DE)"): ohne Abruf
+    in_url = {}
+    for r in todo:
+        u = job_location(Job("", "", r["url"], r.get("location") or ""))
+        if u != (r.get("location") or "").strip() and not needs_place(u):
+            in_url[r["url"]] = u
+    results = [(r, in_url[r["url"]]) for r in todo if r["url"] in in_url]
+    results += read_ad_places([r for r in todo if r["url"] not in in_url], seconds, per_host=per_host, workers=workers)
+    out = [ad_place_row(r, f, stamp, coords) for r, f in results]
+    out = [x for x in out if "detail_checked_at" in x]
     if out and not DRY:
-        d.upsert("postings", out, "url")
-    print(f"  {len(out)} Anzeigen geprüft: {placed} Orte in Deutschland gefunden, {foreign} nur im Ausland "
-          f"({sum(1 for _r, c in results if c)} mit Ortsangabe)")
+        upsert_mixed(d, "postings", out, "url")
+    de = sum(1 for x in out if x.get("lat") is not None)
+    named = sum(1 for x in out if x.get("location"))
+    print(f"  {len(out)} Anzeigen gelesen: {named} mit Ort ({de} in Deutschland mit Koordinaten), "
+          f"{len(out) - named} ohne Ortsangabe, {len(todo) - len(out)} offen")
 
 
 def german_places(d: DB, budget: int):

@@ -48,14 +48,6 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
   const [picked, setPicked] = useState<'jobs' | 'firms' | null>(null);
   const step = useRef(initialScan.step);
   const jobPhase = scan.step >= 3;
-  // Was schon erledigt ist: jede abgelöste Phase wandert mit Häkchen in die Liste unter der aktuellen
-  const [done, setDone] = useState<string[]>([]);
-  const lastPhase = useRef(initialScan.phase);
-  useEffect(() => {
-    const prev = lastPhase.current;
-    lastPhase.current = scan.phase;
-    if (prev && prev !== scan.phase && prev !== 'Fertig') setDone((d) => (d.includes(prev) ? d : [...d, prev]));
-  }, [scan.phase]);
   const view = picked ?? (jobPhase ? 'jobs' : 'firms');
 
   useEffect(() => {
@@ -151,15 +143,6 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
                     : ''}
                   {' …'}
                 </p>
-                {done.length > 0 && (
-                  <ul className="mt-2 space-y-0.5 text-sm text-ink-muted">
-                    {done.slice(-4).map((d) => (
-                      <li key={d} className="flex items-center gap-1.5">
-                        <Check className="h-3.5 w-3.5 flex-shrink-0 text-positive" strokeWidth={3} aria-hidden="true" />{d}
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </div>
             ) : (
               <p className="mt-1 text-ink-muted">
