@@ -32,7 +32,8 @@ export type BaFacts = {
   externeUrl: string | null;
 };
 
-export type Loaded = { candidates: Candidate[]; ba: BaFacts | null; tried: string[] };
+/** originalUrl: die Originalanzeige, die direkt nicht lesbar war (für einen zweiten Versuch im Browser). */
+export type Loaded = { candidates: Candidate[]; ba: BaFacts | null; tried: string[]; originalUrl: string | null };
 
 export type Deps = {
   /** HTML einer öffentlichen Seite (ohne private Adressen). null: nicht erreichbar oder Fehler. */
@@ -134,6 +135,13 @@ function jobPostingLd(root: HTMLElement): Record<string, unknown> | null {
   return null;
 }
 
+/** Zweiter Versuch im echten Browser (eigener Aufruf, damit jeder Schritt kurz bleibt). */
+export async function renderOriginal(url: string, deps: Required<Pick<Deps, 'render'>>): Promise<Candidate | null> {
+  const shown = await deps.render(url, TIMEOUT_MS).catch(() => null);
+  const t = shown ? clean(shown) : '';
+  return t.length >= MIN_TEXT ? { source: 'browser', text: t.slice(0, MAX_TEXT), url } : null;
+}
+
 /** Anzeigentext aus HTML: JSON-LD-Beschreibung (mit Firma und Ort davor), sonst Hauptinhalt ohne Navigation, Kopf,
  *  Fuß, Formulare und Cookie-Banner. "" wenn zu wenig Text (Seite lädt per JavaScript). */
 export function adTextFromHtml(html: string): string {
@@ -163,12 +171,15 @@ export function adTextFromHtml(html: string): string {
   return text.length >= MIN_TEXT ? text.slice(0, MAX_TEXT) : '';
 }
 
-async function original(url: string, deps: Deps, tried: string[]): Promise<Candidate | null> {
+async function original(url: string, deps: Deps, tried: string[], failed: string[]): Promise<Candidate | null> {
   const html = await deps.getHtml(url, TIMEOUT_MS).catch(() => null);
   const text = html ? adTextFromHtml(html) : '';
   tried.push(text ? 'anzeige' : html ? 'anzeige-ohne-text' : 'anzeige-nicht-erreichbar');
   if (text) return { source: 'anzeige', text, url };
-  if (!deps.render) return null;
+  if (!deps.render) {
+    failed.push(url);
+    return null;
+  }
   const shown = await deps.render(url, TIMEOUT_MS).catch(() => null);
   const t = shown ? clean(shown) : '';
   tried.push(t.length >= MIN_TEXT ? 'browser' : 'browser-ohne-text');
@@ -177,6 +188,7 @@ async function original(url: string, deps: Deps, tried: string[]): Promise<Candi
 
 export async function loadPosting(p: PostingRef, deps: Deps): Promise<Loaded> {
   const tried: string[] = [];
+  const failed: string[] = [];
   const candidates: Candidate[] = [];
   const refnr = baRefnr(p.url);
   let ba: BaFacts | null = null;
@@ -193,19 +205,19 @@ export async function loadPosting(p: PostingRef, deps: Deps): Promise<Loaded> {
       // Vollständige Anzeige direkt bei der Arbeitsagentur
       candidates.push({ source: 'arbeitsagentur', text: short.slice(0, MAX_TEXT), url: p.url });
     } else if (ext) {
-      const c = await original(ext, deps, tried);
+      const c = await original(ext, deps, tried, failed);
       if (c) candidates.push(c);
     }
     if (short && !candidates.some((c) => c.source === 'arbeitsagentur')) {
       candidates.push({ source: 'kurztext', text: short.slice(0, MAX_TEXT), url: p.url });
     }
   } else {
-    const c = await original(p.url, deps, tried);
+    const c = await original(p.url, deps, tried, failed);
     if (c) candidates.push(c);
     if (p.link_url && p.link_url !== p.url && !c) {
-      const d = await original(p.link_url, deps, tried);
+      const d = await original(p.link_url, deps, tried, failed);
       if (d) candidates.push(d);
     }
   }
-  return { candidates, ba, tried };
+  return { candidates, ba, tried, originalUrl: candidates.some((c) => c.source === 'anzeige' || c.source === 'browser') ? null : failed[0] ?? null };
 }

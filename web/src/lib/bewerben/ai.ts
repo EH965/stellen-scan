@@ -5,7 +5,7 @@ import 'server-only';
  * Es werden nie Inhalte protokolliert, nur Tokens und Dauer.
  */
 import { ROLES, type Role } from './docx/template';
-import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type JobFacts, type Letter, type LetterInput } from './letter';
+import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type Issue, type JobFacts, type Letter, type LetterInput } from './letter';
 
 export type Usage = { in: number; out: number };
 
@@ -65,8 +65,6 @@ async function ask(system: string, input: string, schema: object, name: string, 
   }
   return { data, usage };
 }
-
-const add = (a: Usage, b: Usage): Usage => ({ in: a.in + b.in, out: a.out + b.out });
 
 // ---------------------------------------------------------------- Rollen der Vorlage
 
@@ -131,24 +129,35 @@ export async function extractJob(text: string, hints: string): Promise<{ job: Jo
 
 // ---------------------------------------------------------------- Anschreiben
 
-export async function writeLetter(i: LetterInput): Promise<{ letter: Letter; usage: Usage; issues: string[] }> {
-  const prompt = letterPrompt(i);
-  let usage: Usage = { in: 0, out: 0 };
-  const first = await ask(LETTER_SYSTEM, prompt, LETTER_SCHEMA, 'anschreiben', 'medium', 55_000);
-  usage = add(usage, first.usage);
-  let checked = checkLetter(first.data, { budget: i.budget, job: i.job });
-  const serious = (c: typeof checked) => !c.letter || c.issues.some((x) => ['floskel', 'strich', 'doppelpunkt', 'zu_lang', 'zu_kurz', 'leer'].includes(x.kind));
-  if (serious(checked)) {
-    const retry = await ask(LETTER_SYSTEM, `${prompt}\n\n## Dein letzter Entwurf\n${JSON.stringify(checked.letter ?? first.data)}\n\n${feedback(checked.issues)}`, LETTER_SCHEMA, 'anschreiben', 'low', 55_000);
-    usage = add(usage, retry.usage);
-    const again = checkLetter(retry.data, { budget: i.budget, job: i.job });
-    if (again.letter && (!checked.letter || again.issues.length <= checked.issues.length)) checked = again;
-  }
-  if (!checked.letter) throw new Error('Die KI hat kein gültiges Anschreiben geliefert.');
-  let letter = checked.letter;
-  if (!letter.anrede) letter.anrede = defaultAnrede(i.job);
-  if (checked.issues.some((x) => x.kind === 'strich' || x.kind === 'doppelpunkt')) letter = repairPunctuation(letter);
-  return { letter, usage, issues: checked.issues.map((x) => x.kind) };
+/** Schwere Mängel, für die sich ein zweiter Versuch lohnt. */
+export const SERIOUS: Issue['kind'][] = ['floskel', 'strich', 'doppelpunkt', 'zu_lang', 'zu_kurz', 'leer'];
+
+export type Draft = { letter: Letter | null; issues: Issue[]; raw: unknown };
+
+/** Erster Entwurf (ein Aufruf). */
+export async function draftLetter(i: LetterInput): Promise<{ draft: Draft; usage: Usage }> {
+  const { data, usage } = await ask(LETTER_SYSTEM, letterPrompt(i), LETTER_SCHEMA, 'anschreiben', 'medium', 50_000);
+  const c = checkLetter(data, { budget: i.budget, job: i.job });
+  return { draft: { ...c, raw: data }, usage };
+}
+
+/** Zweiter Versuch mit Rückmeldung zu den Mängeln des Entwurfs (eigener Aufruf). */
+export async function reviseLetter(i: LetterInput, d: Draft): Promise<{ draft: Draft; usage: Usage }> {
+  const prompt = `${letterPrompt(i)}\n\n## Dein letzter Entwurf\n${JSON.stringify(d.letter ?? d.raw)}\n\n${feedback(d.issues)}`;
+  const { data, usage } = await ask(LETTER_SYSTEM, prompt, LETTER_SCHEMA, 'anschreiben', 'low', 50_000);
+  const c = checkLetter(data, { budget: i.budget, job: i.job });
+  return { draft: { ...c, raw: data }, usage };
+}
+
+/** Besseren Entwurf wählen und letzte Satzzeichen-Reste glätten. null: kein brauchbarer Text. */
+export function finalLetter(a: Draft, b: Draft | null, job: LetterInput['job']): Letter | null {
+  const score = (d: Draft | null) => (d?.letter ? d.issues.filter((x) => SERIOUS.includes(x.kind)).length : Infinity);
+  const best = b && score(b) <= score(a) ? b : a;
+  if (!best.letter) return null;
+  let l = best.letter;
+  if (!l.anrede) l = { ...l, anrede: defaultAnrede(job) };
+  if (best.issues.some((x) => x.kind === 'strich' || x.kind === 'doppelpunkt')) l = repairPunctuation(l);
+  return l;
 }
 
 export async function shortenLetter(l: Letter, targetChars: number, job: Pick<JobFacts, 'ansprechpartner'>): Promise<{ letter: Letter; usage: Usage }> {

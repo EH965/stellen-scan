@@ -202,13 +202,25 @@ export async function fitOnePage<T>(
   let current = letter;
   let out = await render(current);
   let rounds = 0;
-  while (out.pages > 1 && rounds < maxRounds) {
+  while (pageDecision(out.pages, rounds, maxRounds).next === 'kuerzen') {
     rounds++;
-    current = await shorten(current, Math.floor(letterLength(current) * 0.9));
+    current = await shorten(current, shortenTarget(current));
     out = await render(current);
   }
-  const notice = out.pages > 1 ? `Das Anschreiben ist ${out.pages} Seiten lang. Bitte kürze es in Word selbst etwas.` : null;
-  return { letter: current, result: out.result, pages: out.pages, rounds, notice };
+  return { letter: current, result: out.result, pages: out.pages, rounds, notice: pageDecision(out.pages, rounds, maxRounds).notice };
+}
+
+export const MAX_SHORTEN_ROUNDS = 2;
+
+/** Nach dem Erzeugen des PDF: fertig oder noch einmal kürzen? (Auch vom Ablauf auf dem Server genutzt.) */
+export function pageDecision(pages: number | null, rounds: number, maxRounds = MAX_SHORTEN_ROUNDS): { next: 'fertig' | 'kuerzen'; notice: string | null } {
+  if (pages !== null && pages > 1 && rounds < maxRounds) return { next: 'kuerzen', notice: null };
+  return { next: 'fertig', notice: pages !== null && pages > 1 ? `Das Anschreiben ist ${pages} Seiten lang. Bitte kürze es in Word selbst etwas.` : null };
+}
+
+/** Ziel einer Kürzungsrunde: etwa 10 % weniger. */
+export function shortenTarget(l: Letter) {
+  return Math.floor(letterLength(l) * 0.9);
 }
 
 /** Anrede aus festen Angaben, falls die KI keine liefert. */
