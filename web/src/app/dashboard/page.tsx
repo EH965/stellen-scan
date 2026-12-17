@@ -15,7 +15,7 @@ import MonitorActive from '@/components/dashboard/MonitorActive';
 import CompanySummary from '@/components/dashboard/CompanySummary';
 import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
 import { dateTime } from '@/lib/format';
-import { COMPANY_SELECT, POSTING_SELECT, type CompanyRow, type Scan, type SearchProfile, type Subscription, type UserPosting } from '@/lib/types';
+import { COMPANY_SELECT, POSTING_SELECT, POSTING_SELECT_INNER, type CompanyRow, type Scan, type SearchProfile, type Subscription, type UserPosting } from '@/lib/types';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -64,12 +64,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   let query = supabase
     .from('user_postings')
-    .select(POSTING_SELECT)
+    .select(POSTING_SELECT_INNER)
     .eq('user_id', user.id)
     .order('found_at', { ascending: false })
     .limit(200);
   if (filter === 'alle') query = query.neq('status', 'ausgeblendet');
   else if (['neu', 'gemerkt', 'ausgeblendet'].includes(filter)) query = query.eq('status', filter);
+  // Nicht mehr ausgeschriebene Stellen verschwinden; gemerkte bleiben sichtbar, mit Hinweis
+  if (filter !== 'gemerkt') query = query.is('postings.gone_at', null);
 
   const companies = supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true);
   const [{ data: scans }, { data: sub }, { data: postings }, { count: visibleEmployers }, { count: newCount }, { count: okCount }, { count: missingCount }, { data: locked }] = await Promise.all([
@@ -77,7 +79,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     supabase.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle<Subscription>(),
     query,
     supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true),
-    supabase.from('user_postings').select('posting_url', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'neu'),
+    supabase.from('user_postings').select('posting_url, postings!inner(gone_at)', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'neu').is('postings.gone_at', null),
     companies.eq('careers_status', 'ok'),
     supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true).in('careers_status', ['missing', 'error']),
     supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),

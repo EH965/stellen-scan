@@ -27,7 +27,7 @@ export default function JobList({ items, empty, locked = 0 }: { items: UserPosti
         const p = item.postings;
         if (!p) return null;
         const age = daysSince(p.posted_date);
-        const isNew = item.status === 'neu' && (age === null || age <= NEW_DAYS);
+        const isNew = item.status === 'neu' && !p.gone_at && (age === null || age <= NEW_DAYS);
         const border = item.match_note?.includes('Grenzfall');
         return (
           <li key={item.posting_url} className="group flex items-start gap-4 px-5 py-4 hover:bg-surface-muted">
@@ -45,6 +45,7 @@ export default function JobList({ items, empty, locked = 0 }: { items: UserPosti
               <div className="flex gap-2">
                 {isNew && <span className="badge badge-new">Neu</span>}
                 {border && <span className="badge badge-warning">Grenzfall Ort</span>}
+                {p.gone_at && <span className="badge badge-warning">Nicht mehr ausgeschrieben</span>}
               </div>
               {p.posted_date && <span className="text-xs text-ink-subtle">veröffentlicht am {new Date(p.posted_date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}</span>}
               <div className="flex gap-1">

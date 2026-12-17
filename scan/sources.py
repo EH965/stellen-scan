@@ -636,6 +636,54 @@ def ad_place(url: str) -> str | None:
     return "; ".join(list(dict.fromkeys(found))[:3])
 
 
+AA_DETAIL = re.compile(r"arbeitsagentur\.de/jobsuche/jobdetail/([^/?#]+)")
+GONE_TEXT = re.compile(r"nicht mehr (?:verfügbar|verfuegbar|aktiv|online|ausgeschrieben)|bereits besetzt|ist abgelaufen|"
+                       r"stelle (?:wurde|ist) besetzt|stellenangebot gibt es nicht|existiert nicht mehr|no longer "
+                       r"(?:available|accepting|open|active)|position has been filled|job (?:is )?(?:closed|expired)|"
+                       r"job not found|page not found|seite nicht gefunden|seite wurde nicht gefunden", re.I)
+
+
+def ad_alive(url: str) -> bool | None:
+    """Ist die Anzeige noch online? False: sicher weg (404/410, Jobbörse oder Workday melden sie nicht mehr, Hinweis
+    "nicht mehr verfügbar" in Titel oder Anfang der Seite, Ablaufdatum der strukturierten Daten vorbei, Umleitung auf
+    die Startseite). True: noch da. None: nicht sicher (Seite gestört, zu viele Anfragen): später noch einmal."""
+    aa = AA_DETAIL.search(url)
+    if aa:
+        import base64
+        ref = base64.b64encode(unquote(aa.group(1)).encode()).decode()
+        r = HTTP.get(f"https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/{ref}",
+                     headers={"X-API-Key": "jobboerse-jobsuche"}, timeout=20)
+        return True if r.status_code == 200 else False if r.status_code == 404 else None
+    wd = WORKDAY_JOB.match(url.split("?")[0])
+    if wd:
+        base, tenant, site, path = wd.groups()
+        r = HTTP.get(f"{base}/wday/cxs/{tenant}/{site}/{path}", headers={"Accept": "application/json"}, timeout=20)
+        if r.status_code in (404, 410):
+            return False
+        if r.status_code == 200:
+            return True
+        return None
+    r = HTTP.get(url, timeout=20)
+    if r.status_code in (404, 410):
+        return False
+    if r.status_code >= 400:
+        return None
+    if urlparse(r.url).path.strip("/") == "" and urlparse(url).path.strip("/") != "":
+        return False  # zur Startseite umgeleitet: Anzeige gibt es nicht mehr
+    if "error=true" in urlparse(r.url).query and "error=true" not in url:
+        return False  # Greenhouse leitet geschlossene Stellen auf die Liste mit ?error=true
+    soup = BeautifulSoup(r.content, "lxml")
+    for s in soup.find_all("script", type="application/ld+json"):
+        m = re.search(r'"validThrough"\s*:\s*"(\d{4}-\d{2}-\d{2})', s.string or "")
+        if m and m.group(1) < (date.today() - timedelta(days=1)).isoformat():
+            return False
+    for t in soup(["script", "style", "nav", "header", "footer", "noscript", "svg"]):
+        t.decompose()
+    head = " ".join(x.get_text(" ", strip=True) for x in soup.find_all(["title", "h1", "h2"])[:4])
+    body = (soup.body.get_text(" ", strip=True) if soup.body else "")[:1500]
+    return not GONE_TEXT.search(f"{head} {body}")
+
+
 # ---------------------------------------------------------------- Browser
 
 class Browser:

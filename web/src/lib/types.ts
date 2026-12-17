@@ -116,6 +116,7 @@ export type Posting = {
   employer_id: string | null;
   lat?: number | null;
   lon?: number | null;
+  gone_at?: string | null;
   employers: { logo_url: string | null; website: string | null } | null;
 };
 
@@ -144,7 +145,10 @@ export type CompanyRow = {
 };
 
 export const POSTING_SELECT =
-  'posting_url, status, match_note, origin, found_at, postings(url, link_url, company, title, location, posted_date, first_seen, employer_id, lat, lon, employers(logo_url, website))';
+  'posting_url, status, match_note, origin, found_at, postings(url, link_url, company, title, location, posted_date, first_seen, employer_id, lat, lon, gone_at, employers(logo_url, website))';
+
+/** Wie POSTING_SELECT, aber nur Zeilen mit Stelle (zum Filtern nach postings.gone_at). */
+export const POSTING_SELECT_INNER = POSTING_SELECT.replace('postings(', 'postings!inner(');
 
 export const COMPANY_SELECT =
   'employer_id, origin, active, distance_km, careers_url, careers_status, careers_note, found_via, created_at, employers(name, city, website, logo_url)';

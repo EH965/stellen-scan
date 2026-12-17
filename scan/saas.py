@@ -96,7 +96,9 @@ ATS = " · Bewerbersysteme"  # dritte Recherche je Branche: Stellenseiten von As
 TOP_FILE = Path(__file__).resolve().parent / "top_arbeitgeber.csv"
 BROWSER_WORKERS = int(os.environ.get("SCAN_BROWSER_WORKERS", 4))
 FRESH_HOURS = float(os.environ.get("SCAN_FRESH_HOURS", 24))  # so alt darf eine gelesene Karriereseite im Startscan sein
-RUN_FRESH_HOURS = 4       # Abendlauf: Seiten aus dem zentralen Abruf am Nachmittag nicht noch einmal lesen
+RUN_FRESH_HOURS = 30      # Abendlauf: Seiten aus dem zentralen Abruf (täglich ab 10 Uhr) aus der Datenbank nehmen,
+                          # nicht noch einmal lesen; 30 h, damit auch ein Abruf vom Vortag zählt, wenn heute einer ausfällt
+EVENING_SEARCHES = int(os.environ.get("SCAN_EVENING_SEARCHES", 2))  # KI-Websuchen je Nutzer und Abendlauf nach Firmen
 CRAWL_MIN_HOURS = 8       # zentraler Abruf: Seiten, die jünger sind, liest er nicht noch einmal (Wiederanlauf)
 DRY = False
 
@@ -717,6 +719,11 @@ def drop_far(d: DB, uid: str, profile: dict, hits: list, pos: dict) -> list:
                 r["location"] = new.get(r["url"], r.get("location"))
         print(f"  Orte aus {len(got)} von {len(todo)} Anzeigen nachgelesen")
     stored = {r["url"]: r.get("location") or "" for r in rows}
+    # Mail und Dashboard zeigen den genaueren Ort aus der Anzeige statt "Germany"/"Standort" aus der Liste
+    for h in hits:
+        better = (stored.get(h[0].url) or "").strip()
+        if better and not needs_place(better) and needs_place(job_location(h[0])):
+            h[0].location = better
 
     def near(p):
         return any(D.km_between(c, p) <= limit for c in centers)
@@ -967,12 +974,13 @@ def store_postings(d: DB, rows: list[dict]):
     placed = [u for u in known if old[u].get("lat") is None and by_url[u].get("lat") is not None]
     if placed:
         d.upsert("postings", [{"url": u, "company": by_url[u]["company"], "title": by_url[u]["title"], "last_seen": t,
-                               "location": by_url[u]["location"], "lat": by_url[u]["lat"], "lon": by_url[u]["lon"]}
+                               "location": by_url[u]["location"], "lat": by_url[u]["lat"], "lon": by_url[u]["lon"],
+                               "gone_at": None}
                               for u in placed], "url")
     rest = known - set(placed)
     if rest:
         d.upsert("postings", [{"url": u, "company": by_url[u]["company"], "title": by_url[u]["title"],
-                               "last_seen": t} for u in rest], "url")
+                               "last_seen": t, "gone_at": None} for u in rest], "url")  # wieder in der Liste: wieder da
 
 
 def posting_row(j: Job, employer_id: str | None, employer: dict | None = None) -> dict:
@@ -2344,6 +2352,60 @@ def dedupe(hits):
     return [h for h in out if h[0].source != "Arbeitsagentur" or not twin(h)]
 
 
+def _same_place(a: str | None, b: str | None) -> bool:
+    """Können zwei Ortsangaben denselben Arbeitsort meinen? Fehlt einer oder ist er grob ("Deutschland"): ja."""
+    if needs_place(a) or needs_place(b):
+        return True
+    ka, kb = set(place_keys(a)), set(place_keys(b))
+    return bool(ka & kb) or any(x in y or y in x for x in ka for y in kb)
+
+
+def is_twin(a: Job, b: Job) -> bool:
+    """Dieselbe Stelle zweimal? Gleiche Firma, (fast) gleicher Titel, kein anderer Ort: aus Jobbörse und
+    Karriereseite, oder von der Firma mit neuer Nummer erneut eingestellt."""
+    if not same_company(company_key(a.company), company_key(b.company)):
+        return False
+    ta, tb = title_key(a.title), title_key(b.title)
+    if ta != tb:
+        wa, wb = set(ta.split()), set(tb.split())
+        if not (wa and wb) or len(wa & wb) / len(wa | wb) < (0.6 if "Arbeitsagentur" in (a.source, b.source) else 0.9):
+            return False
+    return _same_place(a.location, b.location)
+
+
+def known_twins(d: DB, uid: str, hits: list, quiet: list):
+    """Neue Treffer, die schon als Treffer der Person dastehen (andere Quelle oder neu eingestellt), nicht doppelt
+    eintragen. Ist der neue besser (Anzeige der Firma statt Jobbörse) oder der alte nicht mehr online, ersetzt er den
+    alten: mit dessen Status und ohne neue Meldung. Gemerkte bleiben, wie sie sind. Gibt (hits, quiet, ersetzen)
+    zurück; ersetzen: [(alte URL, Status des alten)] für die stillen neuen, in derselben Reihenfolge wie quiet."""
+    if DRY or not (hits or quiet):
+        return hits, quiet, []
+    mine = d.get("user_postings", f"select=posting_url,status&user_id=eq.{uid}")
+    status = {r["posting_url"]: r["status"] for r in mine}
+    old = [Job(r["company"] or "", r["title"] or "", r["url"], r.get("location") or "", source=r.get("source") or "")
+           for r in get_in(d, "postings", "url", status.keys(), "url,company,title,location,source,gone_at")
+           if not r.get("gone_at")] if status else []
+    by_co: dict[str, list] = {}
+    for j in old:
+        by_co.setdefault(company_key(j.company)[:5], []).append(j)
+    keep_hits, keep_quiet, moved, dropped = [], [], [], 0
+    for group, out in ((hits, keep_hits), (quiet, keep_quiet)):
+        for h in group:
+            j = h[0]
+            twin = next((o for o in by_co.get(company_key(j.company)[:5], []) if o.url != j.url and is_twin(o, j)), None)
+            if not twin:
+                out.append(h)
+                continue
+            st = status.get(twin.url)
+            if st in ("neu", "gesehen") and twin.source == "Arbeitsagentur" and j.source != "Arbeitsagentur":
+                moved.append((h, twin.url, st))  # Anzeige der Firma statt Jobbörse: ersetzen, still
+            else:
+                dropped += 1
+    if moved or dropped:
+        print(f"  {dropped} Treffer standen schon da, {len(moved)} ersetzen ihre Fassung aus der Jobbörse")
+    return keep_hits, keep_quiet, moved
+
+
 def auth_email(d: DB, uid: str) -> str | None:
     base = d.base.replace("/rest/v1", "")
     r = _send("GET", f"{base}/auth/v1/admin/users/{uid}", headers=d.h, timeout=30)
@@ -2584,6 +2646,10 @@ def central_crawl(d: DB, limit: int | None = None):
     except Exception as ex:  # noqa: BLE001
         print(f"Orte aus Anzeigen nicht nachgelesen: {ex}")
     try:
+        mark_gone(d)
+    except Exception as ex:  # noqa: BLE001
+        print(f"Abgelaufene Anzeigen nicht geprüft: {ex}")
+    try:
         repair_thin(d, due, pages)
     except Exception as ex:  # noqa: BLE001
         print(f"Stellenlisten großer Firmen nicht nachgesucht: {ex}")
@@ -2789,6 +2855,50 @@ def detail_places(d: DB, places=None, since_days: int | None = 3, seconds: int =
           f"{len(out) - named} ohne Ortsangabe, {len(todo) - len(out)} offen")
 
 
+GONE_AFTER_HOURS = 36   # so lange nicht mehr in der Liste gesehen, dann wird die Anzeige selbst geprüft
+
+
+def mark_gone(d: DB, seconds: float = 900) -> int:
+    """Treffer, die Nutzern angezeigt werden und seit GONE_AFTER_HOURS in keiner Liste mehr standen, an der Anzeige
+    selbst prüfen (sources.ad_alive): Ist sie sicher weg, bekommt die Stelle gone_at und verschwindet aus dem Dashboard
+    (gemerkte bleiben mit Hinweis). Nur "nicht gesehen" reicht nicht: Leser lesen manche Listen nicht ganz."""
+    shown = {r["posting_url"] for r in d.get("user_postings", "select=posting_url&status=neq.ausgeblendet")}
+    cut = now() - timedelta(hours=GONE_AFTER_HOURS)
+    rows = [r for r in get_in(d, "postings", "url", shown, "url,company,title,last_seen,gone_at")
+            if not r.get("gone_at") and (_ts(r.get("last_seen")) or cut) < cut]
+    if not rows:
+        return 0
+    by_host: dict[str, list] = {}
+    for r in rows:
+        by_host.setdefault(urlparse(r["url"]).netloc, []).append(r)
+    until = time.monotonic() + seconds
+
+    def host_rows(items):
+        out = []
+        for r in items:
+            if time.monotonic() > until:
+                break
+            try:
+                out.append((r, sources.ad_alive(r["url"])))
+            except Exception:  # noqa: BLE001
+                out.append((r, None))
+            time.sleep(0.5)
+        return out
+
+    results = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for part in ex.map(host_rows, list(by_host.values())):
+            results += part
+    stamp = now().isoformat()
+    gone = [{"url": r["url"], "company": r["company"], "title": r["title"], "gone_at": stamp}
+            for r, alive in results if alive is False]
+    if gone and not DRY:
+        d.upsert("postings", gone, "url")
+    print(f"Abgelaufene Anzeigen: {len(rows)} Treffer länger nicht gesehen, {len(results)} geprüft, "
+          f"{len(gone)} nicht mehr online, {sum(1 for _r, a in results if a is None)} unklar")
+    return len(gone)
+
+
 def german_places(d: DB, budget: int):
     """Ortsauflösung für Stellen (siehe ats_catalog.Places) mit den bekannten deutschen Orten aus geo_places."""
     import ats_catalog as A
@@ -2983,22 +3093,22 @@ def regular_run(d: DB):
         if e:
             l["url"] = link_url(l, e)
             targets[l["url"]] = e["name"]
-    # Seiten, die der zentrale Abruf am Nachmittag schon gelesen hat, kommen aus der Datenbank: frisch genug für die
-    # Mail um 18 Uhr, ohne jede Seite zweimal am Tag zu lesen
+    # Der Abendlauf liest keine Karriereseite selbst: Alle Stellen kommen aus dem zentralen Abruf (täglich ab 10 Uhr),
+    # der jede Seite einmal für alle Nutzer liest. Seiten, die er heute nicht fehlerfrei lesen konnte oder die erst
+    # seitdem dazukamen, liest er am nächsten Tag; ihre schon gefundenen Treffer bleiben stehen.
     emp_of = {}
     for l in links:
         e = employers.get(l["employer_id"])
         if e and l.get("url") and read_recently(e, l["url"], RUN_FRESH_HOURS):
             emp_of[l["url"]] = e
     stored = cached_jobs(d, list({e["id"]: e for e in emp_of.values()}.values())) if emp_of and not DRY else {}
-    cached = {url: (stored.get(url, []), "gespeichert", []) for url, e in emp_of.items()
-              if len(stored.get(url) or []) >= 0.8 * (e.get("crawler_count") or 0)}
-    print(f"Seiten zu lesen: {len(targets) - len(cached)}, aus dem zentralen Abruf: {len(cached)}")
-    known_for_early_stop(d, employers)
-    t0 = time.time()
-    pages = read_pages([(u, n) for u, n in targets.items() if u not in cached], use_browser=has_browser())
-    early = {url for url, (_j, _k, errors) in pages.items() if any(x.startswith(sources.EARLY_NOTE) for x in errors)}
-    print(f"Gelesen in {time.time() - t0:.0f}s" + (f", {len(early)} Listen früh beendet" if early else ""))
+    cached = {url: (stored.get(url, []), "gespeichert", []) for url in emp_of}
+    thin = sum(1 for url, e in emp_of.items() if len(stored.get(url) or []) < 0.8 * (e.get("crawler_count") or 0))
+    print(f"Karriereseiten aus dem zentralen Abruf: {len(cached)} von {len(targets)}"
+          f" ({len(targets) - len(cached)} heute nicht gelesen oder gestört, kommen morgen"
+          + (f"; {thin} mit weniger Stellen als zuletzt gezählt" if thin else "") + ")")
+    pages: dict = {}
+    early: set = set()
 
     # Stellen speichern und Zustand je Firma
     url_to_eid = {}
@@ -3087,6 +3197,54 @@ def catalog_news(d: DB, profile: dict) -> int:
     return len(new)
 
 
+def evening_research(d: DB, profile: dict) -> int:
+    """Im Abendlauf sucht die KI mit wenigen Websuchen weitere Arbeitgeber im Umkreis, die die Person noch nicht hat.
+    Neue Firmen kommen in ihre Liste und in den gemeinsamen Katalog; ihre Karriereseiten liest der zentrale Abruf am
+    nächsten Tag (fehlt die Seite, sucht sie repair_missing). So wächst die Liste auch nach dem Startscan."""
+    if DRY or not ai.enabled() or EVENING_SEARCHES <= 0:
+        return 0
+    uid = profile["user_id"]
+    radius = profile.get("radius_km") or 25
+    sites = [x for x in profile_sites(profile) if x["center"]]
+    if not sites:
+        return 0
+    mine = d.get("user_employers", f"select=employer_id,employers(name)&user_id=eq.{uid}")
+    names = [(r.get("employers") or {}).get("name") or "" for r in mine]
+    cores = {name_core(n) for n in names if n}
+    site = sites[0]
+    center = site["center"]
+    found = {}
+    for e in ai.research_employers(site_profile(profile, site), names[:300], searches=EVENING_SEARCHES, limit=15):
+        key = norm_name(e["name"])
+        if not key or C.AGENCY_PATTERN.search(e["name"]) or name_core(e["name"]) in cores:
+            continue
+        pos = D.geocode_cached(f"{e.get('city') or site['name']}, Deutschland")
+        km = round(D.km_between(center, pos), 1) if pos else None
+        if km is None or km > radius:
+            continue
+        cores.add(name_core(e["name"]))
+        found[key] = {"name": e["name"], "city": e.get("city") or None, "website": e.get("website") or None,
+                      "careers_url": D.board_root(e.get("careers_url")) or None, "size": e.get("size") or None,
+                      "km": km, "lat": pos[0], "lon": pos[1], "source": "ki"}
+    if not found:
+        return 0
+    emp = ensure_employers(d, found)
+    rows = []
+    for k, f in found.items():
+        e = emp.get(k)
+        if not e:
+            continue
+        url = e.get("careers_url") or f.get("careers_url")
+        ok = is_real_careers(url)
+        rows.append({"user_id": uid, "employer_id": e["id"], "origin": "scan", "active": True, "distance_km": f["km"],
+                     "found_via": "ki", "careers_url": url if ok else None, "careers_status": "ok" if ok else "missing",
+                     "careers_note": None if ok else "Neu von der KI gefunden, Karriereseite noch nicht gesucht"})
+    if rows:
+        d.insert_ignore("user_employers", rows, "user_id,employer_id")
+    print(f"  KI-Suche im Umkreis: {len(rows)} neue Firmen")
+    return len(rows)
+
+
 def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     uid = profile["user_id"]
     print(f"Nutzer {uid}")
@@ -3107,6 +3265,10 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     if fresh_links and not DRY:
         d.insert_ignore("user_employers", fresh_links, "user_id,employer_id")
     catalog_news(d, profile)
+    try:
+        evening_research(d, profile)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  KI-Suche nach Firmen übersprungen: {ex}")
     mine = {norm_name(employers[l["employer_id"]]["name"]): employers[l["employer_id"]]
             for l in links if l["employer_id"] in employers}
     store_postings(d, [posting_row(j, (e or {}).get("id"), e) for j in aa_jobs
@@ -3192,14 +3354,20 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
 
     pos = locate(d, [h[0].url for h in hits + quiet])
     hits, quiet = drop_far(d, uid, profile, hits, pos), drop_far(d, uid, profile, quiet, pos)
+    hits, quiet, moved = known_twins(d, uid, hits, quiet)
     if not DRY:
         t = now().isoformat()
         rows = [{"user_id": uid, "posting_url": j.url, "status": "neu", "origin": "scan", "score": sc,
                  "match_note": note or None, "notified_at": t} for j, sc, note in hits]
         rows += [{"user_id": uid, "posting_url": j.url, "status": "gesehen", "origin": "scan", "score": sc,
                   "match_note": note or None, "notified_at": None} for j, sc, note in quiet]
+        rows += [{"user_id": uid, "posting_url": h[0].url, "status": st, "origin": "scan", "score": h[1],
+                  "match_note": h[2] or None, "notified_at": None} for h, _old, st in moved]
         if rows:
             d.insert_ignore("user_postings", rows, "user_id,posting_url")
+        for _h, old_url, _st in moved:
+            d.delete("user_postings", f"user_id=eq.{uid}&posting_url=eq.{quote(old_url, safe='')}"
+                                      f"&status=in.(neu,gesehen)")
 
     n_emp = len(links) + len(fresh_links)
     if hits:
