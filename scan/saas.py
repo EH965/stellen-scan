@@ -999,21 +999,50 @@ def _site(url: str | None) -> str:
     return ".".join(host.split(".")[-2:])
 
 
+LIST_PAGE = re.compile(r"search|suche|viewalljobs|blog|news|presse|arbeiten-bei|so-koennen|unsere-stellen|benefits", re.I)
+AD_ID_PARAM = re.compile(r"(^|&)(id|jobid|job_id|jobId|req|reqid|requisition\w*|posting\w*|pid|stellenid|vacancy\w*)=[\w-]*\d", re.I)
+
+
+def _ascii_words(text: str) -> set[str]:
+    t = (text or "").lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    return {w for w in re.findall(r"[a-z]{5,}", t)}
+
+
+def generic_link(url: str | None, careers: str | None = None, title: str | None = None) -> bool:
+    """Führt der Link nicht erkennbar auf eine bestimmte Anzeige? (Startseite, allgemeine Stellenliste, Blog,
+    Produktseite, "Arbeiten bei uns") Eine Anzeige erkennt man an einer Stellennummer (im Pfad oder als Parameter)
+    oder an Wörtern des Stellentitels im Pfad ("/jobangebot/teamleiter-immobilienfinanzierung")."""
+    if not url:
+        return True
+    u = urlparse(url)
+    if careers and url.rstrip("/").split("?")[0] == careers.rstrip("/").split("?")[0]:
+        return True
+    segs = [s for s in u.path.split("/") if s]
+    last = segs[-1] if segs else ""
+    if LIST_PAGE.search(last):
+        return True
+    if AD_ID_PARAM.search(u.query) or any(re.search(r"\d{4,}|[0-9a-f]{12,}", s, re.I) for s in segs[-2:]):
+        return False
+    path_words = _ascii_words(" ".join(re.split(r"[-_.]", " ".join(segs))))
+    return not (title and path_words & (_ascii_words(title) - {"m-w-d", "mwd", "gesucht", "mitarbeiter"}))
+
+
 def job_link(j: Job, employer: dict | None) -> str | None:
     """Wohin ein Klick auf eine Stelle aus der Jobbörse führt: die Anzeige bei der Firma (eigene Seite oder ihr
-    Bewerberportal), sonst ihre Karriereseite. None: die Anzeige der Jobbörse bleibt der Link.
+    Bewerberportal). None: die Anzeige der Jobbörse bleibt der Link. Das gilt auch, wenn die Firma nur ihre
+    allgemeine Karriereseite angibt: Dort müsste man die Stelle erst suchen, die Jobbörse zeigt die Anzeige selbst.
     Externe Links auf Jobportale (jobvector, get-in-engineering …) zählen nicht."""
     if j.source != "Arbeitsagentur":
         return None
     e = employer or {}
     ext = j.extra.get("externe_url")
-    if ext:
+    if ext and not generic_link(ext, e.get("careers_url"), j.title):
         site, key = _site(ext), company_key(j.company)
         own = {_site(u) for u in (e.get("website"), e.get("careers_url")) if is_real_careers(u)}
         if site in own or D.ATS_HOSTS.search(urlparse(ext).netloc) or                 (len(key) >= 4 and key[:12] in re.sub(r"[^a-z0-9]", "", site.split(".")[0])) or                 (len(site.split(".")[0]) >= 4 and re.sub(r"[^a-z0-9]", "", site.split(".")[0]) in key):
             return ext[:1000]
-    careers = e.get("careers_url")
-    return careers if is_real_careers(careers) else None
+    return None
 
 
 def _float(v):
