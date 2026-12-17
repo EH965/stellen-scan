@@ -421,7 +421,7 @@ def classify(job: Job, profile: dict, places: dict, employer_city: str | None, s
 
 JUDGE_FLOOR = float(os.environ.get("SCAN_JUDGE_FLOOR", 0.40))  # darunter: Titel klar fern vom Profil, ohne KI aus
 JUDGE_MAX = int(os.environ.get("SCAN_JUDGE_MAX", 1200))       # Stellen je Startscan, die die KI höchstens prüft
-JUDGE_MAX_RUN = 300       # dasselbe je regelmäßigem Lauf (dort sind nur neue Stellen offen)
+JUDGE_MAX_RUN = 1000      # dasselbe je regelmäßigem Lauf (nur neue Stellen; mehr als 300 nur an Tagen mit großen neuen Listen)
 AI_CHUNK = 25             # Stellen je KI-Prüfung; in größeren Paketen urteilt das Modell schlechter
 
 
