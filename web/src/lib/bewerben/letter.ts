@@ -1,0 +1,238 @@
+/**
+ * Anschreiben: Anweisungen an die KI, Prüfung der Antwort und die Kürzungsschleife. Ohne Netz und ohne Next.js,
+ * damit es sich testen lässt. Die KI liefert nur JSON {betreff, anrede, absaetze}; eingesetzt wird im Code.
+ */
+import { isClosing } from './docx/template';
+
+export type Letter = { betreff: string; anrede: string; absaetze: string[] };
+
+/** Firmendaten aus der Anzeige. null = steht nicht drin (nichts erfinden). */
+export type JobFacts = {
+  ist_stellenanzeige: boolean;
+  firma: string | null;
+  ansprechpartner: string | null; // "Frau Dr. Erika Muster"
+  anrede_ansprechpartner: 'Frau' | 'Herr' | null;
+  adresse: string[]; // Zeilen der Postanschrift, z. B. ["Hauptstraße 1", "80331 München"]
+  stellentitel: string | null;
+  referenznummer: string | null;
+};
+
+export const LETTER_SCHEMA = {
+  type: 'object',
+  properties: {
+    betreff: { type: 'string' },
+    anrede: { type: 'string' },
+    absaetze: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['betreff', 'anrede', 'absaetze'],
+  additionalProperties: false,
+};
+
+export const JOB_SCHEMA = {
+  type: 'object',
+  properties: {
+    ist_stellenanzeige: { type: 'boolean' },
+    firma: { type: ['string', 'null'] },
+    ansprechpartner: { type: ['string', 'null'] },
+    anrede_ansprechpartner: { type: ['string', 'null'], enum: ['Frau', 'Herr', null] },
+    adresse: { type: 'array', items: { type: 'string' } },
+    stellentitel: { type: ['string', 'null'] },
+    referenznummer: { type: ['string', 'null'] },
+  },
+  required: ['ist_stellenanzeige', 'firma', 'ansprechpartner', 'anrede_ansprechpartner', 'adresse', 'stellentitel', 'referenznummer'],
+  additionalProperties: false,
+};
+
+export const JOB_SYSTEM = [
+  'Du liest einen Text, der eine Stellenanzeige sein soll, und gibst Angaben für ein Anschreiben zurück.',
+  'Erfinde nichts. Steht eine Angabe nicht im Text, gib null bzw. eine leere Liste zurück.',
+  'ist_stellenanzeige: true nur, wenn der Text eine einzelne Stellenanzeige mit Aufgaben oder Anforderungen ist; false bei Stellenlisten, Startseiten, Fehlerseiten, Cookie-Hinweisen ohne Anzeige.',
+  'firma: Name des ausschreibenden Unternehmens, wie er in der Anzeige steht (mit Rechtsform, wenn genannt).',
+  'ansprechpartner: Name der genannten Kontaktperson für Bewerbungen, mit Titel, ohne Anrede (z. B. "Dr. Erika Muster"). Nur, wenn ausdrücklich genannt.',
+  'anrede_ansprechpartner: "Frau" oder "Herr" nur, wenn die Anzeige es so schreibt (z. B. "Ihre Ansprechpartnerin Frau Muster"); sonst null.',
+  'adresse: Postanschrift des Unternehmens als Zeilen ohne Firmennamen, z. B. ["Hauptstraße 1", "80331 München"]. Nur mit Straße und Ort. Fehlt sie im Text, darfst du die unten genannte Anschrift der Arbeitsagentur nehmen, sonst leer.',
+  'stellentitel: Titel der Stelle ohne (m/w/d).',
+  'referenznummer: Kennziffer der Anzeige, wenn genannt.',
+].join('\n');
+
+/** Typische Floskeln, die ein Personaler sofort überliest. */
+export const FLOSKELN: RegExp[] = [
+  /hiermit bewerbe ich mich/i,
+  /mit (großem|grossem|großer|grosser) (interesse|freude|begeisterung)/i,
+  /teamfähig/i,
+  /hoch ?motiviert|motiviert und/i,
+  /belastbar/i,
+  /über eine einladung zu einem (persönlichen )?(vorstellungs)?gespräch (würde|freue)/i,
+  /ich freue mich (sehr )?auf (ihre|eine) (rückmeldung|antwort)/i,
+  /habe ich (ihre|die) (stellen)?anzeige .* gelesen/i,
+  /auf (ihre|die) stellenanzeige (bin ich|aufmerksam)/i,
+  /wie für mich gemacht/i,
+  /ideale[rn]? kandidat/i,
+];
+
+/** Gedankenstriche (– — und " - " zwischen Wörtern) im Fließtext. Bindestriche in Wörtern sind erlaubt. */
+const DASH = /\s[–—-]\s|[–—]/;
+const COLON = /:/;
+
+export type LetterInput = {
+  cv: string;
+  oldLetters: string[];
+  jobText: string;
+  job: JobFacts;
+  budget: number;
+  paragraphs: number;
+};
+
+/** Länge ohne Leerzeichen am Rand, so wie das Budget gezählt wird. */
+export function letterLength(l: Pick<Letter, 'absaetze'>) {
+  return l.absaetze.reduce((n, a) => n + a.trim().length, 0);
+}
+
+export function targetRange(budget: number) {
+  return { min: Math.round(budget * 0.9), target: Math.round(budget * 0.95), max: budget };
+}
+
+export function paragraphTarget(templateParagraphs: number) {
+  return Math.min(6, Math.max(2, templateParagraphs));
+}
+
+export const LETTER_SYSTEM = [
+  'Du schreibst ein deutsches Bewerbungsanschreiben für genau diese Stelle, im Namen der Person aus dem Lebenslauf.',
+  'Regeln:',
+  '1. Erfinde nichts. Nutze nur Erfahrungen, Kenntnisse, Abschlüsse, Zahlen und Erfolge, die im Lebenslauf oder in den alten Anschreiben stehen. Keine erfundenen Zahlen, Projekte, Arbeitgeber oder Zertifikate.',
+  '2. Übernimm Stil, Ton, Satzlänge und typische Formulierungen der alten Anschreiben. Gibt es keine, schreibe sachlich, klar und persönlich.',
+  '3. Keine Floskeln: nicht "hiermit bewerbe ich mich", nicht "mit großem Interesse", nicht "teamfähig und motiviert", nicht "belastbar", nicht "über eine Einladung würde ich mich freuen" und Ähnliches.',
+  '4. Jeder Absatz hat einen konkreten Bezug auf die Stelle und die Firma (Aufgaben, Anforderungen, Produkte, Branche aus der Anzeige).',
+  '5. Keine Gedankenstriche und keine Doppelpunkte im Fließtext. Bindestriche in zusammengesetzten Wörtern sind erlaubt.',
+  '6. Keine Grußformel und kein Name am Ende. Der letzte Absatz endet mit einem normalen Satz.',
+  '7. anrede: mit Ansprechpartner, wenn bekannt ("Sehr geehrte Frau Muster," bzw. "Sehr geehrter Herr Muster,"; ist das Geschlecht unbekannt: "Guten Tag Erika Muster,"), sonst "Sehr geehrte Damen und Herren,". Passe die Form an die alten Anschreiben an, wenn diese eine andere Anrede nutzen.',
+  '8. betreff: kurz, z. B. "Bewerbung als <Stellentitel>", mit Referenznummer, wenn bekannt. Ohne das Wort "Betreff".',
+  '9. Halte die verlangte Länge und Absatzzahl genau ein: Die Seite ist fest gestaltet, längerer Text passt nicht.',
+].join('\n');
+
+export function letterPrompt(i: LetterInput): string {
+  const r = targetRange(i.budget);
+  const n = paragraphTarget(i.paragraphs);
+  const j = i.job;
+  return [
+    `Länge des Brieftexts (alle Absätze zusammen): etwa ${r.target} Zeichen, mindestens ${r.min}, höchstens ${r.max} Zeichen inklusive Leerzeichen.`,
+    `Absätze: ${n}.`,
+    '',
+    '## Stelle',
+    `Firma: ${j.firma ?? 'unbekannt'}`,
+    `Stellentitel: ${j.stellentitel ?? 'unbekannt'}`,
+    `Referenznummer: ${j.referenznummer ?? 'keine'}`,
+    `Ansprechpartner: ${j.ansprechpartner ? `${j.anrede_ansprechpartner ?? ''} ${j.ansprechpartner}`.trim() : 'keiner genannt'}`,
+    '',
+    '## Stellenbeschreibung',
+    i.jobText.slice(0, 12_000),
+    '',
+    '## Lebenslauf',
+    i.cv.slice(0, 15_000),
+    '',
+    '## Alte Anschreiben (nur als Stilvorlage, Inhalte nicht übernehmen, wenn sie nicht zur Stelle passen)',
+    i.oldLetters.length ? i.oldLetters.map((t, k) => `### Anschreiben ${k + 1}\n${t.slice(0, 6000)}`).join('\n\n') : 'keine',
+  ].join('\n');
+}
+
+export type Issue = { kind: 'floskel' | 'strich' | 'doppelpunkt' | 'zu_lang' | 'zu_kurz' | 'gruss' | 'leer' | 'anrede'; text: string };
+
+/** Antwort der KI säubern und prüfen. Grußformel und Name am Ende werden entfernt, alles andere gemeldet. */
+export function checkLetter(raw: unknown, opts: { budget: number; job: Pick<JobFacts, 'ansprechpartner'> }): { letter: Letter | null; issues: Issue[] } {
+  const issues: Issue[] = [];
+  if (!raw || typeof raw !== 'object') return { letter: null, issues: [{ kind: 'leer', text: 'Keine Antwort' }] };
+  const o = raw as Record<string, unknown>;
+  const betreff = typeof o.betreff === 'string' ? o.betreff.replace(/^\s*betreff\s*:?\s*/i, '').trim() : '';
+  let anrede = typeof o.anrede === 'string' ? o.anrede.trim() : '';
+  let absaetze = Array.isArray(o.absaetze) ? o.absaetze.filter((x): x is string => typeof x === 'string').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean) : [];
+  // Grußformel (und alles danach) am Ende abschneiden
+  const cut = absaetze.findIndex((a) => isClosing(a));
+  if (cut >= 0) {
+    absaetze = absaetze.slice(0, cut);
+    issues.push({ kind: 'gruss', text: 'Grußformel entfernt' });
+  }
+  if (!betreff || !anrede || !absaetze.length) return { letter: null, issues: [{ kind: 'leer', text: 'Betreff, Anrede oder Text fehlt' }] };
+  // Ohne bekannten Ansprechpartner keine Person in der Anrede (nichts erfinden)
+  if (!opts.job.ansprechpartner && /\b(frau|herr)\b/i.test(anrede)) {
+    anrede = 'Sehr geehrte Damen und Herren,';
+    issues.push({ kind: 'anrede', text: 'Anrede ohne Ansprechpartner auf neutral gesetzt' });
+  }
+  if (!/[,!]$/.test(anrede)) anrede += ',';
+  const text = absaetze.join('\n');
+  for (const f of FLOSKELN) if (f.test(text)) issues.push({ kind: 'floskel', text: `Floskel: ${text.match(f)?.[0]}` });
+  if (DASH.test(text)) issues.push({ kind: 'strich', text: 'Gedankenstrich im Text' });
+  if (COLON.test(text)) issues.push({ kind: 'doppelpunkt', text: 'Doppelpunkt im Text' });
+  const len = letterLength({ absaetze });
+  const r = targetRange(opts.budget);
+  if (len > r.max) issues.push({ kind: 'zu_lang', text: `${len} Zeichen statt höchstens ${r.max}` });
+  if (len < Math.round(opts.budget * 0.75)) issues.push({ kind: 'zu_kurz', text: `${len} Zeichen statt etwa ${r.target}` });
+  return { letter: { betreff, anrede, absaetze }, issues };
+}
+
+/** Rückmeldung für einen zweiten Versuch. */
+export function feedback(issues: Issue[]): string {
+  return `Bitte überarbeite das Anschreiben. Probleme: ${issues.map((i) => i.text).join('; ')}. Halte alle Regeln ein und antworte wieder nur mit dem JSON.`;
+}
+
+/** Letzte Notlösung für Satzzeichen, die die KI trotz Hinweis gesetzt hat. */
+export function repairPunctuation(l: Letter): Letter {
+  const fix = (s: string) => s.replace(/\s[–—-]\s/g, ', ').replace(/[–—]/g, '-').replace(/:\s+/g, ', ').replace(/,\s*,/g, ',');
+  return { ...l, absaetze: l.absaetze.map(fix) };
+}
+
+export function shortenPrompt(l: Letter, targetChars: number) {
+  return [
+    `Kürze diesen Brieftext auf höchstens ${targetChars} Zeichen (alle Absätze zusammen), damit das Anschreiben auf eine Seite passt.`,
+    'Behalte Absatzzahl, Stil und alle Regeln bei. Nichts Neues hinzufügen. Betreff und Anrede bleiben gleich.',
+    '',
+    JSON.stringify(l),
+  ].join('\n');
+}
+
+/**
+ * Seitencheck mit Kürzungsschleife: render() liefert die Seitenzahl des fertigen Dokuments, shorten() kürzt um etwa
+ * 10 %. Höchstens maxRounds Kürzungen, danach wird mit Hinweis ausgeliefert.
+ */
+export async function fitOnePage<T>(
+  letter: Letter,
+  render: (l: Letter) => Promise<{ pages: number; result: T }>,
+  shorten: (l: Letter, targetChars: number) => Promise<Letter>,
+  maxRounds = 2,
+): Promise<{ letter: Letter; result: T; pages: number; rounds: number; notice: string | null }> {
+  let current = letter;
+  let out = await render(current);
+  let rounds = 0;
+  while (out.pages > 1 && rounds < maxRounds) {
+    rounds++;
+    current = await shorten(current, Math.floor(letterLength(current) * 0.9));
+    out = await render(current);
+  }
+  const notice = out.pages > 1 ? `Das Anschreiben ist ${out.pages} Seiten lang. Bitte kürze es in Word selbst etwas.` : null;
+  return { letter: current, result: out.result, pages: out.pages, rounds, notice };
+}
+
+/** Anrede aus festen Angaben, falls die KI keine liefert. */
+export function defaultAnrede(job: Pick<JobFacts, 'ansprechpartner' | 'anrede_ansprechpartner'>) {
+  if (!job.ansprechpartner) return 'Sehr geehrte Damen und Herren,';
+  const last = job.ansprechpartner.replace(/^(dr\.?|prof\.?)\s+/gi, '').trim().split(/\s+/).pop();
+  const title = /\bdr\.?/i.test(job.ansprechpartner) ? 'Dr. ' : '';
+  if (job.anrede_ansprechpartner === 'Frau') return `Sehr geehrte Frau ${title}${last},`;
+  if (job.anrede_ansprechpartner === 'Herr') return `Sehr geehrter Herr ${title}${last},`;
+  return `Guten Tag ${job.ansprechpartner},`;
+}
+
+/** Dateiname ohne Sonderzeichen: Anschreiben_Firma_Stellentitel */
+export function fileBase(firma: string | null | undefined, titel: string | null | undefined) {
+  const map: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue', ß: 'ss' };
+  const part = (s: string | null | undefined) =>
+    (s ?? '')
+      .replace(/\((m|w|d|f|x)(\/(m|w|d|f|x))*\)/gi, '')
+      .replace(/[äöüÄÖÜß]/g, (c) => map[c])
+      .normalize('NFKD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/[^A-Za-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40)
+      .replace(/_+$/, '');
+  return ['Anschreiben', part(firma), part(titel)].filter(Boolean).join('_');
+}
