@@ -40,6 +40,7 @@ create table if not exists public.applications (
   tokens_in    integer not null default 0,
   tokens_out   integer not null default 0,
   cost_usd     numeric(10, 4),
+  busy_until   timestamptz,                      -- Sperre gegen doppelte Schritte (Doppelklick, zwei Tabs)
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
   finished_at  timestamptz
