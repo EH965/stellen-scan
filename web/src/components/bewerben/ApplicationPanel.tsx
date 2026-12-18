@@ -25,11 +25,12 @@ export function Progress({ app }: { app: AppView | null }) {
       {STAGES.map((label, i) => {
         const n = i + 1;
         const done = stage > n;
-        const active = stage === n && app?.status === 'running';
+        const active = stage === n && (app?.status === 'running' || app?.status === 'input');
+        const spinning = active && app?.status === 'running';
         return (
           <li key={label} className="flex items-center gap-3 text-sm">
             <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border ${done ? 'border-positive bg-positive-soft text-positive' : active ? 'border-accent text-accent' : 'border-line text-ink-subtle'}`}>
-              {done ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : active ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : n}
+              {done ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : spinning ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : n}
             </span>
             <span className={done || active ? 'font-semibold text-ink' : 'text-ink-subtle'}>{label}</span>
             {done && <span className="sr-only">(erledigt)</span>}
