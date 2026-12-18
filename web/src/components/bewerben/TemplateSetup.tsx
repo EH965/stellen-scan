@@ -22,7 +22,8 @@ export type TemplateView = { name: string; paragraphs: TemplatePara[]; checks: {
 
 const CHECK_STYLE = { fehler: 'bg-danger-soft', warnung: 'bg-warning-soft', hinweis: 'border border-line bg-surface-muted' };
 
-/** Anschreiben 1 = Layout-Vorlage im Konto: hochladen, Zuordnung prüfen und bestätigen, danach Test-Anschreiben als PDF-Vorschau. */
+/** Anschreiben 1 = Layout-Vorlage im Konto: hochladen, die KI ordnet zu, das Test-Anschreiben (PDF-Vorschau) entsteht sofort.
+ *  Die Zuordnung lässt sich jederzeit ansehen und ändern. */
 export default function TemplateSetup({ initial }: { initial: TemplateView | null }) {
   const [tpl, setTpl] = useState<TemplateView | null>(initial);
   const [roles, setRoles] = useState<Record<string, string>>(() => Object.fromEntries((initial?.paragraphs ?? []).map((p) => [p.id, p.role])));
@@ -56,7 +57,9 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
     const form = new FormData();
     form.append('file', file);
     const v = await request('upload', { method: 'POST', body: form });
-    if (v) take(v);
+    if (!v) return;
+    take(v);
+    if (v.confirmed) void test.start({ test: true });
   }
 
   async function confirm() {
@@ -113,7 +116,7 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
             {reading ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <FileUp className="h-5 w-5" aria-hidden="true" />}
           </span>
           <span className="mt-3 text-sm font-semibold text-ink">{reading ? 'Wird gelesen … (bis zu einer Minute)' : 'Anschreiben 1 hinzufügen'}</span>
-          {!reading && <span className="mt-1 text-xs text-ink-subtle">Nur Word (.docx), bis 5 MB · bestimmt das Layout</span>}
+          {!reading && <span className="mt-1 text-xs text-ink-subtle">Word (.docx) · bestimmt das Layout</span>}
         </div>
       )}
 
@@ -123,7 +126,7 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
             <span className="flex h-12 w-10 flex-shrink-0 flex-col items-center justify-end rounded-[4px] border border-line bg-surface-muted pb-1.5 text-[10px] font-bold tracking-wide text-ink-muted" aria-hidden="true">DOCX</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{tpl.name}</p>
-              <p className="mt-1">{tpl.confirmed ? <span className="badge badge-positive">Layout bestätigt</span> : <span className="badge badge-warning">Bitte Zuordnung prüfen</span>}</p>
+              <p className="mt-1">{tpl.confirmed ? <span className="badge badge-positive">Bereit</span> : <span className="badge badge-warning">Bitte Zuordnung prüfen</span>}</p>
             </div>
             <div className="flex flex-shrink-0 items-center gap-0.5">
               <span className="relative inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold text-ink hover:bg-surface-muted">
@@ -153,7 +156,7 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={confirm} disabled={Boolean(working) || test.busy} className="btn btn-sm btn-primary">
               {working === 'save' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {tpl.confirmed && !changed ? 'Test-Anschreiben erzeugen' : 'Zuordnung bestätigen und testen'}
+              {changed ? 'Änderungen speichern und testen' : tpl.confirmed ? 'Neues Test-Anschreiben' : 'Zuordnung speichern und testen'}
             </button>
             <span className="text-sm text-ink-muted">Platz für {tpl.budget} Zeichen Brieftext</span>
           </div>

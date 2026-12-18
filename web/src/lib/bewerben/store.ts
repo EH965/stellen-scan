@@ -16,6 +16,8 @@ export type DocRow = {
   template: TemplatePara[] | null;
   checks: Check[] | null;
   budget_chars: number | null;
+  /** Seiten von Anschreiben 1 (nur bei der Vorlage) */
+  pages: number | null;
   confirmed_at: string | null;
   preview_path: string | null;
   created_at: string;
@@ -48,7 +50,7 @@ export async function syncDocTexts(service: SupabaseClient, userId: string): Pro
 export async function loadDocs(service: SupabaseClient, userId: string) {
   const { data } = await service
     .from('application_docs')
-    .select('id, kind, path, text, template, checks, budget_chars, confirmed_at, preview_path, created_at')
+    .select('id, kind, path, text, template, checks, budget_chars, pages, confirmed_at, preview_path, created_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   const rows = (data ?? []) as DocRow[];

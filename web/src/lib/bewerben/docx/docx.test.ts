@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { dateLikeTemplate } from './date';
-import { docxParagraphTexts, fillTemplate, type LetterValues } from './fill';
+import { docxParagraphTexts, englishClosing, fillTemplate, type LetterValues } from './fill';
 import { checkFonts, usedFonts } from './fonts';
 import { Docx } from './ooxml';
 import { budgetChars, checkTemplate, closingText, fixedRoles, toTemplateParas, type Role, type TemplatePara } from './template';
@@ -250,6 +250,24 @@ describe('Datum', () => {
   });
 });
 
+describe('Englisches Anschreiben in deutscher Vorlage', () => {
+  it('Datum und Grußformel werden englisch, Name hinter der Grußformel bleibt', async () => {
+    expect(dateLikeTemplate('München, 3. März 2026', TODAY, 'en')).toBe('München, 17 December 2026');
+    expect(dateLikeTemplate('München, den 3. März 2026', TODAY, 'en')).toBe('München, 17 December 2026');
+    expect(dateLikeTemplate('03.03.2026', TODAY, 'en')).toBe('17.12.2026');
+    expect(englishClosing('Mit freundlichen Grüßen,\nMax Muster')).toBe('Kind regards,\nMax Muster');
+    expect(englishClosing('Best regards')).toBeNull();
+    const src = await classicLetter();
+    const tpl = await roles(src, CLASSIC_ROLES);
+    const out = await fillTemplate(src, tpl, { ...LETTER, anrede: 'Dear Ms Smith,', lang: 'en' });
+    expect(out.problems).toEqual([]);
+    const texts = (await docxParagraphTexts(out.data)).map((x) => x.text);
+    expect(texts).toContain('Kind regards');
+    expect(texts).not.toContain('Mit freundlichen Grüßen');
+    expect(texts.some((t) => t.includes('17 December 2026'))).toBe(true);
+  });
+});
+
 describe('Prüfung der Vorlage', () => {
   it('Längenbudget, Grußformel, Schriften, Hinweise', async () => {
     const src = await classicLetter();
@@ -258,13 +276,13 @@ describe('Prüfung der Vorlage', () => {
     expect(closingText(tpl)).toBe('Mit freundlichen Grüßen');
     const fonts = await usedFonts(await Docx.load(src));
     expect(fonts).toEqual(['Aptos']);
-    const checks = checkTemplate(tpl, { pages: 1, fonts });
-    expect(checks.map((c) => c.level)).toEqual(['hinweis']);
-    expect(checks[0].text).toContain('Aptos');
+    // Aptos wird im PDF durch Lato ersetzt: kein Hinweis an den Nutzer
+    expect(checkTemplate(tpl, { pages: 1, fonts })).toEqual([]);
+    expect(checkTemplate(tpl, { pages: 1, fonts: ['Gill Sans'] })[0].text).toContain('Gill Sans');
   });
 
-  it('warnt bei fehlendem Brieftext, Brieftext im Textfeld, Bild am Brieftext und mehr als einer Seite', async () => {
-    const src = await makeDocx([textbox([p('Im Kasten')]), pRuns('Mit Bild'), pImage()], { pages: 2 });
+  it('warnt bei fehlendem Brieftext, Brieftext im Textfeld, Bild am Brieftext und mehr als zwei Seiten', async () => {
+    const src = await makeDocx([textbox([p('Im Kasten')]), pRuns('Mit Bild'), pImage()], { pages: 3 });
     const none = await roles(src, {});
     expect(checkTemplate(none, { pages: 2, fonts: [] })[0].level).toBe('fehler');
     const d = await Docx.load(src);
@@ -272,13 +290,32 @@ describe('Prüfung der Vorlage', () => {
     const r: Record<string, Role> = {};
     r[paras.find((x) => x.text === 'Im Kasten')!.id] = 'brieftext';
     r[paras.find((x) => x.images === 1)!.id] = 'brieftext';
-    const texts = checkTemplate(toTemplateParas(paras, r), { pages: 2, fonts: [] }).map((c) => c.text).join(' ');
+    const texts = checkTemplate(toTemplateParas(paras, r), { pages: 3, fonts: [] }).map((c) => c.text).join(' ');
     expect(texts).toContain('Textfeld');
     expect(texts).toContain('Bild');
-    expect(texts).toContain('2 Seiten');
+    expect(texts).toContain('3 Seiten');
+    // zwei Seiten sind in Ordnung, ohne Hinweis
+    expect(checkTemplate(toTemplateParas(paras, r), { pages: 2, fonts: [] }).map((c) => c.text).join(' ')).not.toContain('Seiten');
   });
 
-  it('Calibri gilt als vorhanden (maßgleich Carlito), Aptos fehlt', () => {
-    expect(checkFonts(['Calibri', 'Arial', 'Aptos'])).toEqual({ missing: ['Aptos'], replaced: [{ font: 'Calibri', by: 'Carlito' }] });
+  it('Calibri wird Carlito, Aptos wird Lato, Unbekanntes fehlt', () => {
+    expect(checkFonts(['Calibri', 'Arial', 'Aptos', 'Gill Sans'])).toEqual({ missing: ['Gill Sans'], replaced: [{ font: 'Calibri', by: 'Carlito' }, { font: 'Aptos', by: 'Lato' }] });
+  });
+
+  it('Bildunterschriften (Tabelle mit Bild, "Abbildung …" unter Bild) sind fest, große Layout-Tabelle nicht', async () => {
+    const long = 'Seit fünf Jahren konstruiere ich Baugruppen für Montageanlagen und betreue Änderungen. '.repeat(5);
+    const src = await makeDocx([
+      p('Erster Absatz.'),
+      table([[pImage() + p('Prototyp aus meinem Startup, Version 2')]]),
+      pImage(),
+      p('Abbildung 3: Messaufbau im Labor'),
+      table([[p(long) + pImage()]]),
+    ]);
+    const paras = (await Docx.load(src)).paragraphs();
+    const fixed = fixedRoles(paras);
+    expect(fixed[paras.find((x) => x.text.startsWith('Prototyp'))!.id]).toBe('fix');
+    expect(fixed[paras.find((x) => x.text.startsWith('Abbildung'))!.id]).toBe('fix');
+    expect(fixed[paras.find((x) => x.text === long)!.id]).toBeUndefined();
+    expect(fixed[paras.find((x) => x.text === 'Erster Absatz.')!.id]).toBeUndefined();
   });
 });

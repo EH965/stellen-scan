@@ -16,7 +16,7 @@ import { costUsd, draftLetter, extractJob, finalLetter, reviseLetter, shortenLet
 import { BUCKET, enabledFor, entitled, logStep, monthlyLimit, planNames, usedThisMonth } from './config';
 import { fillTemplate } from './docx/fill';
 import { pdfPages } from './extract';
-import { fileBase, pageDecision, paragraphTarget, type JobFacts, type Letter } from './letter';
+import { fileBase, maxPagesFor, pageDecision, paragraphTarget, type JobFacts, type Letter } from './letter';
 import { baDetailsUrl, loadPosting, renderOriginal, type BaFacts, type Candidate, type TextSource } from './posting';
 import { docxToPdf, pdfServiceUrl, renderPageText } from './pdf';
 import { loadDocs, syncDocTexts } from './store';
@@ -150,7 +150,7 @@ export async function startApplication(service: SupabaseClient, userId: string, 
   if (!docs.cv) throw new UserError('Lade zuerst deinen Lebenslauf hoch.', '/dashboard/konto#unterlagen');
   if (!docs.cv.text) throw new UserError('Aus deinem Lebenslauf ließ sich kein Text lesen (eingescannt oder altes Word-Format?). Bitte lade ihn als PDF mit Text oder als .docx hoch.', '/dashboard/konto#unterlagen');
   if (!docs.template) throw new UserError('Lade zuerst dein Anschreiben 1 als Word-Datei hoch. Es bestimmt das Layout.', '/dashboard/konto#vorlage');
-  if (!docs.template.confirmed_at) throw new UserError('Bitte bestätige zuerst die Zuordnung bei Anschreiben 1.', '/dashboard/konto#vorlage');
+  if (!docs.template.confirmed_at) throw new UserError('Bei Anschreiben 1 fehlt noch etwas. Bitte prüfe die Zuordnung im Konto.', '/dashboard/konto#vorlage');
 
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
@@ -195,6 +195,7 @@ function sampleJob(role: string): JobState {
       adresse: ['Musterstraße 1', '12345 Musterstadt'],
       stellentitel: role,
       referenznummer: 'BSP-2026-01',
+      sprache: 'de',
     },
   };
 }
@@ -360,12 +361,12 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
       track(usage);
       const serious = !draft.letter || draft.issues.some((x) => SERIOUS.includes(x.kind));
       if (serious) return { phase: 'ueberarbeiten', job: { ...job, draft } };
-      return { step: 4, phase: 'rendern', letter: finalLetter(draft, null, input.job), job: { ...job, draft: undefined, rounds: 0 } };
+      return { step: 4, phase: 'rendern', letter: finalLetter(draft, null, input.job, input.budget), job: { ...job, draft: undefined, rounds: 0 } };
     }
     const prev = job.draft as Draft;
     const { draft, usage } = await reviseLetter(input, prev);
     track(usage);
-    const letter = finalLetter(prev, draft, input.job);
+    const letter = finalLetter(prev, draft, input.job, input.budget);
     if (!letter) throw new UserError('Die KI hat kein brauchbares Anschreiben geliefert. Bitte versuch es noch einmal.');
     return { step: 4, phase: 'rendern', letter, job: { ...job, draft: undefined, rounds: 0 } };
   }
@@ -375,7 +376,8 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     const letter = row.letter as Letter;
     const facts = job.facts as JobFacts;
     if (row.phase === 'kuerzen') {
-      const { letter: shorter, usage } = await shortenLetter(letter, Math.floor(letter.absaetze.reduce((n, a) => n + a.length, 0) * 0.9), facts);
+      const { template: t } = await loadDocs(service, row.user_id);
+      const { letter: shorter, usage } = await shortenLetter(letter, Math.floor(letter.absaetze.reduce((n, a) => n + a.length, 0) * 0.9), facts, maxPagesFor(t?.pages));
       track(usage);
       return { phase: 'rendern', letter: shorter, job: { ...job, rounds: (job.rounds ?? 0) + 1 } };
     }
@@ -389,6 +391,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
       firma: facts.firma,
       ansprechpartner: facts.ansprechpartner ? `${facts.anrede_ansprechpartner ? `${facts.anrede_ansprechpartner} ` : ''}${facts.ansprechpartner}` : null,
       adresse: facts.adresse,
+      lang: facts.sprache === 'en' ? 'en' : 'de',
     });
     if (filled.problems.length) {
       console.error(`[bewerben] ${row.id.slice(0, 8)} Prüfung nach dem Einsetzen: ${filled.problems.length} Probleme`);
@@ -404,7 +407,8 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
         console.error(`[bewerben] ${row.id.slice(0, 8)} PDF-Dienst:`, e instanceof Error ? e.message : 'unbekannt');
       }
     }
-    const decision = pageDecision(pages, job.rounds ?? 0);
+    // So viele Seiten wie Anschreiben 1, höchstens zwei
+    const decision = pageDecision(pages, job.rounds ?? 0, undefined, maxPagesFor(template.pages));
     if (decision.next === 'kuerzen') return { phase: 'kuerzen', pages };
     const base = `${row.user_id}/bewerbungen/${row.id}`;
     const up1 = await store.upload(`${base}.docx`, filled.data, { contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', upsert: true });

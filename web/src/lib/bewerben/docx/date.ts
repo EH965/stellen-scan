@@ -26,8 +26,11 @@ function ordinal(d: number) {
   return ['th', 'st', 'nd', 'rd'][d % 10] ?? 'th';
 }
 
-export function dateLikeTemplate(template: string, t: Ymd = todayBerlin()): string {
+/** lang "en": englisches Anschreiben in einer deutschen Vorlage. Ausgeschriebene deutsche Daten werden englisch
+ *  ("18 December 2026"), ein "den" davor fällt weg; Zahlendaten bleiben wie sie sind. */
+export function dateLikeTemplate(template: string, t: Ymd = todayBerlin(), lang: 'de' | 'en' = 'de'): string {
   let m = template.match(GERMAN);
+  if (m && lang === 'en') return template.replace(/\bden\s+(?=\d)/i, '').replace(GERMAN, `${t.d} ${MONTHS[t.m - 1]} ${t.y}`);
   if (m) {
     const short = m[3].endsWith('.');
     const month = short ? `${MONATE[t.m - 1].slice(0, 3)}.` : MONATE[t.m - 1];
@@ -42,7 +45,7 @@ export function dateLikeTemplate(template: string, t: Ymd = todayBerlin()): stri
   m = template.match(NUMERIC);
   if (m) return template.replace(NUMERIC, `${pad(t.d, m[1])}${m[2]}${pad(t.m, m[3])}${m[2]}${yearLike(t.y, m[4])}`);
   // Kein Datum erkannt ("München, den"): Datum anhängen, sonst nur das Datum
-  const long = `${t.d}. ${MONATE[t.m - 1]} ${t.y}`;
-  const base = template.replace(/\s+$/, '');
+  const long = lang === 'en' ? `${t.d} ${MONTHS[t.m - 1]} ${t.y}` : `${t.d}. ${MONATE[t.m - 1]} ${t.y}`;
+  const base = lang === 'en' ? template.replace(/,?\s*\bden\s*$/i, ',').replace(/\s+$/, '') : template.replace(/\s+$/, '');
   return /[A-Za-zÄÖÜäöüß].*(,|\bden)$/.test(base) ? `${base} ${long}` : long;
 }

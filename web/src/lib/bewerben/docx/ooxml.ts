@@ -32,6 +32,8 @@ export type Para = {
   /** Bilder, Formen, Textfeld-Anker oder eingebettete Objekte direkt in diesem Absatz. */
   objects: number;
   images: number;
+  /** Tabelle, in der der Absatz steht (z. B. "body:t0"), sonst null. */
+  table: string | null;
 };
 
 const ELEMENT = 1;
@@ -152,6 +154,7 @@ export class Docx {
       const short = partShort(name);
       const boxes = descendants(doc, W, 'txbxContent').filter((b) => !inFallback(b));
       const ps = descendants(doc, W, 'p').filter((p) => !inFallback(p));
+      const tables = descendants(doc, W, 'tbl').filter((t) => !inFallback(t));
       ps.forEach((el, i) => {
         const box = ancestor(el, W, 'txbxContent');
         const inTable = ancestor(el, W, 'tc') !== null;
@@ -160,7 +163,9 @@ export class Docx {
         const boxLabel = box ? `Textfeld ${boxes.indexOf(box) + 1}` : inTable ? 'Tabelle' : '';
         const areaLabel = area === 'kopfzeile' ? 'Kopfzeile' : area === 'fusszeile' ? 'Fußzeile' : '';
         const label = [areaLabel, boxLabel].filter(Boolean).join(', ') || 'Brief';
-        out.push({ id: `${short}:${i}`, part: name, el, where, label, text: paraText(el), ...countObjects(el) });
+        const tbl = inTable ? ancestor(el, W, 'tbl') : null;
+        const table = tbl ? `${short}:t${tables.indexOf(tbl)}` : null;
+        out.push({ id: `${short}:${i}`, part: name, el, where, label, text: paraText(el), ...countObjects(el), table });
       });
     }
     return out;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { checkLetter, defaultAnrede, fileBase, fitOnePage, letterLength, repairPunctuation, type Letter } from './letter';
+import { checkLetter, defaultAnrede, fileBase, fitOnePage, letterLength, maxPagesFor, pageDecision, repairPunctuation, type Letter } from './letter';
 
-const job = { ansprechpartner: 'Erika Muster' };
+const job = { ansprechpartner: 'Erika Muster', sprache: 'de' as const };
 const L = (absaetze: string[], anrede = 'Sehr geehrte Frau Muster,'): Letter => ({ betreff: 'Bewerbung als Konstrukteur', anrede, absaetze });
 
 describe('Antwort der KI prüfen', () => {
@@ -28,7 +28,7 @@ describe('Antwort der KI prüfen', () => {
   });
 
   it('ohne Ansprechpartner keine erfundene Person in der Anrede', () => {
-    const r = checkLetter(L(['x'.repeat(900)], 'Sehr geehrter Herr Schmidt,'), { budget: 1000, job: { ansprechpartner: null } });
+    const r = checkLetter(L(['x'.repeat(900)], 'Sehr geehrter Herr Schmidt,'), { budget: 1000, job: { ansprechpartner: null, sprache: 'de' } });
     expect(r.letter?.anrede).toBe('Sehr geehrte Damen und Herren,');
   });
 
@@ -73,13 +73,36 @@ describe('Seitencheck und Kürzungsschleife', () => {
 
 describe('Kleinigkeiten', () => {
   it('Anrede aus festen Angaben', () => {
-    expect(defaultAnrede({ ansprechpartner: 'Dr. Erika Muster', anrede_ansprechpartner: 'Frau' })).toBe('Sehr geehrte Frau Dr. Muster,');
-    expect(defaultAnrede({ ansprechpartner: 'Kim Muster', anrede_ansprechpartner: null })).toBe('Guten Tag Kim Muster,');
-    expect(defaultAnrede({ ansprechpartner: null, anrede_ansprechpartner: null })).toBe('Sehr geehrte Damen und Herren,');
+    expect(defaultAnrede({ ansprechpartner: 'Dr. Erika Muster', anrede_ansprechpartner: 'Frau', sprache: 'de' })).toBe('Sehr geehrte Frau Dr. Muster,');
+    expect(defaultAnrede({ ansprechpartner: 'Kim Muster', anrede_ansprechpartner: null, sprache: 'de' })).toBe('Guten Tag Kim Muster,');
+    expect(defaultAnrede({ ansprechpartner: null, anrede_ansprechpartner: null, sprache: 'de' })).toBe('Sehr geehrte Damen und Herren,');
   });
 
   it('Dateiname ohne Sonderzeichen', () => {
     expect(fileBase('Müller & Söhne GmbH', 'Konstrukteur (m/w/d) – Sondermaschinenbau')).toBe('Anschreiben_Mueller_Soehne_GmbH_Konstrukteur_Sondermaschinenbau');
     expect(fileBase(null, null)).toBe('Anschreiben');
+  });
+});
+
+describe('Englische Anzeigen und Seitenzahl', () => {
+  it('Anrede ohne Ansprechpartner wird neutral auf Englisch', () => {
+    const r = checkLetter({ betreff: 'Application for Engineer', anrede: 'Dear Ms Smith,', absaetze: ['x'.repeat(950)] }, { budget: 1000, job: { ansprechpartner: null, sprache: 'en' } });
+    expect(r.letter?.anrede).toBe('Dear Hiring Team,');
+    expect(defaultAnrede({ ansprechpartner: 'Dr. Jane Smith', anrede_ansprechpartner: 'Frau', sprache: 'en' })).toBe('Dear Dr Smith,');
+  });
+
+  it('englische Floskeln werden erkannt', () => {
+    const r = checkLetter({ betreff: 'A', anrede: 'Dear Hiring Team,', absaetze: ['I am writing to apply for the role. ' + 'x'.repeat(900)] }, { budget: 1000, job: { ansprechpartner: null, sprache: 'en' } });
+    expect(r.issues.some((i) => i.kind === 'floskel')).toBe(true);
+  });
+
+  it('Seiten wie Anschreiben 1, höchstens zwei', () => {
+    expect(maxPagesFor(null)).toBe(1);
+    expect(maxPagesFor(1)).toBe(1);
+    expect(maxPagesFor(2)).toBe(2);
+    expect(maxPagesFor(4)).toBe(2);
+    expect(pageDecision(2, 0, 2, 2).next).toBe('fertig');
+    expect(pageDecision(3, 0, 2, 2).next).toBe('kuerzen');
+    expect(pageDecision(2, 0, 2, 1).next).toBe('kuerzen');
   });
 });

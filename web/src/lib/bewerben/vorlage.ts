@@ -106,7 +106,18 @@ export async function uploadTemplate(service: SupabaseClient, userId: string, fi
   await service.from('application_docs').delete().eq('user_id', userId).eq('kind', 'vorlage');
   const { data, error: insErr } = await service
     .from('application_docs')
-    .insert({ user_id: userId, kind: 'vorlage', path, text: a.paragraphs.map((p) => p.text.trim()).filter(Boolean).join('\n'), template: a.paragraphs, checks: a.checks, budget_chars: a.budget })
+        // Die Zuordnung der KI gilt sofort (ohne Fehler); geprüft wird am Test-Anschreiben, ändern geht jederzeit
+    .insert({
+      user_id: userId,
+      kind: 'vorlage',
+      path,
+      text: a.paragraphs.map((p) => p.text.trim()).filter(Boolean).join('\n'),
+      template: a.paragraphs,
+      checks: a.checks,
+      budget_chars: a.budget,
+      pages: a.pages,
+      confirmed_at: a.checks.some((c) => c.level === 'fehler') ? null : new Date().toISOString(),
+    })
     .select('*')
     .single();
   if (insErr || !data) throw new UserError('Das Anschreiben ließ sich nicht speichern.', null, 500);
@@ -122,8 +133,7 @@ export async function confirmTemplate(service: SupabaseClient, userId: string, r
     const r = roles[p.id];
     return (ROLES as readonly string[]).includes(r) ? { ...p, role: r as Role } : p;
   });
-  const pagesCheck = ((row.checks ?? []) as Check[]).find((c) => /Seiten\./.test(c.text));
-  const pages = pagesCheck ? Number(pagesCheck.text.match(/(\d+) Seiten/)?.[1] ?? 1) : 1;
+  const pages = (row.pages as number | null) ?? null;
   const docx = await service.storage.from(BUCKET).download(row.path);
   const fonts = docx.data ? await usedFonts(await Docx.load(new Uint8Array(await docx.data.arrayBuffer()))) : [];
   const budget = budgetChars(paragraphs);

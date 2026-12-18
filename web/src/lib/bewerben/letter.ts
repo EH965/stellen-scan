@@ -15,7 +15,11 @@ export type JobFacts = {
   adresse: string[]; // Zeilen der Postanschrift, z. B. ["Hauptstraße 1", "80331 München"]
   stellentitel: string | null;
   referenznummer: string | null;
+  /** Sprache der Anzeige; in dieser Sprache wird das Anschreiben geschrieben. */
+  sprache: Sprache;
 };
+
+export type Sprache = 'de' | 'en';
 
 export const LETTER_SCHEMA = {
   type: 'object',
@@ -38,8 +42,9 @@ export const JOB_SCHEMA = {
     adresse: { type: 'array', items: { type: 'string' } },
     stellentitel: { type: ['string', 'null'] },
     referenznummer: { type: ['string', 'null'] },
+    sprache: { type: 'string', enum: ['de', 'en'] },
   },
-  required: ['ist_stellenanzeige', 'firma', 'ansprechpartner', 'anrede_ansprechpartner', 'adresse', 'stellentitel', 'referenznummer'],
+  required: ['ist_stellenanzeige', 'firma', 'ansprechpartner', 'anrede_ansprechpartner', 'adresse', 'stellentitel', 'referenznummer', 'sprache'],
   additionalProperties: false,
 };
 
@@ -53,6 +58,7 @@ export const JOB_SYSTEM = [
   'adresse: Postanschrift des Unternehmens als Zeilen ohne Firmennamen, z. B. ["Hauptstraße 1", "80331 München"]. Nur mit Straße und Ort. Fehlt sie im Text, darfst du die unten genannte Anschrift der Arbeitsagentur nehmen, sonst leer.',
   'stellentitel: Titel der Stelle ohne (m/w/d).',
   'referenznummer: Kennziffer der Anzeige, wenn genannt.',
+  'sprache: "en", wenn die Anzeige überwiegend auf Englisch geschrieben ist, sonst "de".',
 ].join('\n');
 
 /** Typische Floskeln, die ein Personaler sofort überliest. */
@@ -68,6 +74,13 @@ export const FLOSKELN: RegExp[] = [
   /auf (ihre|die) stellenanzeige (bin ich|aufmerksam)/i,
   /wie für mich gemacht/i,
   /ideale[rn]? kandidat/i,
+  // Englisch
+  /i am writing to (apply|express)/i,
+  /i am (very |really )?excited to apply/i,
+  /team player/i,
+  /highly motivated/i,
+  /i look forward to hearing from you/i,
+  /perfect (fit|candidate)/i,
 ];
 
 /** Gedankenstriche (– — und " - " zwischen Wörtern) im Fließtext. Bindestriche in Wörtern sind erlaubt. */
@@ -97,16 +110,16 @@ export function paragraphTarget(templateParagraphs: number) {
 }
 
 export const LETTER_SYSTEM = [
-  'Du schreibst ein deutsches Bewerbungsanschreiben für genau diese Stelle, im Namen der Person aus dem Lebenslauf.',
+  'Du schreibst ein Bewerbungsanschreiben für genau diese Stelle, im Namen der Person aus dem Lebenslauf, in der Sprache, die unten unter "Sprache" steht.',
   'Regeln:',
   '1. Erfinde nichts. Nutze nur Erfahrungen, Kenntnisse, Abschlüsse, Zahlen und Erfolge, die im Lebenslauf oder in den alten Anschreiben stehen. Keine erfundenen Zahlen, Projekte, Arbeitgeber oder Zertifikate.',
-  '2. Übernimm Stil, Ton, Satzlänge und typische Formulierungen der alten Anschreiben. Gibt es keine, schreibe sachlich, klar und persönlich.',
-  '3. Keine Floskeln: nicht "hiermit bewerbe ich mich", nicht "mit großem Interesse", nicht "teamfähig und motiviert", nicht "belastbar", nicht "über eine Einladung würde ich mich freuen" und Ähnliches.',
+  '2. Übernimm Stil, Ton, Satzlänge und typische Formulierungen der alten Anschreiben, bevorzugt der Anschreiben in derselben Sprache. Gibt es keine, schreibe sachlich, klar und persönlich. Inhalte aus den alten Anschreiben (z. B. Motivation, Interessen) darfst du nutzen, wenn sie zur Stelle passen.',
+  '3. Keine Floskeln: nicht "hiermit bewerbe ich mich", nicht "mit großem Interesse", nicht "teamfähig und motiviert", nicht "belastbar", nicht "über eine Einladung würde ich mich freuen"; auf Englisch nicht "I am writing to apply", nicht "I am excited to apply", nicht "team player", nicht "highly motivated", nicht "I look forward to hearing from you" und Ähnliches.',
   '4. Jeder Absatz hat einen konkreten Bezug auf die Stelle und die Firma (Aufgaben, Anforderungen, Produkte, Branche aus der Anzeige).',
   '5. Keine Gedankenstriche und keine Doppelpunkte im Fließtext. Bindestriche in zusammengesetzten Wörtern sind erlaubt.',
   '6. Keine Grußformel und kein Name am Ende. Der letzte Absatz endet mit einem normalen Satz.',
-  '7. anrede: mit Ansprechpartner, wenn bekannt ("Sehr geehrte Frau Muster," bzw. "Sehr geehrter Herr Muster,"; ist das Geschlecht unbekannt: "Guten Tag Erika Muster,"), sonst "Sehr geehrte Damen und Herren,". Passe die Form an die alten Anschreiben an, wenn diese eine andere Anrede nutzen.',
-  '8. betreff: kurz, z. B. "Bewerbung als <Stellentitel>", mit Referenznummer, wenn bekannt. Ohne das Wort "Betreff".',
+  '7. anrede auf Deutsch: mit Ansprechpartner, wenn bekannt ("Sehr geehrte Frau Muster," bzw. "Sehr geehrter Herr Muster,"; ist das Geschlecht unbekannt: "Guten Tag Erika Muster,"), sonst "Sehr geehrte Damen und Herren,". Auf Englisch: "Dear Ms Muster," bzw. "Dear Mr Muster,", bei unbekanntem Geschlecht "Dear Erika Muster,", ohne Ansprechpartner "Dear Hiring Team,". Passe die Form an die alten Anschreiben an, wenn diese eine andere Anrede nutzen.',
+  '8. betreff: kurz, z. B. "Bewerbung als <Stellentitel>" bzw. auf Englisch "Application for <Stellentitel>", mit Referenznummer, wenn bekannt. Ohne das Wort "Betreff".',
   '9. Halte die verlangte Länge und Absatzzahl genau ein: Die Seite ist fest gestaltet, längerer Text passt nicht.',
 ].join('\n');
 
@@ -117,6 +130,7 @@ export function letterPrompt(i: LetterInput): string {
   return [
     `Länge des Brieftexts (alle Absätze zusammen): etwa ${r.target} Zeichen, mindestens ${r.min}, höchstens ${r.max} Zeichen inklusive Leerzeichen.`,
     `Absätze: ${n}.`,
+    `Sprache: ${j.sprache === 'en' ? 'Englisch (die Anzeige ist englisch; schreibe Betreff, Anrede und Brieftext auf Englisch, auch wenn Lebenslauf und alte Anschreiben deutsch sind)' : 'Deutsch'}.`,
     '',
     '## Stelle',
     `Firma: ${j.firma ?? 'unbekannt'}`,
@@ -138,7 +152,7 @@ export function letterPrompt(i: LetterInput): string {
 export type Issue = { kind: 'floskel' | 'strich' | 'doppelpunkt' | 'zu_lang' | 'zu_kurz' | 'gruss' | 'leer' | 'anrede'; text: string };
 
 /** Antwort der KI säubern und prüfen. Grußformel und Name am Ende werden entfernt, alles andere gemeldet. */
-export function checkLetter(raw: unknown, opts: { budget: number; job: Pick<JobFacts, 'ansprechpartner'> }): { letter: Letter | null; issues: Issue[] } {
+export function checkLetter(raw: unknown, opts: { budget: number; job: Pick<JobFacts, 'ansprechpartner' | 'sprache'> }): { letter: Letter | null; issues: Issue[] } {
   const issues: Issue[] = [];
   if (!raw || typeof raw !== 'object') return { letter: null, issues: [{ kind: 'leer', text: 'Keine Antwort' }] };
   const o = raw as Record<string, unknown>;
@@ -153,8 +167,8 @@ export function checkLetter(raw: unknown, opts: { budget: number; job: Pick<JobF
   }
   if (!betreff || !anrede || !absaetze.length) return { letter: null, issues: [{ kind: 'leer', text: 'Betreff, Anrede oder Text fehlt' }] };
   // Ohne bekannten Ansprechpartner keine Person in der Anrede (nichts erfinden)
-  if (!opts.job.ansprechpartner && /\b(frau|herr)\b/i.test(anrede)) {
-    anrede = 'Sehr geehrte Damen und Herren,';
+  if (!opts.job.ansprechpartner && /\b(frau|herr|ms|mrs|mr|miss)\b/i.test(anrede)) {
+    anrede = neutralAnrede(opts.job.sprache);
     issues.push({ kind: 'anrede', text: 'Anrede ohne Ansprechpartner auf neutral gesetzt' });
   }
   if (!/[,!]$/.test(anrede)) anrede += ',';
@@ -180,10 +194,10 @@ export function repairPunctuation(l: Letter): Letter {
   return { ...l, absaetze: l.absaetze.map(fix) };
 }
 
-export function shortenPrompt(l: Letter, targetChars: number) {
+export function shortenPrompt(l: Letter, targetChars: number, maxPages = 1) {
   return [
-    `Kürze diesen Brieftext auf höchstens ${targetChars} Zeichen (alle Absätze zusammen), damit das Anschreiben auf eine Seite passt.`,
-    'Behalte Absatzzahl, Stil und alle Regeln bei. Nichts Neues hinzufügen. Betreff und Anrede bleiben gleich.',
+    `Kürze diesen Brieftext auf höchstens ${targetChars} Zeichen (alle Absätze zusammen), damit das Anschreiben auf ${maxPages === 1 ? 'eine Seite' : `${maxPages} Seiten`} passt.`,
+    'Behalte Absatzzahl, Sprache, Stil und alle Regeln bei. Nichts Neues hinzufügen. Betreff und Anrede bleiben gleich.',
     '',
     JSON.stringify(l),
   ].join('\n');
@@ -198,24 +212,30 @@ export async function fitOnePage<T>(
   render: (l: Letter) => Promise<{ pages: number; result: T }>,
   shorten: (l: Letter, targetChars: number) => Promise<Letter>,
   maxRounds = 2,
+  maxPages = 1,
 ): Promise<{ letter: Letter; result: T; pages: number; rounds: number; notice: string | null }> {
   let current = letter;
   let out = await render(current);
   let rounds = 0;
-  while (pageDecision(out.pages, rounds, maxRounds).next === 'kuerzen') {
+  while (pageDecision(out.pages, rounds, maxRounds, maxPages).next === 'kuerzen') {
     rounds++;
     current = await shorten(current, shortenTarget(current));
     out = await render(current);
   }
-  return { letter: current, result: out.result, pages: out.pages, rounds, notice: pageDecision(out.pages, rounds, maxRounds).notice };
+  return { letter: current, result: out.result, pages: out.pages, rounds, notice: pageDecision(out.pages, rounds, maxRounds, maxPages).notice };
 }
 
 export const MAX_SHORTEN_ROUNDS = 2;
 
 /** Nach dem Erzeugen des PDF: fertig oder noch einmal kürzen? (Auch vom Ablauf auf dem Server genutzt.) */
-export function pageDecision(pages: number | null, rounds: number, maxRounds = MAX_SHORTEN_ROUNDS): { next: 'fertig' | 'kuerzen'; notice: string | null } {
-  if (pages !== null && pages > 1 && rounds < maxRounds) return { next: 'kuerzen', notice: null };
-  return { next: 'fertig', notice: pages !== null && pages > 1 ? `Das Anschreiben ist ${pages} Seiten lang. Bitte kürze es in Word selbst etwas.` : null };
+export function pageDecision(pages: number | null, rounds: number, maxRounds = MAX_SHORTEN_ROUNDS, maxPages = 1): { next: 'fertig' | 'kuerzen'; notice: string | null } {
+  if (pages !== null && pages > maxPages && rounds < maxRounds) return { next: 'kuerzen', notice: null };
+  return { next: 'fertig', notice: pages !== null && pages > maxPages ? `Das Anschreiben ist ${pages} Seiten lang. Bitte kürze es in Word selbst etwas.` : null };
+}
+
+/** Höchstzahl Seiten: so viele wie Anschreiben 1 hat, aber höchstens zwei. */
+export function maxPagesFor(templatePages: number | null | undefined) {
+  return Math.min(2, Math.max(1, templatePages ?? 1));
 }
 
 /** Ziel einer Kürzungsrunde: etwa 10 % weniger. */
@@ -224,10 +244,20 @@ export function shortenTarget(l: Letter) {
 }
 
 /** Anrede aus festen Angaben, falls die KI keine liefert. */
-export function defaultAnrede(job: Pick<JobFacts, 'ansprechpartner' | 'anrede_ansprechpartner'>) {
-  if (!job.ansprechpartner) return 'Sehr geehrte Damen und Herren,';
+export function neutralAnrede(sprache: Sprache | undefined) {
+  return sprache === 'en' ? 'Dear Hiring Team,' : 'Sehr geehrte Damen und Herren,';
+}
+
+export function defaultAnrede(job: Pick<JobFacts, 'ansprechpartner' | 'anrede_ansprechpartner' | 'sprache'>) {
+  if (!job.ansprechpartner) return neutralAnrede(job.sprache);
   const last = job.ansprechpartner.replace(/^(dr\.?|prof\.?)\s+/gi, '').trim().split(/\s+/).pop();
   const title = /\bdr\.?/i.test(job.ansprechpartner) ? 'Dr. ' : '';
+  if (job.sprache === 'en') {
+    if (title) return `Dear Dr ${last},`;
+    if (job.anrede_ansprechpartner === 'Frau') return `Dear Ms ${last},`;
+    if (job.anrede_ansprechpartner === 'Herr') return `Dear Mr ${last},`;
+    return `Dear ${job.ansprechpartner},`;
+  }
   if (job.anrede_ansprechpartner === 'Frau') return `Sehr geehrte Frau ${title}${last},`;
   if (job.anrede_ansprechpartner === 'Herr') return `Sehr geehrter Herr ${title}${last},`;
   return `Guten Tag ${job.ansprechpartner},`;

@@ -7,7 +7,7 @@ export const PDF_FONTS = [
   'Andale Mono', 'Arial', 'Arial Black', 'Comic Sans MS', 'Courier New', 'Georgia', 'Impact', 'Times New Roman',
   'Trebuchet MS', 'Verdana', 'Webdings',
   // freie Schriften
-  'Carlito', 'Caladea', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Liberation Sans Narrow',
+  'Carlito', 'Caladea', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono',
   'DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Open Sans', 'Roboto', 'Lato', 'Noto Sans', 'Noto Serif',
   'Source Sans Pro', 'Source Sans 3', 'Montserrat', 'Symbol', 'Wingdings',
 ];
@@ -17,8 +17,12 @@ export const METRIC_TWINS: Record<string, string> = {
   calibri: 'Carlito',
   cambria: 'Caladea',
   'calibri light': 'Carlito',
-  'arial narrow': 'Liberation Sans Narrow',
   helvetica: 'Liberation Sans',
+  // Aptos (Office-Standard seit 2023) darf nicht weitergegeben werden. Lato kommt ihr unter den freien Schriften am
+  // nächsten (gemessen: Breite +3 %, Zeilenhöhe −2 %); die Zuordnung steht in pdf-dienst/Dockerfile.
+  aptos: 'Lato',
+  'aptos display': 'Lato',
+  'aptos narrow': 'Lato',
 };
 
 const IGNORE = /^(symbol|wingdings|webdings|ms mincho|ms gothic|simsun|mangal|times new roman \(.*\))$/i;

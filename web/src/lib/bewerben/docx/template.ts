@@ -58,9 +58,20 @@ export function toTemplateParas(paras: Para[], roles: Record<string, Role>): Tem
 }
 
 /** Rollen, die ohne KI feststehen: leere Absätze, Absätze nur mit Bild, die Grußformel. */
-export function fixedRoles(paras: Pick<Para, 'id' | 'text' | 'objects'>[]): Record<string, Role> {
+/** Bildunterschrift direkt unter einem Bild: "Abbildung 2: …", "Fig. 1 …". */
+const CAPTION = /^\s*(abb\.?|abbildung|bild|grafik|foto|figure|fig\.?)\s*\d*\s*[:.)–-]?\s/i;
+
+export function fixedRoles(paras: Pick<Para, 'id' | 'text' | 'objects' | 'images' | 'table'>[]): Record<string, Role> {
   const out: Record<string, Role> = {};
-  for (const p of paras) if (!p.text.trim() || isClosing(p.text)) out[p.id] = 'fix';
+  // Kleine Tabellen mit Bild sind Bild plus Unterschrift (kein Brieftext). Große Layout-Tabellen, in denen der ganze
+  // Brief samt Unterschrift steht, bleiben der Zuordnung überlassen.
+  const tableText = new Map<string, number>();
+  for (const p of paras) if (p.table) tableText.set(p.table, (tableText.get(p.table) ?? 0) + p.text.trim().length);
+  const imageTables = new Set(paras.filter((p) => p.table && p.images > 0 && (tableText.get(p.table) ?? 0) < 300).map((p) => p.table));
+  paras.forEach((p, i) => {
+    const caption = i > 0 && paras[i - 1].images > 0 && p.text.trim().length < 150 && CAPTION.test(p.text);
+    if (!p.text.trim() || isClosing(p.text) || (p.table && imageTables.has(p.table)) || caption) out[p.id] = 'fix';
+  });
   return out;
 }
 
@@ -90,8 +101,8 @@ export function checkTemplate(paras: TemplatePara[], opts: { pages: number | nul
   if (body.some((p) => p.images > 0 || p.objects > 0)) {
     out.push({ level: 'warnung', text: 'An einem Brieftext-Absatz hängt ein Bild oder Objekt (z. B. die Unterschrift). Es bleibt erhalten, kann aber mit dem neuen Text verrutschen. Am sichersten steht die Unterschrift in einem eigenen Absatz unter der Grußformel.' });
   }
-  if (opts.pages !== null && opts.pages > 1) {
-    out.push({ level: 'warnung', text: `Dein Anschreiben 1 hat ${opts.pages} Seiten. Anschreiben sollten auf eine Seite passen; wir kürzen den Text, wenn nötig.` });
+  if (opts.pages !== null && opts.pages > 2) {
+    out.push({ level: 'hinweis', text: `Dein Anschreiben 1 hat ${opts.pages} Seiten. Neue Anschreiben werden höchstens zwei Seiten lang.` });
   }
   if (!has('datum')) out.push({ level: 'hinweis', text: 'Kein Datum gefunden. Das Datum wird dann nicht aktualisiert.' });
   if (!has('betreff')) out.push({ level: 'hinweis', text: 'Keine Betreffzeile gefunden. Es wird kein Betreff eingesetzt.' });

@@ -14,7 +14,7 @@ const PHASES: Record<string, string> = {
   entwurf: 'Die KI schreibt dein Anschreiben …',
   ueberarbeiten: 'Der Text wird noch einmal überarbeitet …',
   rendern: 'Word-Datei und PDF werden erstellt …',
-  kuerzen: 'Der Text ist länger als eine Seite und wird gekürzt …',
+  kuerzen: 'Der Text ist etwas zu lang und wird gekürzt …',
 };
 
 /** Fortschritt in drei Schritten. */

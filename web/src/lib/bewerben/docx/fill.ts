@@ -6,7 +6,7 @@
 import type { Element } from '@xmldom/xmldom';
 import { dateLikeTemplate, type Ymd } from './date';
 import { Docx, W, attached, canRemove, cloneParaAfter, paraHasObject, paraText, removePara, setText } from './ooxml';
-import { closingText, isClosing, type Role, type TemplatePara } from './template';
+import { CLOSING, closingText, isClosing, type Role, type TemplatePara } from './template';
 
 export type LetterValues = {
   betreff: string;
@@ -17,7 +17,17 @@ export type LetterValues = {
   /** Adresszeilen, z. B. ["Hauptstraße 1", "80331 München"] */
   adresse?: string[];
   today?: Ymd;
+  /** Sprache des Anschreibens. Bei "en" werden Datum und eine deutsche Grußformel der Vorlage englisch. */
+  lang?: 'de' | 'en';
 };
+
+/** Englische Grußformel statt einer deutschen. Nur die Formel wird getauscht; Komma, Zeilenumbruch und Name danach
+ *  ("Mit freundlichen Grüßen,\nMax Muster") bleiben stehen. */
+export function englishClosing(text: string): string | null {
+  const m = text.match(CLOSING);
+  if (!m || /regards|sincerely|yours/i.test(m[0])) return null;
+  return `${text.slice(0, m.index)}${m[0].match(/^\s*/)![0]}Kind regards${text.slice((m.index ?? 0) + m[0].length)}`;
+}
 
 export type FillResult = { data: Uint8Array; problems: string[] };
 
@@ -75,7 +85,18 @@ export async function fillTemplate(src: ArrayBuffer | Uint8Array, template: Temp
   const pattern = body.length > 1 ? (gaps[body.length - 1] ?? []) : spacersBefore(body[0]);
 
   // Feste Absätze merken, um sie danach zu vergleichen
-  const fixed = paras.filter((p) => (roleOf.get(p.id) ?? 'fix') === 'fix' && !inner.has(p.el)).map((p) => ({ el: p.el, text: p.text }));
+  // Englischer Brief: deutsche Grußformel (fester Absatz) wird übersetzt, sonst bleibt alles Feste unverändert
+  const closingSwap = new Map<Element, string>();
+  if (v.lang === 'en') {
+    for (const p of paras) {
+      const en = (roleOf.get(p.id) ?? 'fix') === 'fix' ? englishClosing(p.text) : null;
+      if (en) closingSwap.set(p.el, en);
+    }
+  }
+  const fixed = paras
+    .filter((p) => (roleOf.get(p.id) ?? 'fix') === 'fix' && !inner.has(p.el))
+    .map((p) => ({ el: p.el, text: closingSwap.get(p.el) ?? p.text }));
+  for (const [el, text] of closingSwap) setText(el, text);
 
   const setOrDrop = (els: Element[], values: string[]) => {
     els.forEach((el, i) => {
@@ -85,7 +106,7 @@ export async function fillTemplate(src: ArrayBuffer | Uint8Array, template: Temp
     });
   };
 
-  for (const p of paras.filter((x) => roleOf.get(x.id) === 'datum')) setText(p.el, dateLikeTemplate(p.text, v.today));
+  for (const p of paras.filter((x) => roleOf.get(x.id) === 'datum')) setText(p.el, dateLikeTemplate(p.text, v.today, v.lang));
   setOrDrop(withRole('empfaenger_firma'), [v.firma?.trim() ?? '']);
   setOrDrop(withRole('empfaenger_ansprechpartner'), [v.ansprechpartner?.trim() ?? '']);
   setOrDrop(withRole('empfaenger_adresse'), (v.adresse ?? []).map((l) => l.trim()).filter(Boolean));

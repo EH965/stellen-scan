@@ -5,7 +5,7 @@ import 'server-only';
  * Es werden nie Inhalte protokolliert, nur Tokens und Dauer.
  */
 import { ROLES, type Role } from './docx/template';
-import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type Issue, type JobFacts, type Letter, type LetterInput } from './letter';
+import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterLength, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type Issue, type JobFacts, type Letter, type LetterInput } from './letter';
 
 export type Usage = { in: number; out: number };
 
@@ -122,6 +122,7 @@ export async function extractJob(text: string, hints: string): Promise<{ job: Jo
       adresse: Array.isArray(d.adresse) ? d.adresse.map((x) => String(x).trim()).filter(Boolean).slice(0, 4) : [],
       stellentitel: s(d.stellentitel),
       referenznummer: s(d.referenznummer),
+      sprache: d.sprache === 'en' ? 'en' : 'de',
     },
     usage,
   };
@@ -150,9 +151,11 @@ export async function reviseLetter(i: LetterInput, d: Draft): Promise<{ draft: D
 }
 
 /** Besseren Entwurf wählen und letzte Satzzeichen-Reste glätten. null: kein brauchbarer Text. */
-export function finalLetter(a: Draft, b: Draft | null, job: LetterInput['job']): Letter | null {
+export function finalLetter(a: Draft, b: Draft | null, job: LetterInput['job'], budget = 0): Letter | null {
   const score = (d: Draft | null) => (d?.letter ? d.issues.filter((x) => SERIOUS.includes(x.kind)).length : Infinity);
-  const best = b && score(b) <= score(a) ? b : a;
+  // Gleich viele Mängel: der Text, der näher an der verlangten Länge liegt
+  const off = (d: Draft) => (d.letter ? Math.abs(letterLength(d.letter) - budget) : Infinity);
+  const best = b && (score(b) < score(a) || (score(b) === score(a) && off(b) <= off(a))) ? b : a;
   if (!best.letter) return null;
   let l = best.letter;
   if (!l.anrede) l = { ...l, anrede: defaultAnrede(job) };
@@ -160,8 +163,8 @@ export function finalLetter(a: Draft, b: Draft | null, job: LetterInput['job']):
   return l;
 }
 
-export async function shortenLetter(l: Letter, targetChars: number, job: Pick<JobFacts, 'ansprechpartner'>): Promise<{ letter: Letter; usage: Usage }> {
-  const { data, usage } = await ask(LETTER_SYSTEM, shortenPrompt(l, targetChars), LETTER_SCHEMA, 'anschreiben', 'low', 50_000);
+export async function shortenLetter(l: Letter, targetChars: number, job: Pick<JobFacts, 'ansprechpartner' | 'sprache'>, maxPages = 1): Promise<{ letter: Letter; usage: Usage }> {
+  const { data, usage } = await ask(LETTER_SYSTEM, shortenPrompt(l, targetChars, maxPages), LETTER_SCHEMA, 'anschreiben', 'low', 50_000);
   const checked = checkLetter(data, { budget: targetChars, job });
   if (!checked.letter) return { letter: l, usage };
   // Betreff und Anrede bleiben wie gehabt

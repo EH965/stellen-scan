@@ -38,7 +38,8 @@ export function ApplicationDocsView({ ok, plan, template, cv, letters }: { ok: b
       </h3>
       <p className="mb-4 text-sm text-ink-muted">
         Bis zu drei Anschreiben, die du schon geschrieben hast, jeweils als Word-Datei (.docx). Anschreiben 1 bestimmt das Layout deiner neuen
-        Anschreiben: Wir tauschen nur Datum, Empfänger, Betreff, Anrede und Brieftext aus. Anschreiben 2 und 3 sind freiwillig und zeigen der KI zusätzlich deinen Schreibstil.
+        Anschreiben: Wir tauschen nur Datum, Empfänger, Betreff, Anrede und Brieftext aus. Am besten lädst du ein deutsches und ein englisches
+        Anschreiben hoch, denn die KI schreibt in der Sprache der Stellenanzeige. Jedes weitere Anschreiben zeigt ihr deinen Schreibstil und mehr über dich.
       </p>
 
       <div id="vorlage" className="scroll-mt-24">
@@ -60,7 +61,7 @@ export function ApplicationDocsView({ ok, plan, template, cv, letters }: { ok: b
             {letters[i] ? (
               <FileCard doc={letters[i]} />
             ) : (
-              <DocumentUpload kind="anschreiben" variant="tile" title={`Anschreiben ${i + 2} hinzufügen`} hint="Nur Word (.docx), freiwillig" accept=".docx" />
+              <DocumentUpload kind="anschreiben" variant="tile" title={`Anschreiben ${i + 2} hinzufügen`} hint="Word (.docx)" accept=".docx" />
             )}
           </div>
         ))}

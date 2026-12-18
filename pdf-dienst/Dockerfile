@@ -18,7 +18,16 @@ RUN sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.lis
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ttf-mscorefonts-installer fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation fonts-liberation2 \
       fonts-dejavu fonts-open-sans fonts-roboto fonts-lato fonts-noto-core && \
-    fc-cache -f && \
     rm -rf /var/lib/apt/lists/*
+
+# Aptos (Office-Standard seit 2023) ist nicht frei. Lato ist unter den freien Schriften am nächsten an Aptos
+# (gemessen an deutschem Brieftext: Breite +3 %, Zeilenhöhe −2 %). Auch Aptos Display und Aptos Narrow werden zu Lato.
+RUN printf '%s\n' \
+      '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' '<fontconfig>' \
+      '  <alias binding="same"><family>Aptos</family><prefer><family>Lato</family></prefer></alias>' \
+      '  <alias binding="same"><family>Aptos Display</family><prefer><family>Lato</family></prefer></alias>' \
+      '  <alias binding="same"><family>Aptos Narrow</family><prefer><family>Lato</family></prefer></alias>' \
+      '</fontconfig>' > /etc/fonts/conf.d/30-aptos.conf && \
+    fc-cache -f
 
 USER gotenberg
