@@ -39,10 +39,14 @@ const IMAGE = (id: number) =>
 /** Absatz nur mit der Unterschrift als Bild. */
 export const pImage = () => `<w:p><w:r>${IMAGE(10)}</w:r></w:p>`;
 
-/** Textfeld (Form) mit Absätzen, wie neues Word es speichert: mc:Choice (wps) plus mc:Fallback (VML) als Kopie. */
-export const textbox = (paras: string[], name = 'Textfeld') => {
+/** Textfeld (Form) mit Absätzen, wie neues Word es speichert: mc:Choice (wps) plus mc:Fallback (VML) als Kopie.
+ *  Lage und Größe in cm ab Seitenrand, damit LibreOffice es auch im PDF an die richtige Stelle setzt. */
+export const textbox = (paras: string[], name = 'Textfeld', pos: { x: number; y: number; w: number; h: number } = { x: 2.5, y: 2, w: 8, h: 3 }) => {
+  const emu = (cm: number) => Math.round(cm * 360000);
   const content = `<w:txbxContent>${paras.join('')}</w:txbxContent>`;
-  return `<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor><wp:docPr id="20" name="${name}"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:txbx>${content}</wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape><v:textbox>${content}</v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+  const anchor = `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${emu(pos.x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${emu(pos.y)}</wp:posOffset></wp:positionV><wp:extent cx="${emu(pos.w)}" cy="${emu(pos.h)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${20 + Math.round(pos.x * 10)}" name="${name}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(pos.w)}" cy="${emu(pos.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx>${content}</wps:txbx><wps:bodyPr rot="0" vert="horz" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor>`;
+  const vml = `<w:pict><v:shape style="position:absolute;margin-left:${pos.x}cm;margin-top:${pos.y}cm;width:${pos.w}cm;height:${pos.h}cm;z-index:1;mso-position-horizontal-relative:page;mso-position-vertical-relative:page" stroked="f" filled="f"><v:textbox inset="0,0,0,0">${content}</v:textbox></v:shape></w:pict>`;
+  return `<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>${anchor}</w:drawing></mc:Choice><mc:Fallback>${vml}</mc:Fallback></mc:AlternateContent></w:r></w:p>`;
 };
 
 export const table = (cells: string[][]) =>
@@ -83,9 +87,9 @@ export async function makeDocx(body: string[], opts: { header?: string[]; footer
 export function classicLetter() {
   return makeDocx(
     [
-      textbox([p('Max Muster', { bold: true }), p('Bahnhofstraße 5'), p('80335 München'), p(''), p('München, 3. März 2026')], 'Absender'),
-      textbox([p('Beispiel GmbH'), p('Frau Erika Beispiel'), p('Industriestraße 7'), p('70565 Stuttgart')], 'Empfänger'),
-      p(''),
+      textbox([p('Max Muster', { bold: true }), p('Bahnhofstraße 5'), p('80335 München'), p(''), p('München, 3. März 2026')], 'Absender', { x: 13, y: 2, w: 6, h: 3.5 }),
+      textbox([p('Beispiel GmbH'), p('Frau Erika Beispiel'), p('Industriestraße 7'), p('70565 Stuttgart')], 'Empfänger', { x: 2.5, y: 5, w: 8, h: 3 }),
+      ...Array.from({ length: 9 }, () => p('')),
       p('Bewerbung als Konstrukteur', { bold: true }),
       p(''),
       pRuns('Sehr geehrte ', 'Frau Beispiel,'),
