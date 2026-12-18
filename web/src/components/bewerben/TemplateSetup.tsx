@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { FileUp, Loader2, Trash2 } from 'lucide-react';
+import { FileUp, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { ApplicationPanel, ProblemBox } from './ApplicationPanel';
 import { useApplication, type Problem } from './useApplication';
 
@@ -22,7 +22,7 @@ export type TemplateView = { name: string; paragraphs: TemplatePara[]; checks: {
 
 const CHECK_STYLE = { fehler: 'bg-danger-soft', warnung: 'bg-warning-soft', hinweis: 'border border-line bg-surface-muted' };
 
-/** Layout-Vorlage im Konto: hochladen, Zuordnung prüfen und bestätigen, danach Test-Anschreiben als PDF-Vorschau. */
+/** Anschreiben 1 = Layout-Vorlage im Konto: hochladen, Zuordnung prüfen und bestätigen, danach Test-Anschreiben als PDF-Vorschau. */
 export default function TemplateSetup({ initial }: { initial: TemplateView | null }) {
   const [tpl, setTpl] = useState<TemplateView | null>(initial);
   const [roles, setRoles] = useState<Record<string, string>>(() => Object.fromEntries((initial?.paragraphs ?? []).map((p) => [p.id, p.role])));
@@ -67,7 +67,7 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
   }
 
   async function remove() {
-    if (!window.confirm('Vorlage wirklich entfernen?')) return;
+    if (!window.confirm('Anschreiben 1 wirklich entfernen? Ohne Anschreiben 1 kann die KI keine Anschreiben erstellen.')) return;
     const ok = await request('delete', { method: 'DELETE' });
     if (ok) {
       setTpl(null);
@@ -75,36 +75,66 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
     }
   }
 
-  const uploadZone = (label: string) => (
-    <label className={`relative flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-line-control bg-surface-raised p-5 text-sm hover:border-ink ${working ? 'pointer-events-none opacity-60' : ''}`}>
-      <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={(e) => e.currentTarget.files?.[0] && upload(e.currentTarget.files[0])} aria-label={label} disabled={Boolean(working)} />
-      {working === 'upload' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <FileUp className="h-5 w-5 text-ink-muted" aria-hidden="true" />}
-      <span>
-        <span className="font-semibold">{working === 'upload' ? 'Vorlage wird gelesen … (bis zu einer Minute)' : label}</span>
-        <span className="block text-ink-subtle">Nur Word (.docx), bis 5 MB</span>
-      </span>
-    </label>
+  const fileInput = (label: string) => (
+    <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-wait" onChange={(e) => e.currentTarget.files?.[0] && upload(e.currentTarget.files[0])} aria-label={label} disabled={Boolean(working)} />
   );
+  const reading = working === 'upload';
 
   const shown = (tpl?.paragraphs ?? []).filter((p) => p.text.trim() || p.objects || p.images);
   const changed = tpl ? tpl.paragraphs.some((p) => roles[p.id] !== p.role) : false;
 
+  const table = tpl && (
+    <div>
+      <p className="mb-3 text-sm text-ink-muted">Was soll in jedem neuen Anschreiben ersetzt werden? Prüfe die Zuordnung und korrigiere sie, wenn nötig. „Bleibt wie es ist“ fassen wir nie an.</p>
+      <div className="divide-y divide-line rounded-lg border border-line">
+        {shown.map((p) => (
+          <div key={p.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_220px] sm:items-center">
+            <div className="min-w-0">
+              <p className="truncate text-sm">{p.text.trim() || (p.images ? '[Bild, z. B. Unterschrift]' : '[Objekt]')}</p>
+              <p className="text-xs text-ink-subtle">{p.label}</p>
+            </div>
+            <select aria-label={`Rolle für: ${p.text.slice(0, 40)}`} className="input h-9 text-sm" value={roles[p.id] ?? 'fix'} onChange={(e) => setRoles({ ...roles, [p.id]: e.target.value })}>
+              {Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="space-y-5">
-      <p className="text-sm text-ink-muted">
-        Lade ein echtes Anschreiben von dir als Word-Datei hoch. Wir übernehmen dein Layout exakt und tauschen nur Datum, Empfänger, Betreff, Anrede und Brieftext aus.
-        Damit dein Layout exakt erhalten bleibt, brauchen wir die Word-Datei; ein PDF geht dafür nicht.
-      </p>
+    <div className="space-y-4">
       {problem && <ProblemBox problem={problem} />}
-      {!tpl && uploadZone('Word-Vorlage hierher ziehen oder auswählen')}
+
+      {!tpl && (
+        <div className="relative flex min-h-[132px] flex-col items-center justify-center rounded-lg border-[1.5px] border-dashed border-line-control bg-surface-raised px-4 py-5 text-center transition-colors hover:border-ink hover:bg-surface-muted">
+          {fileInput('Anschreiben 1 hochladen')}
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-ink">
+            {reading ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <FileUp className="h-5 w-5" aria-hidden="true" />}
+          </span>
+          <span className="mt-3 text-sm font-semibold text-ink">{reading ? 'Wird gelesen … (bis zu einer Minute)' : 'Anschreiben 1 hinzufügen'}</span>
+          {!reading && <span className="mt-1 text-xs text-ink-subtle">Nur Word (.docx), bis 5 MB · bestimmt das Layout</span>}
+        </div>
+      )}
 
       {tpl && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm"><span className="font-semibold">{tpl.name}</span>{tpl.confirmed ? <span className="badge badge-positive ml-2">Bestätigt</span> : <span className="badge badge-warning ml-2">Bitte prüfen</span>}</p>
-            <button type="button" onClick={remove} disabled={Boolean(working)} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold text-ink-muted hover:bg-danger-soft hover:text-danger">
-              <Trash2 className="h-4 w-4" aria-hidden="true" />Entfernen
-            </button>
+          <div className="flex items-center gap-4 rounded-lg border border-line bg-surface-raised p-4">
+            <span className="flex h-12 w-10 flex-shrink-0 flex-col items-center justify-end rounded-[4px] border border-line bg-surface-muted pb-1.5 text-[10px] font-bold tracking-wide text-ink-muted" aria-hidden="true">DOCX</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{tpl.name}</p>
+              <p className="mt-1">{tpl.confirmed ? <span className="badge badge-positive">Layout bestätigt</span> : <span className="badge badge-warning">Bitte Zuordnung prüfen</span>}</p>
+            </div>
+            <div className="flex flex-shrink-0 items-center gap-0.5">
+              <span className="relative inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold text-ink hover:bg-surface-muted">
+                {fileInput('Anschreiben 1 ersetzen')}
+                {reading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+                {reading ? 'Wird gelesen …' : 'Ersetzen'}
+              </span>
+              <button type="button" onClick={remove} disabled={Boolean(working)} className="flex h-8 w-8 items-center justify-center rounded-md text-ink-subtle hover:bg-danger-soft hover:text-danger" aria-label="Anschreiben 1 entfernen" title="Entfernen">
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {tpl.checks.length > 0 && (
@@ -113,32 +143,20 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
             </ul>
           )}
 
-          <div>
-            <h3 className="mb-1 text-sm font-semibold">Was wird ersetzt?</h3>
-            <p className="mb-3 text-sm text-ink-muted">Prüfe die Zuordnung und korrigiere sie, wenn nötig. „Bleibt wie es ist“ fassen wir nie an.</p>
-            <div className="divide-y divide-line rounded-lg border border-line">
-              {shown.map((p) => (
-                <div key={p.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_220px] sm:items-center">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm">{p.text.trim() || (p.images ? '[Bild, z. B. Unterschrift]' : '[Objekt]')}</p>
-                    <p className="text-xs text-ink-subtle">{p.label}</p>
-                  </div>
-                  <select aria-label={`Rolle für: ${p.text.slice(0, 40)}`} className="input h-9 text-sm" value={roles[p.id] ?? 'fix'} onChange={(e) => setRoles({ ...roles, [p.id]: e.target.value })}>
-                    {Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                </div>
-              ))}
-            </div>
-          </div>
+          {tpl.confirmed && !changed ? (
+            <details className="group">
+              <summary className="cursor-pointer text-sm font-semibold text-ink-muted hover:text-ink">Zuordnung ansehen oder ändern</summary>
+              <div className="mt-3">{table}</div>
+            </details>
+          ) : table}
 
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={confirm} disabled={Boolean(working) || test.busy} className="btn btn-sm btn-primary">
               {working === 'save' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {tpl.confirmed && !changed ? 'Test-Anschreiben erzeugen' : 'Zuordnung bestätigen und testen'}
             </button>
-            <span className="text-sm text-ink-muted">Längenbudget: {tpl.budget} Zeichen Brieftext</span>
+            <span className="text-sm text-ink-muted">Platz für {tpl.budget} Zeichen Brieftext</span>
           </div>
-          {uploadZone('Andere Vorlage hochladen')}
         </>
       )}
 

@@ -52,10 +52,13 @@ export async function loadDocs(service: SupabaseClient, userId: string) {
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   const rows = (data ?? []) as DocRow[];
+  const template = rows.find((r) => r.kind === 'vorlage') ?? null;
+  // Stilvorbilder: Anschreiben 1 (die Vorlage) und die Anschreiben 2 und 3
+  const letters = [template, ...rows.filter((r) => r.kind === 'anschreiben')].filter((r) => r?.text).map((r) => r!.text as string);
   return {
     cv: rows.find((r) => r.kind === 'lebenslauf') ?? null,
-    letters: rows.filter((r) => r.kind === 'anschreiben' && r.text).map((r) => r.text as string).slice(0, 3),
-    template: rows.find((r) => r.kind === 'vorlage') ?? null,
+    letters: letters.slice(0, 3),
+    template,
   };
 }
 

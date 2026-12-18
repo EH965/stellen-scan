@@ -149,8 +149,8 @@ export async function startApplication(service: SupabaseClient, userId: string, 
   const docs = await loadDocs(service, userId);
   if (!docs.cv) throw new UserError('Lade zuerst deinen Lebenslauf hoch.', '/dashboard/konto#unterlagen');
   if (!docs.cv.text) throw new UserError('Aus deinem Lebenslauf ließ sich kein Text lesen (eingescannt oder altes Word-Format?). Bitte lade ihn als PDF mit Text oder als .docx hoch.', '/dashboard/konto#unterlagen');
-  if (!docs.template) throw new UserError('Lade zuerst deine Layout-Vorlage (Word) hoch.', '/dashboard/konto#vorlage');
-  if (!docs.template.confirmed_at) throw new UserError('Bitte bestätige zuerst die Zuordnung deiner Vorlage.', '/dashboard/konto#vorlage');
+  if (!docs.template) throw new UserError('Lade zuerst dein Anschreiben 1 als Word-Datei hoch. Es bestimmt das Layout.', '/dashboard/konto#vorlage');
+  if (!docs.template.confirmed_at) throw new UserError('Bitte bestätige zuerst die Zuordnung bei Anschreiben 1.', '/dashboard/konto#vorlage');
 
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
@@ -345,7 +345,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
   // Schritt 3: Anschreiben schreiben
   if (row.step === 3) {
     const { cv, letters, template } = await loadDocs(service, row.user_id);
-    if (!cv?.text || !template?.template) throw new UserError('Lebenslauf oder Vorlage fehlen. Bitte prüfe deine Unterlagen im Konto.', '/dashboard/konto');
+    if (!cv?.text || !template?.template) throw new UserError('Lebenslauf oder Anschreiben 1 fehlen. Bitte prüfe deine Unterlagen im Konto.', '/dashboard/konto');
     const tpl = template.template;
     const input = {
       cv: cv.text,
@@ -380,10 +380,10 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
       return { phase: 'rendern', letter: shorter, job: { ...job, rounds: (job.rounds ?? 0) + 1 } };
     }
     const { template } = await loadDocs(service, row.user_id);
-    if (!template?.template) throw new UserError('Deine Vorlage fehlt. Bitte lade sie im Konto hoch.', '/dashboard/konto#vorlage');
+    if (!template?.template) throw new UserError('Dein Anschreiben 1 fehlt. Bitte lade es im Konto hoch.', '/dashboard/konto#vorlage');
     const store = service.storage.from(BUCKET);
     const { data: blob } = await store.download(template.path);
-    if (!blob) throw new UserError('Deine Vorlage ließ sich nicht laden. Bitte lade sie neu hoch.', '/dashboard/konto#vorlage');
+    if (!blob) throw new UserError('Dein Anschreiben 1 ließ sich nicht laden. Bitte lade es neu hoch.', '/dashboard/konto#vorlage');
     const filled = await fillTemplate(new Uint8Array(await blob.arrayBuffer()), template.template as TemplatePara[], {
       ...letter,
       firma: facts.firma,
@@ -392,7 +392,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     });
     if (filled.problems.length) {
       console.error(`[bewerben] ${row.id.slice(0, 8)} Prüfung nach dem Einsetzen: ${filled.problems.length} Probleme`);
-      throw new UserError(`Beim Einsetzen in deine Vorlage stimmte etwas nicht (${filled.problems.join(' ')}). Bitte prüfe die Zuordnung deiner Vorlage.`, '/dashboard/konto#vorlage');
+      throw new UserError(`Beim Einsetzen in dein Anschreiben 1 stimmte etwas nicht (${filled.problems.join(' ')}). Bitte prüfe dort die Zuordnung.`, '/dashboard/konto#vorlage');
     }
     let pdf: Uint8Array | null = null;
     let pages: number | null = null;

@@ -1,0 +1,70 @@
+import Link from 'next/link';
+import { createServiceClient } from '@/lib/supabase/service';
+import { entitled, planNames } from '@/lib/bewerben/config';
+import { loadDocs } from '@/lib/bewerben/store';
+import { templateView } from '@/lib/bewerben/vorlage';
+import DocumentUpload from '@/components/dashboard/DocumentUpload';
+import { FileCard, type Doc } from '@/components/dashboard/AccountParts';
+import TemplateSetup, { type TemplateView } from './TemplateSetup';
+
+const MAX = 3;
+
+/** Bewerbungsunterlagen bei eingeschaltetem "Mit KI bewerben": ein Lebenslauf (PDF oder Word) und drei Felder für
+ *  Anschreiben, alle als Word. Anschreiben 1 ist zugleich die Layout-Vorlage, 2 und 3 zeigen der KI den Schreibstil. */
+export default async function ApplicationDocs({ userId, cv, letters }: { userId: string; cv: Doc | undefined; letters: Doc[] }) {
+  const service = createServiceClient();
+  const [ok, docs] = await Promise.all([entitled(service, userId), loadDocs(service, userId)]);
+  return <ApplicationDocsView ok={ok} plan={planNames()} template={docs.template ? templateView(docs.template) : null} cv={cv} letters={letters} />;
+}
+
+/** Nur die Darstellung (auch für Vorschauen mit Beispieldaten). */
+export function ApplicationDocsView({ ok, plan, template, cv, letters }: { ok: boolean; plan: string; template: TemplateView | null; cv: Doc | undefined; letters: Doc[] }) {
+  const count = (template ? 1 : 0) + letters.length;
+  // Anschreiben 2 und 3; ältere Uploads (früher bis zu drei, auch PDF) bleiben sichtbar, bis man sie löscht
+  const slots = Math.max(MAX - 1, letters.length);
+
+  return (
+    <>
+      <h3 className="mb-3 text-sm font-semibold">Lebenslauf</h3>
+      {cv ? (
+        <FileCard doc={cv} extra={<DocumentUpload kind="lebenslauf" variant="link" title="Ersetzen" accept=".pdf,.docx" />} />
+      ) : (
+        <DocumentUpload kind="lebenslauf" title="Lebenslauf hierher ziehen oder auswählen" hint="PDF oder Word, bis 5 MB" accept=".pdf,.docx" />
+      )}
+
+      <h3 className="mb-1 mt-8 flex items-baseline justify-between text-sm font-semibold">
+        Anschreiben
+        <span className="font-normal text-ink-subtle">{Math.min(count, MAX)} von {MAX}</span>
+      </h3>
+      <p className="mb-4 text-sm text-ink-muted">
+        Bis zu drei Anschreiben, die du schon geschrieben hast, jeweils als Word-Datei (.docx). Anschreiben 1 bestimmt das Layout deiner neuen
+        Anschreiben: Wir tauschen nur Datum, Empfänger, Betreff, Anrede und Brieftext aus. Anschreiben 2 und 3 sind freiwillig und zeigen der KI zusätzlich deinen Schreibstil.
+      </p>
+
+      <div id="vorlage" className="scroll-mt-24">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-subtle">Anschreiben 1 · Layout</p>
+        {ok ? (
+          <TemplateSetup initial={template} />
+        ) : (
+          <div className="rounded-lg border border-line bg-surface-muted p-4 text-sm text-ink-muted">
+            Aus Anschreiben 1 erstellt die KI zu jeder Stelle ein neues Anschreiben in deinem Layout. Das ist im Abo „{plan}“ enthalten.{' '}
+            <Link href="/dashboard/abo" className="font-semibold text-ink underline underline-offset-2">Zum Abo</Link>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        {Array.from({ length: slots }, (_, i) => (
+          <div key={letters[i]?.path ?? `frei-${i}`}>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-subtle">Anschreiben {i + 2}</p>
+            {letters[i] ? (
+              <FileCard doc={letters[i]} />
+            ) : (
+              <DocumentUpload kind="anschreiben" variant="tile" title={`Anschreiben ${i + 2} hinzufügen`} hint="Nur Word (.docx), freiwillig" accept=".docx" />
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

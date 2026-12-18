@@ -91,13 +91,13 @@ export function checkTemplate(paras: TemplatePara[], opts: { pages: number | nul
     out.push({ level: 'warnung', text: 'An einem Brieftext-Absatz hängt ein Bild oder Objekt (z. B. die Unterschrift). Es bleibt erhalten, kann aber mit dem neuen Text verrutschen. Am sichersten steht die Unterschrift in einem eigenen Absatz unter der Grußformel.' });
   }
   if (opts.pages !== null && opts.pages > 1) {
-    out.push({ level: 'warnung', text: `Deine Vorlage hat ${opts.pages} Seiten. Anschreiben sollten auf eine Seite passen; wir kürzen den Text, wenn nötig.` });
+    out.push({ level: 'warnung', text: `Dein Anschreiben 1 hat ${opts.pages} Seiten. Anschreiben sollten auf eine Seite passen; wir kürzen den Text, wenn nötig.` });
   }
   if (!has('datum')) out.push({ level: 'hinweis', text: 'Kein Datum gefunden. Das Datum wird dann nicht aktualisiert.' });
   if (!has('betreff')) out.push({ level: 'hinweis', text: 'Keine Betreffzeile gefunden. Es wird kein Betreff eingesetzt.' });
   if (!has('anrede')) out.push({ level: 'hinweis', text: 'Keine Anrede gefunden. Es wird keine Anrede eingesetzt.' });
   if (!has('empfaenger_firma')) out.push({ level: 'hinweis', text: 'Kein Empfänger (Firma) gefunden. Die Anschrift der Firma wird nicht eingesetzt.' });
-  if (!closingText(paras)) out.push({ level: 'hinweis', text: 'Keine Grußformel erkannt (z. B. „Mit freundlichen Grüßen“). Bitte prüfe das Ende deiner Vorlage.' });
+  if (!closingText(paras)) out.push({ level: 'hinweis', text: 'Keine Grußformel erkannt (z. B. „Mit freundlichen Grüßen“). Bitte prüfe das Ende von Anschreiben 1.' });
   const fonts = checkFonts(opts.fonts);
   if (fonts.missing.length) {
     out.push({ level: 'hinweis', text: `Die Schrift ${fonts.missing.join(', ')} ist auf unserem PDF-Server nicht vorhanden. Das PDF kann daher leicht abweichen; die Word-Datei bleibt exakt.` });

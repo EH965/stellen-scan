@@ -133,7 +133,7 @@ export function ApplicationPanel({ app, problem, busy, send }: { app: AppView | 
     <div className="space-y-5">
       {app?.status !== 'done' && <Progress app={app} />}
       {problem && <ProblemBox problem={problem} />}
-      {app?.status === 'failed' && app.error && <ProblemBox problem={{ error: app.error, link: /Vorlage|Unterlagen|Lebenslauf/.test(app.error) ? '/dashboard/konto#vorlage' : null }} />}
+      {app?.status === 'failed' && app.error && <ProblemBox problem={{ error: app.error, link: /Anschreiben 1|Vorlage|Unterlagen|Lebenslauf/.test(app.error) ? '/dashboard/konto#vorlage' : null }} />}
       {app?.needs === 'beschreibung' && <DescriptionForm app={app} busy={busy} onSubmit={(t) => send({ beschreibung: t })} />}
       {app?.needs === 'firmendaten' && <CompanyForm app={app} busy={busy} onSubmit={send} />}
       {app?.status === 'done' && <Result app={app} />}

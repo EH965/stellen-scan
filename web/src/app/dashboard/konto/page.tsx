@@ -12,7 +12,7 @@ import type { SearchProfile, Subscription } from '@/lib/types';
 import { FileCard, Section, type Doc } from '@/components/dashboard/AccountParts';
 import { BUCKET, MAX_LETTERS, displayName, type DocKind } from './docs';
 import { enabledFor } from '@/lib/bewerben/config';
-import TemplateSection from '@/components/bewerben/TemplateSection';
+import ApplicationDocs from '@/components/bewerben/ApplicationDocs';
 
 export const metadata: Metadata = { title: 'Konto' };
 
@@ -56,6 +56,7 @@ export default async function AccountPage() {
   const since = new Date(user.created_at).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   const cv = cvs[0];
   const freeSlots = Math.max(0, MAX_LETTERS - letters.length);
+  const bewerben = enabledFor(user.id);
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -84,33 +85,33 @@ export default async function AccountPage() {
       <div className="divide-y divide-line">
         <Section
           id="unterlagen"
-          title="Unterlagen"
-          text={<>Dein Lebenslauf und bis zu {MAX_LETTERS} Anschreiben, die du schon geschrieben hast. Nur du siehst sie. <Link href="/datenschutz#konto" className="underline underline-offset-2 hover:text-ink">Datenschutz</Link></>}
+          title={bewerben ? 'Bewerbungsunterlagen' : 'Unterlagen'}
+          text={bewerben
+            ? <>Dein Lebenslauf und bis zu {MAX_LETTERS} Anschreiben. Daraus schreibt die KI neue Anschreiben in deinem Stil und Layout. Nur du siehst sie. <Link href="/datenschutz#konto" className="underline underline-offset-2 hover:text-ink">Datenschutz</Link></>
+            : <>Dein Lebenslauf und bis zu {MAX_LETTERS} Anschreiben, die du schon geschrieben hast. Nur du siehst sie. <Link href="/datenschutz#konto" className="underline underline-offset-2 hover:text-ink">Datenschutz</Link></>}
         >
-          <h3 className="mb-3 text-sm font-semibold">Lebenslauf</h3>
-          {cv ? (
-            <FileCard doc={cv} extra={<DocumentUpload kind="lebenslauf" variant="link" title="Ersetzen" accept=".pdf,.docx,.doc" />} />
-          ) : (
-            <DocumentUpload kind="lebenslauf" title="Lebenslauf hierher ziehen oder auswählen" hint="PDF oder Word, bis 5 MB" accept=".pdf,.docx,.doc" />
-          )}
-
-          <h3 className="mb-3 mt-8 flex items-baseline justify-between text-sm font-semibold">
-            Anschreiben
-            <span className="font-normal text-ink-subtle">{letters.length} von {MAX_LETTERS}</span>
-          </h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {letters.map((d) => <FileCard key={d.path} doc={d} />)}
-            {freeSlots > 0 && (
-              <DocumentUpload kind="anschreiben" variant="tile" title="Anschreiben hinzufügen" hint="PDF, Word oder Text" accept=".pdf,.docx,.doc,.txt" />
+          {bewerben ? <ApplicationDocs userId={user.id} cv={cv} letters={letters} /> : (
+          <>
+            <h3 className="mb-3 text-sm font-semibold">Lebenslauf</h3>
+            {cv ? (
+              <FileCard doc={cv} extra={<DocumentUpload kind="lebenslauf" variant="link" title="Ersetzen" accept=".pdf,.docx,.doc" />} />
+            ) : (
+              <DocumentUpload kind="lebenslauf" title="Lebenslauf hierher ziehen oder auswählen" hint="PDF oder Word, bis 5 MB" accept=".pdf,.docx,.doc" />
             )}
-          </div>
-        </Section>
 
-        {enabledFor(user.id) && (
-          <Section id="vorlage" title="Layout-Vorlage" text="Dein Anschreiben als Word-Datei. Daraus entstehen deine Anschreiben mit KI, im exakt gleichen Layout.">
-            <TemplateSection userId={user.id} />
-          </Section>
-        )}
+            <h3 className="mb-3 mt-8 flex items-baseline justify-between text-sm font-semibold">
+              Anschreiben
+              <span className="font-normal text-ink-subtle">{letters.length} von {MAX_LETTERS}</span>
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {letters.map((d) => <FileCard key={d.path} doc={d} />)}
+              {freeSlots > 0 && (
+                <DocumentUpload kind="anschreiben" variant="tile" title="Anschreiben hinzufügen" hint="PDF, Word oder Text" accept=".pdf,.docx,.doc,.txt" />
+              )}
+            </div>
+          </>
+          )}
+        </Section>
 
         <Section id="daten" title="Kontodaten" text={<>Name, Ort und Berufe änderst du im <Link href="/dashboard/profil" className="underline underline-offset-2 hover:text-ink">Suchprofil</Link>.</>}>
           <dl className="divide-y divide-line rounded-lg border border-line bg-surface-raised px-5 text-sm">

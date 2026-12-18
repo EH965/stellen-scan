@@ -64,8 +64,8 @@ export async function analyze(bytes: Uint8Array): Promise<{ paragraphs: Template
     throw new UserError('Die Datei ließ sich nicht als Word-Dokument öffnen. Bitte speichere sie in Word als .docx.');
   }
   const paras = docx.paragraphs();
-  if (!paras.some((p) => p.text.trim())) throw new UserError('In der Vorlage steht kein Text.');
-  if (paras.length > MAX_PARAS) throw new UserError('Die Vorlage ist sehr lang. Bitte lade ein einseitiges Anschreiben hoch.');
+  if (!paras.some((p) => p.text.trim())) throw new UserError('In dem Anschreiben steht kein Text.');
+  if (paras.length > MAX_PARAS) throw new UserError('Das Dokument ist sehr lang. Bitte lade ein einseitiges Anschreiben hoch.');
   const roles: Record<string, Role> = {};
   const fixed = fixedRoles(paras);
   const open = paras.filter((p) => !fixed[p.id]);
@@ -80,14 +80,14 @@ export async function analyze(bytes: Uint8Array): Promise<{ paragraphs: Template
 
 function withBudgetCheck(checks: Check[], budget: number): Check[] {
   if (budget > 0 && budget < 500) {
-    return [...checks, { level: 'hinweis', text: `Der Brieftext deiner Vorlage ist mit ${budget} Zeichen sehr kurz. Das neue Anschreiben wird genauso kurz.` }];
+    return [...checks, { level: 'hinweis', text: `Der Brieftext von Anschreiben 1 ist mit ${budget} Zeichen sehr kurz. Das neue Anschreiben wird genauso kurz.` }];
   }
   return checks;
 }
 
 export async function uploadTemplate(service: SupabaseClient, userId: string, file: File): Promise<TemplateView> {
   const ext = file.name.toLowerCase().split('.').pop();
-  if (ext !== 'docx') throw new UserError('Bitte lade die Vorlage als Word-Datei (.docx) hoch. Damit dein Layout exakt erhalten bleibt, brauchen wir die Word-Datei.');
+  if (ext !== 'docx') throw new UserError('Bitte lade Anschreiben 1 als Word-Datei (.docx) hoch. Damit dein Layout exakt erhalten bleibt, brauchen wir die Word-Datei.');
   if (file.size === 0 || file.size > MAX_BYTES) throw new UserError('Die Datei ist leer oder größer als 5 MB.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (String.fromCharCode(...bytes.slice(0, 4)) !== 'PK\u0003\u0004') throw new UserError('Die Datei ist keine gültige Word-Datei (.docx).');
@@ -106,10 +106,10 @@ export async function uploadTemplate(service: SupabaseClient, userId: string, fi
   await service.from('application_docs').delete().eq('user_id', userId).eq('kind', 'vorlage');
   const { data, error: insErr } = await service
     .from('application_docs')
-    .insert({ user_id: userId, kind: 'vorlage', path, template: a.paragraphs, checks: a.checks, budget_chars: a.budget })
+    .insert({ user_id: userId, kind: 'vorlage', path, text: a.paragraphs.map((p) => p.text.trim()).filter(Boolean).join('\n'), template: a.paragraphs, checks: a.checks, budget_chars: a.budget })
     .select('*')
     .single();
-  if (insErr || !data) throw new UserError('Die Vorlage ließ sich nicht speichern.', null, 500);
+  if (insErr || !data) throw new UserError('Das Anschreiben ließ sich nicht speichern.', null, 500);
   logStep(String(data.id), 'vorlage', { ms: Date.now() - t0, absaetze: a.paragraphs.length, seiten: a.pages, tokens: `${a.usage.in}/${a.usage.out}` });
   return templateView(data as DocRow);
 }
@@ -117,7 +117,7 @@ export async function uploadTemplate(service: SupabaseClient, userId: string, fi
 /** Zuordnung bestätigen oder korrigieren. Nur Rollen ändern sich; Text und IDs kommen aus der gespeicherten Analyse. */
 export async function confirmTemplate(service: SupabaseClient, userId: string, roles: Record<string, string>): Promise<TemplateView> {
   const { data: row } = await service.from('application_docs').select('*').eq('user_id', userId).eq('kind', 'vorlage').maybeSingle();
-  if (!row) throw new UserError('Keine Vorlage gefunden.', null, 404);
+  if (!row) throw new UserError('Anschreiben 1 nicht gefunden.', null, 404);
   const paragraphs = ((row.template ?? []) as TemplatePara[]).map((p) => {
     const r = roles[p.id];
     return (ROLES as readonly string[]).includes(r) ? { ...p, role: r as Role } : p;

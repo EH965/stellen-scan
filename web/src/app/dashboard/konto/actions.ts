@@ -7,7 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { getStripe } from '@/lib/stripe';
 import { ACTIVE_STATUSES } from '@/lib/plans';
 import { BUCKET, DOC_KINDS, MAX_BYTES, MAX_LETTERS, type DocKind } from './docs';
-import { featureOn } from '@/lib/bewerben/config';
+import { enabledFor, featureOn } from '@/lib/bewerben/config';
 import { removeFolder, syncDocTexts } from '@/lib/bewerben/store';
 
 /** Mit KI bewerben: Text der Unterlagen auslesen bzw. Zeilen gelöschter Dateien entfernen. Darf nie den Upload stören. */
@@ -66,13 +66,20 @@ export async function uploadDocument(_prev: FormState, formData: FormData): Prom
   if (!MIME[ext] || (kind === 'lebenslauf' && ext === 'txt')) {
     return { error: kind === 'lebenslauf' ? 'Bitte lade den Lebenslauf als PDF oder Word-Datei hoch.' : 'Bitte lade PDF, Word oder Text hoch.' };
   }
+  // Mit KI bewerben: Anschreiben 1 ist die Layout-Vorlage (eigener Upload), hier kommen Anschreiben 2 und 3 – nur Word
+  const bewerben = enabledFor(user.id);
+  const merged = kind === 'anschreiben' && bewerben;
+  if (merged && ext !== 'docx') return { error: 'Bitte lade Anschreiben als Word-Datei (.docx) hoch.' };
+  // Alte .doc-Dateien kann die KI nicht lesen
+  if (bewerben && kind === 'lebenslauf' && ext === 'doc') return { error: 'Bitte lade den Lebenslauf als PDF oder Word-Datei (.docx) hoch.' };
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!looksValid(bytes, file.name)) return { error: 'Die Datei passt nicht zu ihrer Endung. Bitte prüfe sie.' };
 
   const store = createServiceClient().storage.from(BUCKET);
   const folder = `${user.id}/${kind}`;
   const { data: existing } = await store.list(folder, { limit: 100 });
-  if (kind === 'anschreiben' && (existing?.length ?? 0) >= MAX_LETTERS) {
+  const maxLetters = merged ? MAX_LETTERS - 1 : MAX_LETTERS;
+  if (kind === 'anschreiben' && (existing?.length ?? 0) >= maxLetters) {
     return { error: `Höchstens ${MAX_LETTERS} Anschreiben. Lösche erst ein älteres.` };
   }
   const path = `${folder}/${Date.now()}-${safeName(file.name)}`;

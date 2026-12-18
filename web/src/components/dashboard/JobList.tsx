@@ -42,12 +42,15 @@ export default function JobList({ items, empty, locked = 0, apply = null }: { it
               </a>
               <p className="mt-0.5 text-sm text-ink-muted">{p.company}</p>
               {p.location && <p className="mt-0.5 flex items-center gap-1 text-sm text-ink-subtle"><MapPin className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />{p.location}</p>}
+              {/* Handy: Button unter der Stelle, damit der Titel Platz behält */}
+              {apply && <div className="mt-3 sm:hidden"><ApplyButton postingUrl={item.posting_url} existingId={apply[item.posting_url]} title={p.title} company={p.company} /></div>}
             </div>
             <div className="flex flex-shrink-0 flex-col items-end gap-2">
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 {isNew && <span className="badge badge-new">Neu</span>}
                 {border && <span className="badge badge-warning">Grenzfall Ort</span>}
                 {p.gone_at && <span className="badge badge-warning">Nicht mehr ausgeschrieben</span>}
+                {apply && <ApplyButton postingUrl={item.posting_url} existingId={apply[item.posting_url]} title={p.title} company={p.company} className="hidden sm:inline-flex" />}
               </div>
               {p.posted_date && <span className="text-xs text-ink-subtle">veröffentlicht am {new Date(p.posted_date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}</span>}
               <div className="flex gap-1">
@@ -59,7 +62,6 @@ export default function JobList({ items, empty, locked = 0, apply = null }: { it
                   {item.status === 'ausgeblendet' ? <Action url={item.posting_url} status="gesehen" label="Wieder einblenden" icon={RotateCcw} /> : <Action url={item.posting_url} status="ausgeblendet" label="Ausblenden" icon={EyeOff} />}
                 </span>
               </div>
-              {apply && <ApplyButton postingUrl={item.posting_url} existingId={apply[item.posting_url]} title={p.title} company={p.company} />}
             </div>
           </li>
         );
