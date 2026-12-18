@@ -37,9 +37,9 @@ export function ApplicationDocsView({ ok, plan, template, cv, letters }: { ok: b
         <span className="font-normal text-ink-subtle">{Math.min(count, MAX)} von {MAX}</span>
       </h3>
       <p className="mb-4 text-sm text-ink-muted">
-        Bis zu drei Anschreiben, die du schon geschrieben hast, jeweils als Word-Datei (.docx). Anschreiben 1 bestimmt das Layout deiner neuen
-        Anschreiben: Wir tauschen nur Datum, Empfänger, Betreff, Anrede und Brieftext aus. Am besten lädst du ein deutsches und ein englisches
-        Anschreiben hoch, denn die KI schreibt in der Sprache der Stellenanzeige. Jedes weitere Anschreiben zeigt ihr deinen Schreibstil und mehr über dich.
+        Lade bis zu drei Anschreiben, jeweils als Word-Datei (.docx) hoch. Das erste Anschreiben bestimmt das Layout deiner neuen Anschreiben:
+        Wir passen Datum, Empfänger, Betreff, Anrede und Inhalt automatisch an. Lade am besten ein deutsches und ein englisches Anschreiben hoch.
+        Die KI schreibt in der Sprache der Stellenanzeige. Weitere Anschreiben geben der KI Informationen über deinen Schreibstil und persönliche Informationen.
       </p>
 
       <div id="vorlage" className="scroll-mt-24">
