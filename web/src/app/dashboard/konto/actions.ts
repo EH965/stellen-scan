@@ -7,6 +7,18 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { getStripe } from '@/lib/stripe';
 import { ACTIVE_STATUSES } from '@/lib/plans';
 import { BUCKET, DOC_KINDS, MAX_BYTES, MAX_LETTERS, type DocKind } from './docs';
+import { featureOn } from '@/lib/bewerben/config';
+import { removeFolder, syncDocTexts } from '@/lib/bewerben/store';
+
+/** Mit KI bewerben: Text der Unterlagen auslesen bzw. Zeilen gelöschter Dateien entfernen. Darf nie den Upload stören. */
+async function syncTexts(userId: string) {
+  if (!featureOn()) return;
+  try {
+    await syncDocTexts(createServiceClient(), userId);
+  } catch {
+    // wird vor dem nächsten Anschreiben erneut versucht
+  }
+}
 
 export type FormState = { error?: string; ok?: string };
 
@@ -68,6 +80,7 @@ export async function uploadDocument(_prev: FormState, formData: FormData): Prom
   if (error) return { error: 'Das Hochladen hat nicht geklappt. Bitte noch einmal versuchen.' };
   // Es gibt nur einen Lebenslauf: der neue ersetzt den alten
   if (kind === 'lebenslauf' && existing?.length) await store.remove(existing.map((f) => `${folder}/${f.name}`));
+  await syncTexts(user.id);
 
   revalidatePath('/dashboard/konto');
   return { ok: kind === 'lebenslauf' ? 'Lebenslauf gespeichert.' : 'Anschreiben gespeichert.' };
@@ -79,6 +92,7 @@ export async function deleteDocument(formData: FormData) {
   // Nur eigene Dateien: der Pfad muss im Ordner des Nutzers liegen
   if (!DOC_KINDS.some((k) => path.startsWith(`${user.id}/${k}/`)) || path.includes('..')) return;
   await createServiceClient().storage.from(BUCKET).remove([path]);
+  await syncTexts(user.id);
   revalidatePath('/dashboard/konto');
 }
 
@@ -107,6 +121,9 @@ export async function deleteAccount(_prev: FormState, formData: FormData): Promi
     const { data: files } = await store.list(`${user.id}/${kind}`, { limit: 100 });
     if (files?.length) await store.remove(files.map((f) => `${user.id}/${kind}/${f.name}`));
   }
+  // Mit KI bewerben: Layout-Vorlage und erzeugte Anschreiben (Tabellen dazu hängen am Konto und gehen mit)
+  await removeFolder(service, `${user.id}/vorlage`);
+  await removeFolder(service, `${user.id}/bewerbungen`);
 
   // Konto löschen; Suchprofil, Firmenliste, Treffer, Scans und Abo-Eintrag hängen daran und werden mitgelöscht
   const { error } = await service.auth.admin.deleteUser(user.id);

@@ -14,6 +14,9 @@ import MonitorCta from '@/components/dashboard/MonitorCta';
 import MonitorActive from '@/components/dashboard/MonitorActive';
 import CompanySummary from '@/components/dashboard/CompanySummary';
 import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
+import { enabledFor } from '@/lib/bewerben/config';
+import { doneByPosting } from '@/lib/bewerben/jobs';
+import { createServiceClient } from '@/lib/supabase/service';
 import { dateTime } from '@/lib/format';
 import { COMPANY_SELECT, POSTING_SELECT, POSTING_SELECT_INNER, type CompanyRow, type Scan, type SearchProfile, type Subscription, type UserPosting } from '@/lib/types';
 
@@ -84,6 +87,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true).in('careers_status', ['missing', 'error']),
     supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),
   ]);
+  // Mit KI bewerben (nur bei eingeschaltetem Schalter): je Stelle ein schon erstelltes Anschreiben
+  const apply = enabledFor(user.id) ? await doneByPosting(createServiceClient(), user.id).catch(() => ({})) : null;
   // Ohne Abo gesperrte Stellen und Firmen: die Datenbank zählt sie, liefert sie aber nicht aus
   const lockedJobs = Number(locked?.postings ?? 0);
   const lockedEmployers = Number(locked?.employers ?? 0);
@@ -170,6 +175,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           {filterBar}
           <JobList
             items={items}
+            apply={apply}
             locked={filter === 'alle' || filter === 'neu' ? lockedJobs : 0}
             empty={
               scan && scan.status !== 'done'

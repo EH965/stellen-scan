@@ -11,6 +11,8 @@ import DeleteAccount from '@/components/dashboard/DeleteAccount';
 import type { SearchProfile, Subscription } from '@/lib/types';
 import { FileCard, Section, type Doc } from '@/components/dashboard/AccountParts';
 import { BUCKET, MAX_LETTERS, displayName, type DocKind } from './docs';
+import { enabledFor } from '@/lib/bewerben/config';
+import TemplateSection from '@/components/bewerben/TemplateSection';
 
 export const metadata: Metadata = { title: 'Konto' };
 
@@ -103,6 +105,12 @@ export default async function AccountPage() {
             )}
           </div>
         </Section>
+
+        {enabledFor(user.id) && (
+          <Section id="vorlage" title="Layout-Vorlage" text="Dein Anschreiben als Word-Datei. Daraus entstehen deine Anschreiben mit KI, im exakt gleichen Layout.">
+            <TemplateSection userId={user.id} />
+          </Section>
+        )}
 
         <Section id="daten" title="Kontodaten" text={<>Name, Ort und Berufe änderst du im <Link href="/dashboard/profil" className="underline underline-offset-2 hover:text-ink">Suchprofil</Link>.</>}>
           <dl className="divide-y divide-line rounded-lg border border-line bg-surface-raised px-5 text-sm">

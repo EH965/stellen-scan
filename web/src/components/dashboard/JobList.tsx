@@ -3,6 +3,7 @@ import { setPostingStatus } from '@/app/actions';
 import { NEW_DAYS, daysSince } from '@/lib/format';
 import CompanyLogo from './CompanyLogo';
 import LockedTeaser from './LockedTeaser';
+import ApplyButton from '@/components/bewerben/ApplyButton';
 import type { UserPosting } from '@/lib/types';
 
 function Action({ url, status, label, icon: Icon, active = false }: { url: string; status: string; label: string; icon: typeof Bookmark; active?: boolean }) {
@@ -18,7 +19,8 @@ function Action({ url, status, label, icon: Icon, active = false }: { url: strin
   );
 }
 
-export default function JobList({ items, empty, locked = 0 }: { items: UserPosting[]; empty: React.ReactNode; locked?: number }) {
+/** apply: nur bei eingeschaltetem "Mit KI bewerben" gesetzt (Stelle -> vorhandenes Anschreiben). */
+export default function JobList({ items, empty, locked = 0, apply = null }: { items: UserPosting[]; empty: React.ReactNode; locked?: number; apply?: Record<string, string> | null }) {
   if (!items.length && !locked) return <div className="rounded-lg border border-line bg-surface-raised px-6 py-12 text-center text-ink-muted">{empty}</div>;
   return (
     <>
@@ -57,6 +59,7 @@ export default function JobList({ items, empty, locked = 0 }: { items: UserPosti
                   {item.status === 'ausgeblendet' ? <Action url={item.posting_url} status="gesehen" label="Wieder einblenden" icon={RotateCcw} /> : <Action url={item.posting_url} status="ausgeblendet" label="Ausblenden" icon={EyeOff} />}
                 </span>
               </div>
+              {apply && <ApplyButton postingUrl={item.posting_url} existingId={apply[item.posting_url]} title={p.title} company={p.company} />}
             </div>
           </li>
         );
