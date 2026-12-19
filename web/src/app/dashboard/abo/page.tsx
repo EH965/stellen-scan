@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { VAT_NOTE } from '@/lib/legal';
 import { dateTime } from '@/lib/format';
 import ScanField from '@/components/dashboard/ScanField';
+import { setMails } from './actions';
 
 export const metadata: Metadata = { title: 'Abo & Zahlung' };
 
@@ -17,6 +18,8 @@ const MESSAGES: Record<string, { tone: 'positive' | 'info' | 'danger'; title: st
   cancelled: { tone: 'info', title: 'Zahlung abgebrochen', text: 'Es wurde nichts berechnet.' },
   changed: { tone: 'positive', title: 'Abo gewechselt', text: 'Die Änderung gilt ab der nächsten Prüfung.' },
   consent: { tone: 'danger', title: 'Bitte bestätige die Hinweise', text: 'Setz das Häkchen zum Widerrufsrecht, damit wir mit dem Abo gleich starten können.' },
+  'mails-aus': { tone: 'info', title: 'Mails abbestellt', text: 'Du bekommst keine Mails mit neuen Stellen mehr. Ohne Abo suchen wir dann auch nicht weiter.' },
+  'mails-an': { tone: 'positive', title: 'Mails wieder eingeschaltet' },
   error: { tone: 'danger', title: 'Das hat nicht geklappt', text: 'Bitte versuche es noch einmal. Wenn es wieder scheitert, melde dich bei uns.' },
 };
 
@@ -28,7 +31,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
   if (!user) redirect('/login');
   const [{ data: sub }, { data: profile }] = await Promise.all([
     supabase.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle<Subscription>(),
-    supabase.from('search_profiles').select('next_scan_at').eq('user_id', user.id).maybeSingle<{ next_scan_at: string | null }>(),
+    supabase.from('search_profiles').select('next_scan_at, mail_off').eq('user_id', user.id).maybeSingle<{ next_scan_at: string | null; mail_off: boolean }>(),
   ]);
   const active = Boolean(sub && ACTIVE_STATUSES.includes(sub.status));
   const current = active ? planFor(sub!.frequency) : undefined;
@@ -51,7 +54,11 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
           <div className="relative sm:max-w-[60%]">
             <p className="text-sm font-semibold text-silver">{current ? 'Dein Abo' : 'Dein Plan'}</p>
             <p className="mt-2 text-3xl font-bold text-ink-inverse sm:text-4xl">{shown.name}</p>
-            <p className="mt-2 text-ink-inverse-muted">{shown.schedule} prüfen wir deine Firmen und schicken dir neue Stellen.</p>
+            <p className="mt-2 text-ink-inverse-muted">
+              {profile?.mail_off
+                ? 'Die Mails hast du abbestellt.'
+                : `${shown.schedule} prüfen wir deine Firmen und schicken dir neue Stellen.`}
+            </p>
             <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4 text-sm">
               <div>
                 <dt className="text-ink-inverse-muted">Nächste Prüfung</dt>
@@ -117,6 +124,16 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
           {sub?.stripe_customer_id && (
             <form action="/api/portal" method="post" className="mt-6">
               <button type="submit" className="btn btn-md btn-secondary w-full">Zahlungsart und Rechnungen</button>
+            </form>
+          )}
+          {profile && (
+            <form action={setMails} className="mt-6 border-t border-line pt-5">
+              <h2 className="text-lg font-bold">Mails</h2>
+              <p className="mt-2 text-sm text-ink-muted">
+                {profile.mail_off ? 'Abbestellt: Du bekommst keine Mails mit neuen Stellen.' : 'Neue, passende Stellen schicken wir dir per Mail, nur wenn es Neues gibt.'}
+              </p>
+              {!profile.mail_off && <input type="hidden" name="aus" value="1" />}
+              <button type="submit" className="btn btn-md btn-secondary mt-4 w-full">{profile.mail_off ? 'Mails wieder einschalten' : 'Mails abbestellen'}</button>
             </form>
           )}
           {active && <p className="mt-4 text-sm"><Link href="/kuendigen" className="text-ink-muted underline underline-offset-4 hover:text-ink">Abo kündigen</Link></p>}

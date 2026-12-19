@@ -3,6 +3,7 @@ import Link from 'next/link';
 import LegalPage, { Field, Gap, Section } from '@/components/LegalPage';
 import { LEGAL, VAT_NOTE } from '@/lib/legal';
 import { PLANS } from '@/lib/plans';
+import { lettersPublic } from '@/lib/bewerben/config';
 
 export const metadata: Metadata = {
   title: 'AGB und Widerrufsbelehrung',
@@ -63,9 +64,25 @@ export default function AgbPage() {
         </p>
         <ul>
           <li><strong>Startscan:</strong> Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch und zeigen alle Ergebnisse im Dashboard.</li>
-          <li><strong>Kostenlos:</strong> Danach prüfen wir die Firmen einmal pro Woche und schicken freitags neue passende Stellen per E-Mail. Dafür ist kein Abo nötig. Du kannst die Mails jederzeit abbestellen, indem du dein Konto löschst.</li>
+          <li><strong>Kostenlos:</strong> Danach prüfen wir die Firmen einmal pro Woche und schicken freitags neue passende Stellen per E-Mail. Dafür ist kein Abo nötig. Du kannst die Mails jederzeit abbestellen, über den Link in jeder Mail oder im Dashboard unter „Abo“.</li>
           <li><strong>Abo:</strong> Wir prüfen die Karriereseiten der ausgewählten Firmen häufiger, in der gewählten Frequenz, und schicken neue passende Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.</li>
+          {lettersPublic() && (
+            <li>
+              <strong>KI-Anschreiben:</strong> Im Abo kannst du zu einer gefundenen Stelle mit „Mit KI bewerben“ den Entwurf eines Anschreibens erstellen
+              lassen, im Layout deines hochgeladenen Anschreibens, als Word-Datei. Je Kalendermonat sind{' '}
+              {PLANS.filter((p) => p.letters > 0).map((p) => `im Abo „${p.name}“ ${p.letters}`).join(' und ')} Anschreiben enthalten; nicht genutzte
+              Anschreiben verfallen am Monatsende.
+            </li>
+          )}
         </ul>
+        {lettersPublic() && (
+          <p>
+            Die Anschreiben entstehen automatisch mithilfe von KI aus deinem Lebenslauf, deinen hochgeladenen Anschreiben und dem Text der Stellenanzeige.
+            Sie sind Entwürfe und können Fehler enthalten. Bitte prüfe jeden Entwurf vor dem Versand, besonders Angaben zu deiner Person, zur Firma, zur
+            Anschrift und zur Anrede, und passe ihn bei Bedarf an. Für den Inhalt deiner Bewerbung bist du selbst verantwortlich. Lade nur Unterlagen hoch,
+            die du verwenden darfst. Wir schulden keinen bestimmten Wortlaut und keinen Bewerbungserfolg.
+          </p>
+        )}
         <p>
           Wir bemühen uns um vollständige und passende Ergebnisse, schulden aber keinen bestimmten Erfolg: Wir können nicht garantieren, dass jede offene
           Stelle gefunden wird, dass Angaben der Arbeitgeber richtig und aktuell sind oder dass eine Bewerbung erfolgreich ist. Die Einordnung von Stellen

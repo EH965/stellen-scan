@@ -71,10 +71,12 @@ from db import DB, _send, norm_title  # noqa: E402
 import sources  # noqa: E402
 from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect, fetch_company,  # noqa: E402
                      fetch_company_isolated, fetch_text)
-from mail import mail_html  # noqa: E402
+from mail import SITE, mail_html  # noqa: E402
 
 SITE = os.environ.get("SITE_URL", "https://stellen-scan.site").rstrip("/")
 MAIL_FROM = os.environ.get("SAAS_MAIL_FROM", "Stellen-Scan <scan@stellen-scan.site>")
+MAIL_MAX = 15  # so viele Stellen stehen höchstens in einer regelmäßigen Mail, der Rest im Dashboard
+SCHEDULE_TEXT = {"daily": "montags bis freitags", "every3": "dienstags und freitags", "weekly": "freitags"}
 SCAN_HOUR = 18            # Prüfungen um 18 Uhr deutscher Zeit
 SCAN_DAYS = {"daily": {0, 1, 2, 3, 4},   # unter der Woche
              "every3": {1, 4},           # zweimal pro Woche: dienstags und freitags (Schlüssel aus alter Zeit)
@@ -1181,7 +1183,13 @@ def mask_mail(addr: str) -> str:
     return f"{user[:1]}***@{dom}" if dom else "***"
 
 
-def send_mail(to: str, subject: str, body: str):
+def unsubscribe_url(profile: dict) -> str | None:
+    """Link zum Abbestellen ohne Anmeldung (zufälliges Kennwort je Profil, Spalte unsubscribe_token)."""
+    token = profile.get("unsubscribe_token")
+    return f"{SITE}/abbestellen?t={token}" if token else None
+
+
+def send_mail(to: str, subject: str, body: str, unsubscribe: str | None = None):
     if DRY:
         out = Path("out")
         out.mkdir(exist_ok=True)
@@ -1192,8 +1200,12 @@ def send_mail(to: str, subject: str, body: str):
     if not key:
         print("  Kein RESEND_API_KEY, Mail nicht gesendet.")
         return
+    msg = {"from": MAIL_FROM, "to": [to], "subject": subject, "html": body}
+    if unsubscribe:  # Abbestellen direkt im Postfach (Gmail, Apple Mail): Ein-Klick nach RFC 8058
+        msg["headers"] = {"List-Unsubscribe": f"<{unsubscribe.replace('/abbestellen?', '/api/abbestellen?')}>",
+                          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
     r = requests.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {key}"},
-                      json={"from": MAIL_FROM, "to": [to], "subject": subject, "html": body}, timeout=60)
+                      json=msg, timeout=60)
     print(f"  Mail an {mask_mail(to)}: {r.status_code}")
     if not r.ok:
         print(f"  Mail-Fehler: {r.text[:200]}")
@@ -2145,14 +2157,17 @@ def start_scan(d: DB, scan: dict):
         n_ok = n_read
         shown = FREE_JOBS if free and LOCK_FREE else 20
         top = hits[:shown]
-        subject = f"Dein Stellenscan: {plural(len(mine), 'Firma', 'Firmen')}, {plural(len(hits), 'passende Stelle', 'passende Stellen')}"
+        subject = f"Dein Startscan: {plural(len(hits), 'passende Stelle', 'passende Stellen')}"
+        preheader = (f"{plural(len(mine), 'Firma', 'Firmen')} in deiner Region gefunden, "
+                     f"bei {n_ok} die Karriereseite gelesen.")
         intro = (f"Im Umkreis von {radius} km um {profile['location']} haben wir {plural(len(mine), 'Firma', 'Firmen')} "
                  f"gefunden und bei {n_ok} die Karriereseite gelesen. "
-                 f"{plural(len(hits), 'Stelle passt', 'Stellen passen')} gerade zu deinem Profil"
-                 f"{f', hier die ersten {shown}' if len(hits) > shown else ''}."
+                 f"{plural(len(hits), 'Stelle passt', 'Stellen passen')} gerade zu deinem Profil."
                  + (" Weitere Firmen in deiner Region prüfen wir im Hintergrund; neue passende Stellen dort schicken "
                     "wir dir mit der nächsten Mail." if later else ""))
-        footer = "Du bekommst diese Mail, weil du einen Startscan bei Stellen-Scan gemacht hast."
+        freq = SCHEDULE_TEXT.get(FREE_FREQUENCY if free else profile.get("frequency"), "regelmäßig")
+        footer = (f"Du bekommst diese Mail, weil du einen Startscan bei Stellen-Scan gemacht hast. Ab jetzt prüfen wir "
+                  f"deine Firmen {freq} und schreiben dir nur, wenn es neue passende Stellen gibt.")
         if free and not LOCK_FREE:
             upsell = ("Öfter als einmal pro Woche?",
                       f"Kostenlos prüfen wir deine {len(mine)} Firmen jede Woche und schicken dir freitags neue, passende "
@@ -2165,12 +2180,15 @@ def start_scan(d: DB, scan: dict):
             upsell = ("Ab jetzt nichts mehr verpassen",
                       f"Wir prüfen deine {len(mine)} Firmen regelmäßig und schicken dir nur neue, passende Stellen. "
                       "Oft bevor sie in den Jobportalen stehen.", "/dashboard/abo")
-        if email:
+        if email and not profile.get("mail_off"):
+            unsub = unsubscribe_url(profile)
             send_mail(email, subject, mail_html(
                 f"{plural(len(hits), 'passende Stelle', 'passende Stellen')} in deiner Region", intro,
                 [(j, note) for j, _sc, note in top], footer, status="Startscan fertig",
-                stats=[(len(mine), "Firmen gefunden"), (n_ok, "Karriereseiten gelesen"), (len(hits), "passen zu dir")],
-                upsell=upsell if free else None))
+                cta=(f"Alle {len(hits)} im Dashboard ansehen" if len(hits) > shown else "Im Dashboard ansehen",
+                     "/dashboard"),
+                upsell=upsell if free else None, more=max(0, len(hits) - shown), preheader=preheader,
+                unsubscribe=unsub), unsub)
         if not DRY:
             nxt = next_scan_at(FREE_FREQUENCY if free else profile.get("frequency"))
             d.patch("search_profiles", f"user_id=eq.{uid}",
@@ -2454,7 +2472,8 @@ def auth_email(d: DB, uid: str) -> str | None:
 def due_users(d: DB):
     """Fällige Profile: mit Abo (oder Freizugang) im Rhythmus des Abos, alle anderen kostenlos freitags. Der Rhythmus
     steht danach in profile["frequency"]. Fällt ein Termin ohne Abo nicht auf einen Freitag (z. B. nach dem Ende
-    eines Abos), wird er still auf den nächsten Freitag verschoben."""
+    eines Abos), wird er still auf den nächsten Freitag verschoben. Ohne Abo und mit abbestellten Mails ist niemand
+    fällig; mit Abo läuft die Suche weiter (das Dashboard füllt sich), nur ohne Mail."""
     paid = {s["user_id"]: s for s in d.get("subscriptions", "select=user_id,status,frequency,comp")
             if s.get("comp") or s["status"] in ACTIVE}
     horizon = (now() + timedelta(minutes=20)).isoformat()  # der Lauf startet um 18 Uhr, Termine liegen auf 18 Uhr
@@ -2463,8 +2482,11 @@ def due_users(d: DB):
     local_day = (now() + _berlin_offset(now())).weekday()
     for p in rows:
         s = paid.get(p["user_id"])
+        p["_paid"] = bool(s)
         if s:
             p["frequency"] = s.get("frequency") or p.get("frequency")
+        elif p.get("mail_off"):
+            continue  # ohne Abo und Mails abbestellt: Suchen hätte keinen Nutzen, kostet aber KI
         else:
             p["frequency"] = FREE_FREQUENCY
             if local_day not in SCAN_DAYS[FREE_FREQUENCY]:
@@ -3301,6 +3323,7 @@ def evening_research(d: DB, profile: dict) -> int:
 def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     uid = profile["user_id"]
     print(f"Nutzer {uid}")
+    used0 = dict(ai.USAGE)
     places = {p["ort"]: p["km"] for p in (profile.get("places") or []) if p.get("ort")}
     last = profile.get("last_scan_at")
     known = {r["posting_url"] for r in d.get("user_postings", f"select=posting_url&user_id=eq.{uid}")}
@@ -3423,23 +3446,35 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
                                       f"&status=in.(neu,gesehen)")
 
     n_emp = len(links) + len(fresh_links)
-    if hits:
+    if hits and profile.get("mail_off"):
+        print("  Mails abbestellt: keine Mail")
+    elif hits:
         email = auth_email(d, uid)
-        since = datetime.fromisoformat(last).strftime("%d.%m.") if last else "dem Start"
-        first = " ".join(hits[0][0].title.split())
-        if len(first) > 60:  # an einer Wortgrenze kürzen, nicht mitten im Wort
-            first = first[:60].rsplit(" ", 1)[0].rstrip(" ,;:-–/(") + " …"
-        subject = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')}: {first}" + \
-            (f" und {len(hits) - 1} weitere" if len(hits) > 1 else "")
-        intro = f"Aus {plural(n_emp, 'geprüften Firma', 'geprüften Firmen')} passen diese seit {since} zu deinem Profil."
-        freq = {"daily": "unter der Woche", "every3": "dienstags und freitags", "weekly": "freitags"}.get(profile["frequency"], "")
+        since = f"dem {datetime.fromisoformat(last).strftime('%d.%m.')}" if last else "deinem Startscan"
+        ranked = sorted(hits, key=lambda h: -h[1])
+        top, more = ranked[:MAIL_MAX], max(0, len(ranked) - MAIL_MAX)
+        title = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')} für dich"
+        preheader = f"Wir haben die Karriereseiten von {plural(n_emp, 'Firma', 'Firmen')} für dich geprüft."
+        intro = (f"Wir haben die Karriereseiten von {plural(n_emp, 'Firma', 'Firmen')} geprüft. "
+                 f"{'Diese Stelle ist' if len(hits) == 1 else 'Diese Stellen sind'} seit {since} neu und "
+                 f"{'passt' if len(hits) == 1 else 'passen'} zu deinem Profil.")
+        freq = SCHEDULE_TEXT.get(profile["frequency"], "regelmäßig")
+        footer = (f"Du bekommst diese Mail, weil du ein Suchprofil bei Stellen-Scan hast. Wir prüfen deine Firmen "
+                  f"{freq} und schreiben dir nur, wenn es neue passende Stellen gibt.")
+        note = None
+        if not profile.get("_paid") and not DRY and not d.get(
+                "scans", f"select=id&user_id=eq.{uid}&kind=eq.regular&limit=1"):
+            note = ("Ab jetzt jeden Freitag kostenlos neue Stellen",
+                    "Stellen-Scan prüft deine Firmen ab jetzt jede Woche und schickt dir freitags neue, passende "
+                    "Stellen, auch ohne Abo. Wenn du das nicht möchtest, kannst du die Mails unten mit einem Klick "
+                    "abbestellen.")
         if email:
-            send_mail(email, subject, mail_html(
-                f"{plural(len(hits), 'neue Stelle', 'neue Stellen')} seit {since}", intro,
-                [(j, note) for j, _sc, note in sorted(hits, key=lambda h: -h[1])],
-                f"Du bekommst diese Mail {freq}, nur wenn es Neues gibt.",
-                stats=[(n_emp, "Firmen geprüft"), (len(hits), "neu für dich")]))
-    print(f"  {len(hits)} neu gemeldet, {len(quiet)} still gespeichert")
+            unsub = unsubscribe_url(profile)
+            send_mail(email, title, mail_html(
+                title, intro, [(j, n) for j, _sc, n in top], footer,
+                cta=(f"Alle {len(hits)} im Dashboard ansehen" if more else "Im Dashboard ansehen", "/dashboard"),
+                more=more, preheader=preheader, unsubscribe=unsub, note=note), unsub)
+    print(f"  {len(hits)} neu gemeldet, {len(quiet)} still gespeichert; {ai_cost(used0)}")
 
     if not DRY:
         t = now()

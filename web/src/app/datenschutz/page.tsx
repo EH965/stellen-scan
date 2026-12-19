@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import LegalPage, { Field, Section } from '@/components/LegalPage';
 import { LEGAL } from '@/lib/legal';
+import { lettersPublic } from '@/lib/bewerben/config';
 
 export const metadata: Metadata = {
   title: 'Datenschutzerklärung',
@@ -102,9 +103,12 @@ export default function DatenschutzPage() {
         </p>
         <p>
           <strong>Unterlagen (freiwillig):</strong> Unter „Konto“ kannst du einen Lebenslauf und bis zu drei Anschreiben hochladen. Wir speichern diese
-          Dateien in einem nicht öffentlichen Speicher von Supabase in Frankfurt am Main; nur du kommst nach der Anmeldung an sie heran. Wir werten sie derzeit
-          nicht aus und geben sie nicht weiter, auch nicht an Arbeitgeber oder an OpenAI. Sollten wir sie später für eine Funktion nutzen, etwa für Entwürfe
-          von Anschreiben, beschreiben wir das vorher hier, und du entscheidest selbst, ob du die Funktion nutzt. Rechtsgrundlage ist die Erfüllung des
+          Dateien in einem nicht öffentlichen Speicher von Supabase in Frankfurt am Main; nur du kommst nach der Anmeldung an sie heran. Wir geben sie nicht an
+          Arbeitgeber weiter.{' '}
+          {lettersPublic()
+            ? 'Nur wenn du bei einer Stelle auf „Mit KI bewerben“ klickst, übermitteln wir den Text deines Lebenslaufs und deiner Anschreiben zusammen mit der Stellenanzeige an OpenAI (siehe Abschnitt 6), damit ein Entwurf entsteht. Die erstellten Anschreiben speichern wir in deinem Konto, bis du sie oder dein Konto löschst.'
+            : 'Wir werten sie derzeit nicht aus und geben sie nicht an OpenAI weiter. Sollten wir sie später für eine Funktion nutzen, etwa für Entwürfe von Anschreiben, beschreiben wir das vorher hier, und du entscheidest selbst, ob du die Funktion nutzt.'}{' '}
+          Rechtsgrundlage ist die Erfüllung des
           Nutzungsvertrags (Art. 6 Abs. 1 lit. b DSGVO). Enthalten deine Unterlagen besondere Kategorien von Daten (etwa Angaben zur Gesundheit, Religion oder
           ein Foto, aus dem solche Angaben hervorgehen), verarbeiten wir sie aufgrund deiner ausdrücklichen Einwilligung, die du mit dem Hochladen erteilst
           (Art. 9 Abs. 2 lit. a DSGVO). Du kannst die Dateien jederzeit selbst löschen.
@@ -137,7 +141,15 @@ export default function DatenschutzPage() {
           Arbeitgeber einer Branche in deiner Region recherchieren, ähnliche Jobtitel zu deinen Rollen finden, Firmen und Stellen auf Passung prüfen,
           Stellenanzeigen lesen (Arbeitsort, verlangte Berufserfahrung, kurze Beschreibung) und fehlende Karriereseiten suchen. Dabei übermitteln wir die
           Inhalte deines Suchprofils (Rollen, Ort, Umkreis, Branchen, verlangte Berufserfahrung) sowie Firmennamen, Stellentitel und den öffentlichen Text der
-          Stellenanzeigen. <strong>Deinen Namen und deine E-Mail-Adresse übermitteln wir nicht.</strong>
+          Stellenanzeigen.{' '}
+          {lettersPublic() ? (
+            <>
+              Für „Mit KI bewerben“ kommen auf deinen Klick hin der Text deines Lebenslaufs und deiner Anschreiben hinzu; darin stehen in der Regel dein Name und
+              deine Kontaktdaten. Für alle anderen Schritte übermitteln wir deinen Namen und deine E-Mail-Adresse nicht.
+            </>
+          ) : (
+            <strong>Deinen Namen und deine E-Mail-Adresse übermitteln wir nicht.</strong>
+          )}
         </p>
         <p>
           OpenAI verarbeitet diese Daten als unser Auftragsverarbeiter, nutzt sie nach eigenen Angaben nicht zum Training seiner Modelle und speichert sie zur
