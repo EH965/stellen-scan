@@ -3453,7 +3453,8 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
         since = f"dem {datetime.fromisoformat(last).strftime('%d.%m.')}" if last else "deinem Startscan"
         ranked = sorted(hits, key=lambda h: -h[1])
         top, more = ranked[:MAIL_MAX], max(0, len(ranked) - MAIL_MAX)
-        title = f"Du hast {plural(len(hits), 'neuen Treffer', 'neue Treffer')}"
+        subject = f"Du hast {plural(len(hits), 'neue Stelle', 'neue Stellen')} bekommen"
+        title = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')} für dich"
         preheader = f"Wir haben die Karriereseiten von {plural(n_emp, 'Firma', 'Firmen')} für dich geprüft."
         intro = (f"Wir haben die Karriereseiten von {plural(n_emp, 'Firma', 'Firmen')} geprüft. "
                  f"{'Diese Stelle ist' if len(hits) == 1 else 'Diese Stellen sind'} seit {since} neu und "
@@ -3470,7 +3471,7 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
                     "abbestellen.")
         if email:
             unsub = unsubscribe_url(profile)
-            send_mail(email, title, mail_html(
+            send_mail(email, subject, mail_html(
                 title, intro, [(j, n) for j, _sc, n in top], footer,
                 cta=(f"Alle {len(hits)} im Dashboard ansehen" if more else "Im Dashboard ansehen", "/dashboard"),
                 more=more, preheader=preheader, unsubscribe=unsub, note=note), unsub)
