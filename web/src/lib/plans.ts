@@ -24,7 +24,7 @@ export const FREE_PLAN: Plan = {
   price: '0 €',
   schedule: 'Freitags um 18 Uhr',
   employerLimit: null,
-  features: ['Alle Stellen und Firmen aus deinem Startscan', 'Eine Mail pro Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+  features: ['Alle Stellen und Firmen aus deinem Startscan', 'Eine Mail pro Woche', 'Eigene Firmen hinzufügen'],
   letters: 0,
 };
 
@@ -37,7 +37,7 @@ export const PLANS: Plan[] = [
     price: '7,90 €',
     schedule: 'Dienstags und freitags um 18 Uhr',
     employerLimit: null,
-    features: ['Alle Stellen und Firmen', 'Mail dienstags und freitags, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    features: ['Alle Stellen und Firmen', 'Mail dienstags und freitags', 'Eigene Firmen hinzufügen'],
     letters: 30,
     featured: true,
   },
@@ -48,7 +48,7 @@ export const PLANS: Plan[] = [
     price: '12,90 €',
     schedule: 'Unter der Woche um 18 Uhr',
     employerLimit: null,
-    features: ['Alle Stellen und Firmen', 'Mail unter der Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    features: ['Alle Stellen und Firmen', 'Mail unter der Woche', 'Eigene Firmen hinzufügen'],
     letters: 50,
   },
 ];

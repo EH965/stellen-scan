@@ -1,6 +1,6 @@
 """Bilder für die Mails (liegen unter web/public/mail/, werden von stellen-scan.site geladen):
   logo.png    Zeichen von Stellen-Scan (Lupe im Scan-Rahmen) in Weiß, für den dunkelblauen Mail-Kopf
-  scan.gif    Streifen (536 x 72 angezeigt): Punkteraster mit wandernder Scan-Linie und aufleuchtenden Treffern (wie die Dashboard-Karten)
+  dots.png    Punkteraster als Hintergrund des Mail-Kopfs (wie die Dashboard-Karten), einzelne Punkte dicker
   extern.png  Symbol "öffnet woanders" (Kästchen mit Pfeil) neben Stellentiteln
 Alle in doppelter Größe gezeichnet (scharf auf hochauflösenden Bildschirmen). Neu erzeugen:
   python web/scripts/mail_bilder.py
@@ -10,7 +10,8 @@ from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parent.parent / "public" / "mail"
 NAVY = (20, 38, 74)          # #14264a, Grund des Mail-Kopfs (HEAD in scan/mail.py)
-DOT = (88, 110, 150)
+DOT = (62, 82, 120)
+HIT = (104, 124, 164)
 SILVER = (201, 206, 212)
 BRAND = (31, 58, 104)        # #1f3a68
 
@@ -37,37 +38,20 @@ def logo(px=96):
     im.resize((px, px), Image.LANCZOS).save(OUT / "logo.png", optimize=True)
 
 
-def scan(w=1072, h=144, frames=24):
-    """Punkteraster 14 x 5, eine helle Linie wandert von links nach rechts; Treffer leuchten auf, wenn sie vorbeizieht."""
-    cols, rows, gap = 22, 3, 48
-    x0, y0 = (w - (cols - 1) * gap) / 2, (h - (rows - 1) * gap) / 2
-    hits = {(c, r) for c in range(cols) for r in range(rows) if (c * 5 + r * 3) % 7 == 2}
-    out = []
-    for f in range(frames):
-        sweep = -120 + (w + 240) * f / (frames - 1)
-        im = Image.new("RGB", (w, h), NAVY)
-        d = ImageDraw.Draw(im)
-        for i in range(120):  # Schweif der Scan-Linie: nach links auslaufender heller Streifen
-            x = sweep - i
-            if 0 <= x < w:
-                a = (1 - i / 120) ** 2 * 0.35
-                col = tuple(round(NAVY[k] + (SILVER[k] - NAVY[k]) * a) for k in range(3))
-                d.line([(x, 0), (x, h)], fill=col)
-        for c in range(cols):
-            for r in range(rows):
-                x, y = x0 + c * gap, y0 + r * gap
-                near = max(0.0, 1 - abs(x - sweep) / 90)
-                if (c, r) in hits and x < sweep:
-                    rad = 8
-                    glow = max(0.35, 1 - (sweep - x) / 600)
-                    col = tuple(round(DOT[k] + (255 - DOT[k]) * glow) for k in range(3))
-                else:
-                    rad = 3.5 + 2 * near
-                    col = tuple(round(DOT[k] + (SILVER[k] - DOT[k]) * near) for k in range(3))
-                d.ellipse([x - rad, y - rad, x + rad, y + rad], fill=col)
-        out.append(im.convert("P", palette=Image.ADAPTIVE, colors=32))
-    out[0].save(OUT / "scan.gif", save_all=True, append_images=out[1:], duration=[90] * (frames - 1) + [900],
-                loop=0, optimize=True)
+def dots(cols=13, rows=7, gap=24, scale=2):
+    """Kachel für den Hintergrund des Mail-Kopfs: Punkteraster wie auf der Webseite (ScanField), einzelne Punkte
+    dicker und heller. Doppelte Größe; die Mail zeigt sie mit background-size in halber Größe (312 x 168)."""
+    w, h = cols * gap * scale, rows * gap * scale
+    big = Image.new("RGB", (w * 2, h * 2), NAVY)  # nochmals doppelt gezeichnet und verkleinert: runde Kanten
+    d = ImageDraw.Draw(big)
+    k = 2 * scale
+    for c in range(cols):
+        for r in range(rows):
+            x, y = (c + 0.5) * gap * k, (r + 0.5) * gap * k
+            hit = (c * 7 + r) % 11 == 3
+            rad, col = (3.2 * k, HIT) if hit else (1.3 * k, DOT)
+            d.ellipse([x - rad, y - rad, x + rad, y + rad], fill=col)
+    big.resize((w, h), Image.LANCZOS).save(OUT / "dots.png", optimize=True)
 
 
 def extern(px=28):
@@ -95,6 +79,6 @@ def extern(px=28):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    logo(); scan(); extern()
+    logo(); dots(); extern()
     for f in sorted(OUT.iterdir()):
         print(f.name, f.stat().st_size, "Bytes")

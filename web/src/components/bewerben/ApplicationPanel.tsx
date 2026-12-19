@@ -114,7 +114,6 @@ export function Result({ app }: { app: AppView }) {
   const base = `/api/bewerben/${app.id}/datei`;
   return (
     <div className="space-y-4">
-      {app.notice && <p className="rounded-lg bg-warning-soft p-3 text-sm text-ink">{app.notice}</p>}
       <p className="flex items-center gap-2 font-semibold text-ink"><CheckCircle2 className="h-5 w-5 text-accent" aria-hidden="true" />Dein Anschreiben ist fertig.</p>
       {app.hasDocx && <a href={`${base}?format=docx`} className="btn btn-md btn-primary"><FileText className="h-4 w-4" aria-hidden="true" />Word herunterladen</a>}
     </div>

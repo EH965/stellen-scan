@@ -130,7 +130,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
             <form action={setMails} className="mt-6 border-t border-line pt-5">
               <h2 className="text-lg font-bold">Mails</h2>
               <p className="mt-2 text-sm text-ink-muted">
-                {profile.mail_off ? 'Abbestellt: Du bekommst keine Mails mit neuen Stellen.' : 'Neue, passende Stellen schicken wir dir per Mail, nur wenn es Neues gibt.'}
+                {profile.mail_off ? 'Abbestellt: Du bekommst keine Mails mit neuen Stellen.' : 'Neue, passende Stellen schicken wir dir per Mail.'}
               </p>
               {!profile.mail_off && <input type="hidden" name="aus" value="1" />}
               <button type="submit" className="btn btn-md btn-secondary mt-4 w-full">{profile.mail_off ? 'Mails wieder einschalten' : 'Mails abbestellen'}</button>

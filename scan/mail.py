@@ -1,9 +1,9 @@
-"""HTML für die Mails an Nutzer. Oben ein dunkelblauer Kopf wie auf der Webseite (Logo, Überschrift, Scan-Streifen),
+"""HTML für die Mails an Nutzer. Oben ein dunkelblauer Kopf wie auf der Webseite (Logo, Überschrift, Punkteraster im Hintergrund),
 darunter die Stellen nach Firma, ein Knopf zum Dashboard und der Fuß mit Abbestell-Link.
 
-Mail-Programme können wenig CSS. Deshalb Tabellen und Inline-Styles. Die Bilder (Logo, Scan-Animation als GIF,
+Mail-Programme können wenig CSS. Deshalb Tabellen und Inline-Styles. Die Bilder (Logo, Punkteraster,
 Link-Symbol) liegen auf der Webseite unter /mail/ (erzeugt mit web/scripts/mail_bilder.py). Ohne Bilder bleibt alles
-lesbar; Outlook zeigt vom GIF nur das erste Bild.
+lesbar; Outlook zeigt statt des Punkterasters nur das Blau.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ INK, MUTED, SUBTLE, LINE = "#0b0c0e", "#4b5058", "#6b7078", "#e6e8eb"
 # Markenfarbe wie auf der Webseite: dunkles Blau mit Verlauf. Outlook kennt keine Verläufe und nimmt dann die Grundfarbe.
 BRAND, BRAND_DARK = "#1f3a68", "#0a1428"
 BRAND_GRADIENT = f"linear-gradient(135deg,{BRAND_DARK} 0%,#132a52 55%,{BRAND} 100%)"
-HEAD = "#14264a"  # Grund des Kopfs, gleich dem Grund der Scan-Animation (web/scripts/mail_bilder.py)
+HEAD = "#14264a"  # Grund des Kopfs, gleich dem Grund des Punkterasters (web/scripts/mail_bilder.py)
 FONT = 'Inter,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'  # doppelte Anführungszeichen: style steht in einfachen
 
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
@@ -92,22 +92,21 @@ def mail_html(title: str, intro: str, jobs: list, footer: str, *, status: str = 
     label, path = cta or ("Alle im Dashboard ansehen", "/dashboard")
 
     head = (
-        f"<tr><td style='padding:0;background-color:{HEAD};border-radius:14px'>"
+        f"<tr><td background='{IMG}/dots.png' style='padding:0;background-color:{HEAD};"
+        f"background-image:url({IMG}/dots.png);background-repeat:repeat;background-size:312px 168px;"
+        f"background-position:center top;border-radius:14px'>"
         f"<table role='presentation' width='100%' cellspacing='0' cellpadding='0' border='0'>"
-        f"<tr><td class='ss-pad' style='padding:24px 32px 0'>"
+        f"<tr><td class='ss-pad' style='padding:22px 32px 24px'>"
         f"<table role='presentation' cellspacing='0' cellpadding='0' border='0'><tr>"
         f"<td style='padding:0 9px 0 0;vertical-align:middle'><a href='{SITE}'><img src='{IMG}/logo.png' width='28' "
         f"height='28' alt='' style='display:block;width:28px;height:28px;border:0'></a></td>"
         f"<td style='vertical-align:middle'><a href='{SITE}' style='color:#ffffff;font-size:17px;line-height:22px;"
         f"font-weight:700;text-decoration:none'>Stellen-Scan</a></td></tr></table>"
-        f"<h1 class='ss-h1' style='margin:26px 0 0;font-size:28px;line-height:34px;font-weight:700;color:#ffffff'>"
+        f"<h1 class='ss-h1' style='margin:20px 0 0;font-size:28px;line-height:34px;font-weight:700;color:#ffffff'>"
         f"{_e(title)}</h1>"
-        f"<p style='margin:10px 0 0;font-size:15px;line-height:23px;color:#c9d3e6'>{_e(intro)}</p>"
-        f"<p style='margin:8px 0 0;font-size:13px;line-height:18px;color:#8fa0bf'>{today_text()}</p>"
-        f"</td></tr>"
-        f"<tr><td style='padding:18px 0 6px'><img src='{IMG}/scan.gif' width='536' alt='' "
-        f"style='display:block;width:100%;max-width:600px;height:auto;border:0;border-radius:0 0 14px 14px'></td></tr>"
-        f"</table></td></tr>")
+        f"<p style='margin:8px 0 0;font-size:15px;line-height:23px;color:#d3dbeb'>{_e(intro)}</p>"
+        f"<p style='margin:8px 0 0;font-size:13px;line-height:18px;color:#9fb0cd'>{today_text()}</p>"
+        f"</td></tr></table></td></tr>")
 
     box = ""
     if note:
