@@ -3,11 +3,11 @@ import 'server-only';
  * Schalter und Grenzen für "Mit KI bewerben".
  *  BEWERBEN_AKTIV=1        Funktion an. Aus/fehlt: Button und Vorlage unsichtbar, alle neuen Adressen antworten 404.
  *  BEWERBEN_NUR_FUER=a,b   optional: nur diese Nutzer-IDs (Beta-Test auf der Live-Seite)
- *  BEWERBEN_LIMIT_MONAT=30 Anschreiben je Kalendermonat (Test-Anschreiben zur Vorlage zählen nicht)
- *  BEWERBEN_PLAENE=daily   Abos, die es enthalten (Frequenz aus lib/plans.ts, durch Komma getrennt)
+ * Wie viele Anschreiben je Kalendermonat ein Abo enthält, steht in lib/plans.ts (letters: 30 bzw. 50; kostenlos 0).
+ * Test-Anschreiben zu Anschreiben 1 zählen nicht.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
+import { ACTIVE_STATUSES, PLANS, planFor } from '@/lib/plans';
 
 export const BUCKET = 'unterlagen';
 
@@ -21,25 +21,27 @@ export function enabledFor(userId: string | null | undefined): boolean {
   return !only.length || only.includes(userId);
 }
 
-export function monthlyLimit(): number {
-  const n = Number(process.env.BEWERBEN_LIMIT_MONAT);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 30;
-}
-
-export function plans(): string[] {
-  return (process.env.BEWERBEN_PLAENE || 'daily').split(',').map((s) => s.trim()).filter(Boolean);
+/** Öffentlich an (für alle, nicht nur Beta-Tester): dann stehen die Anschreiben auch in den Abo-Karten. */
+export function lettersPublic(): boolean {
+  return featureOn() && !(process.env.BEWERBEN_NUR_FUER ?? '').trim();
 }
 
 export function planNames(): string {
-  return plans().map((f) => planFor(f)?.name ?? f).join(' oder ');
+  return PLANS.filter((p) => p.letters > 0).map((p) => p.name).join(' oder ');
 }
 
-/** Hat der Nutzer ein Abo, das Anschreiben enthält? Freizugang (comp) zählt immer. */
-export async function entitled(service: SupabaseClient, userId: string): Promise<boolean> {
+/** Anschreiben je Monat im Abo des Nutzers; 0 = keins (kostenlos). Freizugang (comp): wie sein Abo, sonst das Maximum. */
+export async function letterQuota(service: SupabaseClient, userId: string): Promise<number> {
   const { data } = await service.from('subscriptions').select('status, frequency, comp').eq('user_id', userId).maybeSingle();
-  if (!data) return false;
-  if (data.comp) return true;
-  return ACTIVE_STATUSES.includes(data.status) && plans().includes(data.frequency ?? '');
+  if (!data) return 0;
+  const plan = planFor(data.frequency);
+  if (data.comp) return plan?.letters || Math.max(...PLANS.map((p) => p.letters));
+  return ACTIVE_STATUSES.includes(data.status) ? (plan?.letters ?? 0) : 0;
+}
+
+/** Hat der Nutzer ein Abo, das Anschreiben enthält? */
+export async function entitled(service: SupabaseClient, userId: string): Promise<boolean> {
+  return (await letterQuota(service, userId)) > 0;
 }
 
 /** Fertige Anschreiben im laufenden Kalendermonat (deutsche Zeit grob: UTC-Monatsanfang reicht für ein Limit). */

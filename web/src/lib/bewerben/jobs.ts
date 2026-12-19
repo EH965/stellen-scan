@@ -15,7 +15,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchPublic } from '@/lib/safe-fetch';
 import { costUsd, draftLetter, extractJob, finalLetter, reviseLetter, shortenLetter, SERIOUS, type Draft, type Usage } from './ai';
-import { BUCKET, enabledFor, entitled, logStep, monthlyLimit, planNames, usedThisMonth } from './config';
+import { BUCKET, enabledFor, letterQuota, logStep, planNames, usedThisMonth } from './config';
 import { fillTemplate } from './docx/fill';
 import { pdfPages } from './extract';
 import { fileBase, maxPagesFor, pageDecision, paragraphTarget, structureOf, type JobFacts, type Letter } from './letter';
@@ -124,8 +124,9 @@ const SELECT = '*';
 /** Voraussetzungen prüfen und einen Vorgang anlegen. Läuft für dieselbe Stelle schon einer, geht es dort weiter. */
 export async function startApplication(service: SupabaseClient, userId: string, postingUrl: string, test = false): Promise<AppView> {
   if (!enabledFor(userId)) throw new UserError('Nicht gefunden', null, 404);
-  if (!(await entitled(service, userId))) {
-    throw new UserError(`Anschreiben mit KI sind im Abo „${planNames()}“ enthalten.`, '/dashboard/abo');
+  const quota = await letterQuota(service, userId);
+  if (!quota) {
+    throw new UserError(`Anschreiben mit KI sind in den Abos „${planNames()}“ enthalten.`, '/dashboard/abo');
   }
   // Doppelklick, zweiter Tab: laufenden Vorgang für dieselbe Stelle fortsetzen
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
@@ -177,8 +178,8 @@ export async function startApplication(service: SupabaseClient, userId: string, 
   }
 
   const used = await usedThisMonth(service, userId);
-  if (used >= monthlyLimit()) {
-    throw new UserError(`Du hast diesen Monat schon ${used} von ${monthlyLimit()} Anschreiben erstellt. Ab dem 1. geht es weiter.`, null, 429);
+  if (used >= quota) {
+    throw new UserError(`Du hast diesen Monat schon ${used} von ${quota} Anschreiben erstellt. Ab dem 1. geht es weiter.`, null, 429);
   }
   // Nur eigene Treffer: verhindert, dass beliebige Adressen abgerufen werden
   const { data: hit } = await service.from('user_postings').select('posting_url').eq('user_id', userId).eq('posting_url', postingUrl).maybeSingle();
@@ -412,12 +413,10 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
       console.error(`[bewerben] ${row.id.slice(0, 8)} Prüfung nach dem Einsetzen: ${filled.problems.length} Probleme`);
       throw new UserError(`Beim Einsetzen in dein Anschreiben 1 stimmte etwas nicht (${filled.problems.join(' ')}). Bitte prüfe dort die Zuordnung.`, '/dashboard/konto#vorlage');
     }
-    let pdf: Uint8Array | null = null;
     let pages: number | null = null;
     if (pdfServiceUrl()) {
       try {
-        pdf = await docxToPdf(filled.data);
-        pages = await pdfPages(pdf);
+        pages = await pdfPages(await docxToPdf(filled.data));
       } catch (e) {
         console.error(`[bewerben] ${row.id.slice(0, 8)} PDF-Dienst:`, e instanceof Error ? e.message : 'unbekannt');
       }
@@ -428,12 +427,9 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     const base = `${row.user_id}/bewerbungen/${row.id}`;
     const up1 = await store.upload(`${base}.docx`, filled.data, { contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', upsert: true });
     if (up1.error) throw new Error('Speichern der Word-Datei fehlgeschlagen');
-    if (pdf) {
-      const up2 = await store.upload(`${base}.pdf`, pdf, { contentType: 'application/pdf', upsert: true });
-      if (up2.error) pdf = null;
-    }
-    const notice = [decision.notice, pdf ? null : 'Das PDF ließ sich gerade nicht erstellen. Die Word-Datei ist fertig.'].filter(Boolean).join(' ') || null;
-    return { status: 'done', phase: null, pages, notice, docx_path: `${base}.docx`, pdf_path: pdf ? `${base}.pdf` : null };
+    // Angeboten wird nur die Word-Datei (exakt wie Anschreiben 1). Das PDF dient nur zum Zählen der Seiten: der freie
+    // Umwandler zeigt Formen und Schriften nicht immer genau wie Word.
+    return { status: 'done', phase: null, pages, notice: decision.notice, docx_path: `${base}.docx`, pdf_path: null };
   }
   throw new Error(`Unbekannter Schritt ${row.step}`);
 }

@@ -1,16 +1,18 @@
 import { Check } from 'lucide-react';
-import { PLANS, type Frequency } from '@/lib/plans';
+import { PLANS, featuresOf, type Frequency } from '@/lib/plans';
+import { lettersPublic } from '@/lib/bewerben/config';
 
 /**
- * Auswahl des Abos als drei Karten mit Termin, Preis und Leistungen.
+ * Auswahl des Abos als Karten mit Termin, Preis und Leistungen (nur bezahlte Abos; kostenlos hat jeder).
  * `current` markiert das laufende Abo ("Dein Abo"); ausgewählt ist anfangs `value`.
  */
 export default function FrequencyPicker({ value, current, legend = 'Wie oft sollen wir prüfen?' }: { value?: Frequency; current?: Frequency; legend?: string }) {
   const selected = value ?? current ?? 'every3';
+  const letters = lettersPublic();
   return (
     <fieldset>
       <legend className="label mb-3">{legend}</legend>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {[...PLANS].reverse().map((p) => (
           <label
             key={p.frequency}
@@ -26,7 +28,7 @@ export default function FrequencyPicker({ value, current, legend = 'Wie oft soll
             <span className="mt-1 text-sm text-ink-muted">{p.schedule}</span>
             <span className="mt-4 text-2xl font-bold tracking-tight text-ink">{p.price}<span className="text-sm font-normal text-ink-muted"> / Monat</span></span>
             <ul className="mt-4 space-y-1.5 border-t border-line pt-4 text-sm text-ink-muted">
-              {p.features.map((f) => <li key={f}>{f}</li>)}
+              {featuresOf(p, letters).map((f) => <li key={f}>{f}</li>)}
             </ul>
             {p.frequency === current
               ? <span className="absolute -top-2.5 left-4 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-surface">Dein Abo</span>

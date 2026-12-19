@@ -189,7 +189,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
         <aside className="space-y-6">
           <CompanySummary total={employerCount} withPage={okCount ?? 0} without={missingCount ?? 0} locked={lockedEmployers} />
-          <ScanStatus scan={scan} nextScanAt={active ? profile.next_scan_at : null} />
+          <ScanStatus scan={scan} nextScanAt={profile.next_scan_at} />
         </aside>
       </div>
       )}

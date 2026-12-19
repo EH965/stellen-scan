@@ -1703,7 +1703,7 @@ class LiveList:
             self.rows[k] = {"employer": e, "km": f.get("km"), "via": via, "hint": f.get("careers_url"),
                             "website": f.get("website") or e.get("website"),
                             "ok": real, "url": e["careers_url"] if real else None}
-            locked = self.free and self.visible >= FREE_EMPLOYERS
+            locked = LOCK_FREE and self.free and self.visible >= FREE_EMPLOYERS
             self.visible += not locked
             links.append({"user_id": self.uid, "employer_id": e["id"], "origin": "scan", "active": True,
                           "distance_km": f.get("km"), "careers_status": "ok" if real else "queued",
@@ -1923,7 +1923,7 @@ def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict
              "careers_note": (plural(len(good[url][0]), "offene Stelle", "offene Stellen") if url in good
                               else "Wird beim nächsten täglichen Abruf gelesen")}
             for url, eids in url_to_eids.items() for eid in eids], "user_id,employer_id")
-        if free:
+        if free and LOCK_FREE:
             lock_employers(d, uid)
     print(f"  Hintergrund: {len(good)} von {len(todo)} neuen Karriereseiten gelesen, "
           f"{len(hits) - before} weitere Treffer ({time.time() - t0:.0f}s)")
@@ -2136,14 +2136,14 @@ def start_scan(d: DB, scan: dict):
         hits = feed.finish()
         # Wer während des Scans abonniert, sieht gesperrte Zeilen sofort (RLS); Mail ohne Werbung fürs Abo
         free = free and not premium(d, uid)
-        if free:
+        if free and LOCK_FREE:
             lock_employers(d, uid)
         update_scan(d, sid, postings_found=len(hits))
 
         # 5 Mail
         update_scan(d, sid, step=5, phase=PHASES[5])
         n_ok = n_read
-        shown = FREE_JOBS if free else 20
+        shown = FREE_JOBS if free and LOCK_FREE else 20
         top = hits[:shown]
         subject = f"Dein Stellenscan: {plural(len(mine), 'Firma', 'Firmen')}, {plural(len(hits), 'passende Stelle', 'passende Stellen')}"
         intro = (f"Im Umkreis von {radius} km um {profile['location']} haben wir {plural(len(mine), 'Firma', 'Firmen')} "
@@ -2153,7 +2153,11 @@ def start_scan(d: DB, scan: dict):
                  + (" Weitere Firmen in deiner Region prüfen wir im Hintergrund; neue passende Stellen dort schicken "
                     "wir dir mit der nächsten Mail." if later else ""))
         footer = "Du bekommst diese Mail, weil du einen Startscan bei Stellen-Scan gemacht hast."
-        if free and len(hits) > FREE_JOBS:
+        if free and not LOCK_FREE:
+            upsell = ("Öfter als einmal pro Woche?",
+                      f"Kostenlos prüfen wir deine {len(mine)} Firmen jede Woche und schicken dir freitags neue, passende "
+                      "Stellen. Mit dem Abo kommt die Mail zweimal pro Woche oder an jedem Werktag.", "/dashboard/abo")
+        elif free and len(hits) > FREE_JOBS:
             upsell = (f"{plural(len(hits) - FREE_JOBS, 'weitere Stelle wartet', 'weitere Stellen warten')} auf dich",
                       f"Mit dem Abo siehst du alle {len(hits)} passenden Stellen und alle {len(mine)} Firmen. Danach "
                       "prüfen wir deine Firmen regelmäßig und schicken dir nur neue, passende Stellen.", "/dashboard/abo")
@@ -2168,7 +2172,7 @@ def start_scan(d: DB, scan: dict):
                 stats=[(len(mine), "Firmen gefunden"), (n_ok, "Karriereseiten gelesen"), (len(hits), "passen zu dir")],
                 upsell=upsell if free else None))
         if not DRY:
-            nxt = next_scan_at(profile.get("frequency"))
+            nxt = next_scan_at(FREE_FREQUENCY if free else profile.get("frequency"))
             d.patch("search_profiles", f"user_id=eq.{uid}",
                     {"places": [{"ort": k, "km": v} for k, v in sorted(places.items(), key=lambda x: x[1])[:400]],
                      "last_scan_at": now().isoformat(), "next_scan_at": nxt.isoformat()})
@@ -2209,8 +2213,12 @@ def ai_cost(before: dict) -> str:
     return text
 
 
-FREE_JOBS = 10        # ohne Abo: so viele Stellen des Startscans sind sichtbar
-FREE_EMPLOYERS = 15   # ohne Abo: so viele Firmen des Startscans sind sichtbar (selbst eingetragene immer)
+# Kostenlos (ohne Abo): seit 2026-12-19 sind alle Stellen und Firmen sichtbar, und es gibt freitags eine Mail.
+# LOCK_FREE = True stellt die alte Sperre wieder her (nur die ersten FREE_JOBS / FREE_EMPLOYERS sichtbar).
+LOCK_FREE = False
+FREE_FREQUENCY = "weekly"   # Rhythmus ohne Abo: freitags
+FREE_JOBS = 10        # nur mit LOCK_FREE: so viele Stellen des Startscans sind sichtbar
+FREE_EMPLOYERS = 15   # nur mit LOCK_FREE: so viele Firmen des Startscans sind sichtbar (selbst eingetragene immer)
 
 
 def premium(d: DB, uid: str) -> bool:
@@ -2288,7 +2296,7 @@ class HitFeed:
                 self.d.delete("user_postings", f"user_id=eq.{self.uid}&posting_url=eq.{quote(h[0].url, safe='')}")
         rows, t = [], now()
         for i, (j, sc, note) in enumerate(added):
-            lk = self.free and visible >= FREE_JOBS
+            lk = LOCK_FREE and self.free and visible >= FREE_JOBS
             visible += not lk
             self.locked[j.url] = lk
             rows.append({"user_id": self.uid, "posting_url": j.url, "status": "neu" if is_fresh(j) else "gesehen",
@@ -2444,12 +2452,28 @@ def auth_email(d: DB, uid: str) -> str | None:
 # ---------------------------------------------------------------- Regelmäßiger Lauf
 
 def due_users(d: DB):
-    subs = {s["user_id"]: s for s in d.get("subscriptions", "select=user_id,status,frequency")
-            if s["status"] in ACTIVE}
-    if not subs:
-        return []
+    """Fällige Profile: mit Abo (oder Freizugang) im Rhythmus des Abos, alle anderen kostenlos freitags. Der Rhythmus
+    steht danach in profile["frequency"]. Fällt ein Termin ohne Abo nicht auf einen Freitag (z. B. nach dem Ende
+    eines Abos), wird er still auf den nächsten Freitag verschoben."""
+    paid = {s["user_id"]: s for s in d.get("subscriptions", "select=user_id,status,frequency,comp")
+            if s.get("comp") or s["status"] in ACTIVE}
     horizon = (now() + timedelta(minutes=20)).isoformat()  # der Lauf startet um 18 Uhr, Termine liegen auf 18 Uhr
-    return get_in(d, "search_profiles", "user_id", subs.keys(), "*", f"&next_scan_at=lte.{quote(horizon)}")
+    rows = d.get("search_profiles", f"select=*&next_scan_at=lte.{quote(horizon)}")
+    out = []
+    local_day = (now() + _berlin_offset(now())).weekday()
+    for p in rows:
+        s = paid.get(p["user_id"])
+        if s:
+            p["frequency"] = s.get("frequency") or p.get("frequency")
+        else:
+            p["frequency"] = FREE_FREQUENCY
+            if local_day not in SCAN_DAYS[FREE_FREQUENCY]:
+                if not DRY:
+                    d.patch("search_profiles", f"user_id=eq.{p['user_id']}",
+                            {"next_scan_at": next_scan_at(FREE_FREQUENCY).isoformat()})
+                continue
+        out.append(p)
+    return out
 
 
 def link_url(link: dict, e: dict) -> str | None:

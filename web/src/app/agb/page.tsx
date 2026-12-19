@@ -59,11 +59,12 @@ export default function AgbPage() {
       <Section id="leistung" title="§ 2 Leistungen">
         <p>
           Stellen-Scan sucht anhand des Suchprofils (Rollen, Ort, Umkreis und weitere Angaben) Arbeitgeber in der Region und liest deren öffentlich
-          zugängliche Karriereseiten sowie öffentliche Stellenbörsen aus. Passende Stellen werden im Dashboard angezeigt und im Abo per E-Mail gemeldet.
+          zugängliche Karriereseiten sowie öffentliche Stellenbörsen aus. Passende Stellen werden im Dashboard angezeigt und per E-Mail gemeldet.
         </p>
         <ul>
-          <li><strong>Startscan:</strong> Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch und zeigen die Ergebnisse im Dashboard.</li>
-          <li><strong>Abo:</strong> Wir prüfen die Karriereseiten der ausgewählten Firmen regelmäßig in der gewählten Frequenz und schicken neue passende Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.</li>
+          <li><strong>Startscan:</strong> Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch und zeigen alle Ergebnisse im Dashboard.</li>
+          <li><strong>Kostenlos:</strong> Danach prüfen wir die Firmen einmal pro Woche und schicken freitags neue passende Stellen per E-Mail. Dafür ist kein Abo nötig. Du kannst die Mails jederzeit abbestellen, indem du dein Konto löschst.</li>
+          <li><strong>Abo:</strong> Wir prüfen die Karriereseiten der ausgewählten Firmen häufiger, in der gewählten Frequenz, und schicken neue passende Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.</li>
         </ul>
         <p>
           Wir bemühen uns um vollständige und passende Ergebnisse, schulden aber keinen bestimmten Erfolg: Wir können nicht garantieren, dass jede offene

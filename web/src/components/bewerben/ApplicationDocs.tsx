@@ -48,7 +48,7 @@ export function ApplicationDocsView({ ok, plan, template, cv, letters }: { ok: b
           <TemplateSetup initial={template} />
         ) : (
           <div className="rounded-lg border border-line bg-surface-muted p-4 text-sm text-ink-muted">
-            Aus Anschreiben 1 erstellt die KI zu jeder Stelle ein neues Anschreiben in deinem Layout. Das ist im Abo „{plan}“ enthalten.{' '}
+            Aus Anschreiben 1 erstellt die KI zu jeder Stelle ein neues Anschreiben in deinem Layout. Das ist in den Abos „{plan}“ enthalten.{' '}
             <Link href="/dashboard/abo" className="font-semibold text-ink underline underline-offset-2">Zum Abo</Link>
           </div>
         )}

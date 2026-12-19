@@ -4,7 +4,7 @@ import Hero from '@/components/Hero';
 import PlanCards from '@/components/PlanCards';
 import Faq, { faqs } from '@/components/Faq';
 import { CountUp, Reveal } from '@/components/Motion';
-import { PLANS } from '@/lib/plans';
+import { TIERS } from '@/lib/plans';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '@/lib/site';
 import { MusterAerospaceLogo, NordringRoboticsLogo } from '@/components/SampleLogos';
 
@@ -36,7 +36,7 @@ const jsonLd = {
       description: SITE_DESCRIPTION,
       provider: { '@id': `${SITE_URL}/#organization` },
       areaServed: { '@type': 'Country', name: 'Deutschland' },
-      offers: PLANS.map((p) => ({
+      offers: TIERS.map((p) => ({
         '@type': 'Offer',
         name: p.name,
         price: p.price.replace(/[^\d,]/g, '').replace(',', '.'),
@@ -165,12 +165,12 @@ export default function HomePage() {
         <div className="container-page">
           <div className="mx-auto mb-12 max-w-2xl text-center">
             <p className="eyebrow">Preise</p>
-            <h2 className="mt-2 text-3xl font-bold sm:text-4xl">Du wählst, wie oft wir prüfen</h2>
-            <p className="mt-5 text-lg leading-8 text-ink-muted">Der Unternehmensscan zum Start ist kostenlos. Für die laufende Überwachung wählst du ein Abo.</p>
+            <h2 className="mt-2 text-3xl font-bold sm:text-4xl">Kostenlos starten, öfter informiert mit Abo</h2>
+            <p className="mt-5 text-lg leading-8 text-ink-muted">Startscan und eine Mail pro Woche sind kostenlos, mit allen Stellen und Firmen. Mit dem Abo kommen neue Stellen öfter.</p>
           </div>
           <Reveal><PlanCards /></Reveal>
           <p className="mx-auto mt-10 max-w-2xl text-center text-sm text-ink-subtle">
-            Alle Preise inklusive Mehrwertsteuer. Du kannst die Frequenz jederzeit wechseln; der Preis wird anteilig verrechnet. Kündigung zum Ende des Monats.
+            Alle Preise inklusive Mehrwertsteuer. Du kannst zwischen den Abos jederzeit wechseln; der Preis wird anteilig verrechnet. Kündigung zum Ende des Monats, danach geht es kostenlos weiter.
           </p>
         </div>
       </section>

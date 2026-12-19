@@ -8,20 +8,28 @@ export type Plan = {
   schedule: string;
   employerLimit: number | null;
   features: string[];
+  /** KI-Anschreiben je Kalendermonat ("Mit KI bewerben"); 0 = nicht enthalten. */
+  letters: number;
   featured?: boolean;
 };
 
-// Preise sind Platzhalter: vor dem Start festlegen und in Stripe gleich anlegen.
+/**
+ * Kostenlos: hat jeder ab der Registrierung, ohne Abschluss. Startscan, alle Stellen und Firmen im Dashboard,
+ * freitags eine Mail mit neuen Stellen. Technisch ist das die Frequenz "weekly" (früher das 4,90-€-Abo).
+ */
+export const FREE_PLAN: Plan = {
+  frequency: 'weekly',
+  name: 'Kostenlos',
+  audience: 'Für den Einstieg',
+  price: '0 €',
+  schedule: 'Freitags um 18 Uhr',
+  employerLimit: null,
+  features: ['Alle Stellen und Firmen aus deinem Startscan', 'Eine Mail pro Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+  letters: 0,
+};
+
+/** Bezahlte Abos (über Stripe). */
 export const PLANS: Plan[] = [
-  {
-    frequency: 'weekly',
-    name: 'Wöchentlich',
-    audience: 'Für den ruhigen Überblick',
-    price: '4,90 €',
-    schedule: 'Freitags um 18 Uhr',
-    employerLimit: null,
-    features: ['Unbegrenzt viele Firmen', 'Eine Mail pro Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
-  },
   {
     frequency: 'every3',
     name: 'Zweimal pro Woche',
@@ -29,7 +37,8 @@ export const PLANS: Plan[] = [
     price: '7,90 €',
     schedule: 'Dienstags und freitags um 18 Uhr',
     employerLimit: null,
-    features: ['Unbegrenzt viele Firmen', 'Mail dienstags und freitags, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    features: ['Alle Stellen und Firmen', 'Mail dienstags und freitags, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    letters: 30,
     featured: true,
   },
   {
@@ -39,19 +48,30 @@ export const PLANS: Plan[] = [
     price: '12,90 €',
     schedule: 'Unter der Woche um 18 Uhr',
     employerLimit: null,
-    features: ['Unbegrenzt viele Firmen', 'Mail unter der Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    features: ['Alle Stellen und Firmen', 'Mail an jedem Werktag, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    letters: 50,
   },
 ];
 
+/** Alle Stufen zum Anzeigen: kostenlos, dann die Abos. */
+export const TIERS: Plan[] = [FREE_PLAN, ...PLANS];
+
+/** Leistungen einer Stufe; mit `letters` auch die KI-Anschreiben (nur, wenn die Funktion öffentlich an ist). */
+export function featuresOf(plan: Plan, letters = false): string[] {
+  return letters && plan.letters ? [...plan.features, `${plan.letters} KI-Anschreiben im Monat`] : plan.features;
+}
+
+/** Bezahltes Abo zu einer Frequenz; undefined für "weekly" (kostenlos) und Unbekanntes. */
 export function planFor(frequency: string | null | undefined): Plan | undefined {
   return PLANS.find((p) => p.frequency === frequency);
 }
 
+/** Stripe-Preis eines bezahlten Abos. Kostenlos hat keinen; das alte Wochen-Abo wird nicht mehr verkauft. */
 export function priceIdFor(frequency: Frequency): string | undefined {
   return {
     daily: process.env.STRIPE_PRICE_DAILY,
     every3: process.env.STRIPE_PRICE_EVERY3,
-    weekly: process.env.STRIPE_PRICE_WEEKLY,
+    weekly: undefined,
   }[frequency];
 }
 
@@ -59,7 +79,7 @@ export function frequencyForPrice(priceId: string | null | undefined): Frequency
   if (!priceId) return undefined;
   if (priceId === process.env.STRIPE_PRICE_DAILY) return 'daily';
   if (priceId === process.env.STRIPE_PRICE_EVERY3) return 'every3';
-  if (priceId === process.env.STRIPE_PRICE_WEEKLY) return 'weekly';
+  if (process.env.STRIPE_PRICE_WEEKLY && priceId === process.env.STRIPE_PRICE_WEEKLY) return 'weekly'; // altes Abo, falls noch eins läuft
   return undefined;
 }
 

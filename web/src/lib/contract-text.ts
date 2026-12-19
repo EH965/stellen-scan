@@ -46,9 +46,10 @@ export function agbText() {
 Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge über die Nutzung von Stellen-Scan unter stellen-scan.site. Anbieter ist ${address()} (im Folgenden „wir“). Abweichende Bedingungen der Nutzer gelten nicht. Unser Angebot richtet sich an Verbraucher und Unternehmer. Vertragssprache ist Deutsch.
 
 § 2 Leistungen
-Stellen-Scan sucht anhand des Suchprofils (Rollen, Ort, Umkreis und weitere Angaben) Arbeitgeber in der Region und liest deren öffentlich zugängliche Karriereseiten sowie öffentliche Stellenbörsen aus. Passende Stellen werden im Dashboard angezeigt und im Abo per E-Mail gemeldet.
-- Startscan: Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch und zeigen die Ergebnisse im Dashboard.
-- Abo: Wir prüfen die Karriereseiten der ausgewählten Firmen regelmäßig in der gewählten Frequenz und schicken neue passende Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.
+Stellen-Scan sucht anhand des Suchprofils (Rollen, Ort, Umkreis und weitere Angaben) Arbeitgeber in der Region und liest deren öffentlich zugängliche Karriereseiten sowie öffentliche Stellenbörsen aus. Passende Stellen werden im Dashboard angezeigt und per E-Mail gemeldet.
+- Startscan: Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch und zeigen alle Ergebnisse im Dashboard.
+- Kostenlos: Danach prüfen wir die Firmen einmal pro Woche und schicken freitags neue passende Stellen per E-Mail. Dafür ist kein Abo nötig. Du kannst die Mails jederzeit abbestellen, indem du dein Konto löschst.
+- Abo: Wir prüfen die Karriereseiten der ausgewählten Firmen häufiger, in der gewählten Frequenz, und schicken neue passende Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.
 Wir bemühen uns um vollständige und passende Ergebnisse, schulden aber keinen bestimmten Erfolg: Wir können nicht garantieren, dass jede offene Stelle gefunden wird, dass Angaben der Arbeitgeber richtig und aktuell sind oder dass eine Bewerbung erfolgreich ist. Die Einordnung von Stellen erfolgt teilweise automatisch mithilfe von KI und kann im Einzelfall danebenliegen. Wir vermitteln keine Arbeitsverhältnisse und sind nicht Vertragspartner von Arbeitgebern.
 
 § 3 Konto

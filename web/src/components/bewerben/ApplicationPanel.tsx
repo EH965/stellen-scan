@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Check, Download, FileText, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, CheckCircle2, FileText, Loader2, TriangleAlert } from 'lucide-react';
 import type { AppView, Problem } from './useApplication';
 
 const STAGES = ['Stellenbeschreibung laden', 'Anschreiben schreiben', 'Dokument erstellen'];
@@ -109,19 +109,14 @@ export function CompanyForm({ app, busy, onSubmit }: { app: AppView; busy: boole
   );
 }
 
-/** Fertig: PDF-Vorschau und Downloads. */
+/** Fertig: Download der Word-Datei (exakt im Layout von Anschreiben 1). */
 export function Result({ app }: { app: AppView }) {
   const base = `/api/bewerben/${app.id}/datei`;
   return (
     <div className="space-y-4">
       {app.notice && <p className="rounded-lg bg-warning-soft p-3 text-sm text-ink">{app.notice}</p>}
-      {app.hasPdf && (
-        <iframe title="Vorschau des Anschreibens" src={`${base}?format=pdf&ansehen=1#toolbar=0&view=FitH`} className="h-[420px] w-full rounded-lg border border-line bg-surface-muted" />
-      )}
-      <div className="flex flex-wrap gap-2">
-        {app.hasDocx && <a href={`${base}?format=docx`} className="btn btn-sm btn-primary"><FileText className="h-4 w-4" aria-hidden="true" />Word herunterladen</a>}
-        {app.hasPdf && <a href={`${base}?format=pdf`} className="btn btn-sm btn-secondary"><Download className="h-4 w-4" aria-hidden="true" />PDF herunterladen</a>}
-      </div>
+      <p className="flex items-center gap-2 font-semibold text-ink"><CheckCircle2 className="h-5 w-5 text-accent" aria-hidden="true" />Dein Anschreiben ist fertig.</p>
+      {app.hasDocx && <a href={`${base}?format=docx`} className="btn btn-md btn-primary"><FileText className="h-4 w-4" aria-hidden="true" />Word herunterladen</a>}
     </div>
   );
 }

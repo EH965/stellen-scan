@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { getUser } from '@/lib/supabase/server';
 import FrequencyPicker from '@/components/dashboard/FrequencyPicker';
 import Alert from '@/components/Alert';
-import { ACTIVE_STATUSES, planFor, type Frequency } from '@/lib/plans';
+import { ACTIVE_STATUSES, FREE_PLAN, planFor, type Frequency } from '@/lib/plans';
 import type { Subscription } from '@/lib/types';
 import Link from 'next/link';
 import { VAT_NOTE } from '@/lib/legal';
@@ -32,6 +32,8 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
   ]);
   const active = Boolean(sub && ACTIVE_STATUSES.includes(sub.status));
   const current = active ? planFor(sub!.frequency) : undefined;
+  // Ohne Abo: kostenlos (freitags eine Mail)
+  const shown = current ?? FREE_PLAN;
   const msg = status ? MESSAGES[status] : undefined;
   const preselect = (planFor(plan)?.frequency ?? current?.frequency) as Frequency | undefined;
 
@@ -43,25 +45,25 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
     <div className="space-y-6">
       {msg && <Alert tone={msg.tone} title={msg.title}>{msg.text}</Alert>}
 
-      {current && sub && (
+      {(
         <section className="on-inverse relative overflow-hidden rounded-lg bg-surface-inverse px-6 py-7 sm:px-8" aria-label="Dein Abo">
           <ScanField />
           <div className="relative sm:max-w-[60%]">
-            <p className="text-sm font-semibold text-silver">Dein Abo</p>
-            <p className="mt-2 text-3xl font-bold text-ink-inverse sm:text-4xl">{current.name}</p>
-            <p className="mt-2 text-ink-inverse-muted">{current.schedule} prüfen wir deine Firmen und schicken dir neue Stellen.</p>
+            <p className="text-sm font-semibold text-silver">{current ? 'Dein Abo' : 'Dein Plan'}</p>
+            <p className="mt-2 text-3xl font-bold text-ink-inverse sm:text-4xl">{shown.name}</p>
+            <p className="mt-2 text-ink-inverse-muted">{shown.schedule} prüfen wir deine Firmen und schicken dir neue Stellen.</p>
             <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4 text-sm">
               <div>
                 <dt className="text-ink-inverse-muted">Nächste Prüfung</dt>
                 <dd className="mt-0.5 font-semibold text-ink-inverse">{profile?.next_scan_at ? dateTime(profile.next_scan_at) : 'Wird geplant'}</dd>
               </div>
-              {billing && (
+              {current && sub && billing && (
                 <div>
                   <dt className="text-ink-inverse-muted">{sub.cancel_at_period_end ? 'Endet am' : 'Nächste Abrechnung'}</dt>
                   <dd className="mt-0.5 font-semibold text-ink-inverse">{billing}{!sub.cancel_at_period_end && ` · ${current.price}`}</dd>
                 </div>
               )}
-              {sub.status === 'past_due' && (
+              {sub?.status === 'past_due' && (
                 <div>
                   <dt className="text-ink-inverse-muted">Status</dt>
                   <dd className="mt-0.5 font-semibold text-ink-inverse">{STATUS_LABEL[sub.status]}</dd>
@@ -74,11 +76,11 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.7fr)]">
         <section className="card sm:p-7">
-          <h1 className="text-2xl font-bold">{active ? 'Wie oft sollen wir prüfen?' : 'Abo wählen'}</h1>
+          <h1 className="text-2xl font-bold">{active ? 'Wie oft sollen wir prüfen?' : 'Öfter informiert mit Abo'}</h1>
           <p className="mb-8 mt-2 text-ink-muted">
             {active
-              ? 'Du kannst jederzeit zu einem anderen Abo wechseln. Alle Abos prüfen unbegrenzt viele Firmen, sie unterscheiden sich nur darin, wie oft.'
-              : 'Wir prüfen die Karriereseiten deiner Firmen und schicken dir neue, passende Stellen. Monatlich kündbar.'}
+              ? 'Du kannst jederzeit zum anderen Abo wechseln. Nach einer Kündigung geht es kostenlos weiter, mit einer Mail pro Woche.'
+              : 'Kostenlos schicken wir dir freitags neue, passende Stellen. Mit einem Abo prüfen wir öfter und du erfährst früher von neuen Stellen. Monatlich kündbar.'}
           </p>
           <form action={active ? '/api/subscription' : '/api/checkout'} method="post" className="space-y-8">
             <FrequencyPicker value={preselect} current={current?.frequency} legend={active ? 'Abo auswählen' : 'Wie oft sollen wir prüfen?'} />

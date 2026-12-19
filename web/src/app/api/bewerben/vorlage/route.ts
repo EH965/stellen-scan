@@ -7,7 +7,7 @@ import { confirmTemplate, removeTemplate, uploadTemplate } from '@/lib/bewerben/
 export const maxDuration = 60;
 
 async function requireEntitled(service: Parameters<typeof entitled>[0], userId: string) {
-  if (!(await entitled(service, userId))) throw new UserError(`Anschreiben mit KI sind im Abo „${planNames()}“ enthalten.`, '/dashboard/abo', 403);
+  if (!(await entitled(service, userId))) throw new UserError(`Anschreiben mit KI sind in den Abos „${planNames()}“ enthalten.`, '/dashboard/abo', 403);
 }
 
 /** Vorlage hochladen und analysieren (multipart, Feld "file"). */
