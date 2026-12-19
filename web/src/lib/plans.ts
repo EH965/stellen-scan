@@ -48,7 +48,7 @@ export const PLANS: Plan[] = [
     price: '12,90 €',
     schedule: 'Unter der Woche um 18 Uhr',
     employerLimit: null,
-    features: ['Alle Stellen und Firmen', 'Mail an jedem Werktag, nur bei Neuem', 'Eigene Firmen hinzufügen'],
+    features: ['Alle Stellen und Firmen', 'Mail unter der Woche, nur bei Neuem', 'Eigene Firmen hinzufügen'],
     letters: 50,
   },
 ];
