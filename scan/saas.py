@@ -3453,7 +3453,7 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
         since = f"dem {datetime.fromisoformat(last).strftime('%d.%m.')}" if last else "deinem Startscan"
         ranked = sorted(hits, key=lambda h: -h[1])
         top, more = ranked[:MAIL_MAX], max(0, len(ranked) - MAIL_MAX)
-        subject = f"Du hast {plural(len(hits), 'neue Stelle', 'neue Stellen')} bekommen"
+        subject = f"Du hast {plural(len(hits), 'neue Stelle', 'neue Stellen')}"
         title = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')} für dich"
         preheader = f"Wir haben die Karriereseiten von {plural(n_emp, 'Firma', 'Firmen')} für dich geprüft."
         intro = (f"Wir haben die Karriereseiten von {plural(n_emp, 'Firma', 'Firmen')} geprüft. "

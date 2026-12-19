@@ -1,17 +1,22 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { FileCheck2, Sparkles, X } from 'lucide-react';
 import { ApplicationPanel } from './ApplicationPanel';
 import { useApplication } from './useApplication';
 
 /** Knopf "Mit KI bewerben" an einer Stelle im Dashboard. Öffnet einen Dialog mit Fortschritt, Rückfragen und dem
- *  fertigen Anschreiben. Gibt es schon eins (existingId), wird es gezeigt. Für ein neues Anschreiben schließt man das
- *  Fenster und startet bei der Stelle erneut. */
+ *  fertigen Anschreiben. Gibt es schon eins (existingId), wird es gezeigt. Ist ein neues fertig, wird der Knopf sofort
+ *  zu "Dein Anschreiben" (ohne Neuladen); beim Schließen holt die Seite den Stand vom Server nach. */
 export default function ApplyButton({ postingUrl, existingId, title, company, className = 'inline-flex' }: { postingUrl: string; existingId?: string; title: string; company: string; className?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState(false);
   const { app, problem, busy, start, open, send, reset } = useApplication();
+  const router = useRouter();
+  const [doneId, setDoneId] = useState<string | undefined>();
+  const finishedId = app?.status === 'done' && !app.isTest ? app.id : undefined;
+  const letterId = existingId ?? doneId ?? finishedId;
 
   useEffect(() => {
     if (opened) dialog.current?.showModal();
@@ -19,20 +24,28 @@ export default function ApplyButton({ postingUrl, existingId, title, company, cl
 
   const launch = () => {
     setOpened(true);
-    if (existingId) void open(existingId);
+    if (letterId) void open(letterId);
     else void start({ postingUrl });
   };
   const close = () => {
     dialog.current?.close();
     setOpened(false);
-    if (app?.status === 'done' || app?.status === 'failed' || problem) reset();
+    const finished = app?.status === 'done';
+    if (finishedId) setDoneId(finishedId); // bleibt nach dem Schließen, bis die Seite neu geladen ist
+    if (finished || app?.status === 'failed' || problem) reset();
+    if (finished && !existingId) router.refresh();
   };
 
   return (
     <>
-      <button type="button" onClick={launch} className={`btn-primary ${className} h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-white`} title={existingId ? 'Dein Anschreiben zu dieser Stelle ansehen' : 'Anschreiben zu dieser Stelle mit KI erstellen'}>
-        {existingId ? <FileCheck2 className="h-4 w-4" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
-        {existingId ? 'Dein Anschreiben' : 'Mit KI bewerben'}
+      <button
+        type="button"
+        onClick={launch}
+        className={`${className} h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold ${letterId ? 'border border-accent bg-surface-raised text-accent hover:bg-accent-soft' : 'btn-primary text-white'}`}
+        title={letterId ? 'Dein Anschreiben zu dieser Stelle ansehen' : 'Anschreiben zu dieser Stelle mit KI erstellen'}
+      >
+        {letterId ? <FileCheck2 className="h-4 w-4" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+        {letterId ? 'Dein Anschreiben' : 'Mit KI bewerben'}
       </button>
       {opened && (
         <dialog ref={dialog} onClose={close} className="w-[min(640px,calc(100vw-2rem))] rounded-xl border border-line bg-surface-raised p-0 text-ink shadow-xl backdrop:bg-black/40" aria-labelledby="bewerben-titel">

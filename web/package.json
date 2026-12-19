@@ -15,6 +15,7 @@
     "@supabase/ssr": "0.7.0",
     "@supabase/supabase-js": "2.81.1",
     "@xmldom/xmldom": "0.9.12",
+    "docx-preview": "^0.4.1",
     "jszip": "3.10.2",
     "lucide-react": "1.28.0",
     "maplibre-gl": "6.21.0",

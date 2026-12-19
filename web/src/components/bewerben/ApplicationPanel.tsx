@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Check, CheckCircle2, FileText, Loader2, TriangleAlert } from 'lucide-react';
 import type { AppView, Problem } from './useApplication';
+import DocxPreview from './DocxPreview';
 
 const STAGES = ['Stellenbeschreibung laden', 'Anschreiben schreiben', 'Dokument erstellen'];
 
@@ -13,7 +14,7 @@ const PHASES: Record<string, string> = {
   pruefen: 'Firma und Ansprechpartner werden gelesen …',
   entwurf: 'Die KI schreibt dein Anschreiben …',
   ueberarbeiten: 'Der Text wird noch einmal überarbeitet …',
-  rendern: 'Word-Datei und PDF werden erstellt …',
+  rendern: 'Die Word-Datei wird erstellt …',
   kuerzen: 'Der Text ist etwas zu lang und wird gekürzt …',
 };
 
@@ -116,6 +117,7 @@ export function Result({ app }: { app: AppView }) {
     <div className="space-y-4">
       <p className="flex items-center gap-2 font-semibold text-ink"><CheckCircle2 className="h-5 w-5 text-accent" aria-hidden="true" />Dein Anschreiben ist fertig.</p>
       {app.hasDocx && <a href={`${base}?format=docx`} className="btn btn-md btn-primary"><FileText className="h-4 w-4" aria-hidden="true" />Word herunterladen</a>}
+      {app.hasDocx && <DocxPreview url={`${base}?format=docx`} />}
     </div>
   );
 }

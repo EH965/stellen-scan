@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asciiName, checkLetter, defaultAnrede, fileBase, namePattern, fitOnePage, genericSentences, letterLength, letterPrompt, structureOf, maxPagesFor, pageDecision, repairPunctuation, type Letter } from './letter';
+import { asciiName, plausibleRef, checkLetter, defaultAnrede, fileBase, namePattern, fitOnePage, genericSentences, letterLength, letterPrompt, structureOf, maxPagesFor, pageDecision, repairPunctuation, type Letter } from './letter';
 
 const job = { ansprechpartner: 'Erika Muster', sprache: 'de' as const };
 const L = (absaetze: string[], anrede = 'Sehr geehrte Frau Muster,'): Letter => ({ betreff: 'Bewerbung als Konstrukteur', anrede, absaetze });
@@ -82,6 +82,14 @@ describe('Kleinigkeiten', () => {
     expect(fileBase('Müller & Söhne GmbH', 'Konstrukteur (m/w/d) – Sondermaschinenbau')).toBe('Bewerbung Müller & Söhne Konstrukteur – Sondermaschinenbau');
     expect(fileBase(null, null)).toBe('Bewerbung');
     expect(fileBase('ACME Inc.', 'Engineer (all genders)', null, 'en')).toBe('Application ACME Engineer');
+  });
+
+  it('lässt nur echte Kennziffern durch', () => {
+    expect(plausibleRef('KONSTRUKTIONSINGENIEUR-M-W-D_2', 'Konstruktionsingenieur')).toBeNull();
+    expect(plausibleRef('REQ-4711', 'Konstruktionsingenieur')).toBe('REQ-4711');
+    expect(plausibleRef('2026-123', null)).toBe('2026-123');
+    expect(plausibleRef('Engineering', 'Konstrukteur')).toBeNull();
+    expect(plausibleRef('https://firma.de/jobs/123', 'Konstrukteur')).toBeNull();
   });
 
   it('übernimmt den Aufbau des Dateinamens aus der Vorlage', () => {

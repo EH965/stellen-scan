@@ -5,7 +5,7 @@ import 'server-only';
  * Es werden nie Inhalte protokolliert, nur Tokens und Dauer.
  */
 import { ROLES, type Role } from './docx/template';
-import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterLength, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type Issue, type JobFacts, type Letter, type LetterInput } from './letter';
+import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterLength, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type Issue, type JobFacts, type Letter, type LetterInput, plausibleRef } from './letter';
 
 export type Usage = { in: number; out: number };
 
@@ -121,7 +121,7 @@ export async function extractJob(text: string, hints: string): Promise<{ job: Jo
       anrede_ansprechpartner: d.anrede_ansprechpartner === 'Frau' || d.anrede_ansprechpartner === 'Herr' ? d.anrede_ansprechpartner : null,
       adresse: Array.isArray(d.adresse) ? d.adresse.map((x) => String(x).trim()).filter(Boolean).slice(0, 4) : [],
       stellentitel: s(d.stellentitel),
-      referenznummer: s(d.referenznummer),
+      referenznummer: plausibleRef(s(d.referenznummer), s(d.stellentitel)),
       sprache: d.sprache === 'en' ? 'en' : 'de',
     },
     usage,

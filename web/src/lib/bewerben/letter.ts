@@ -57,7 +57,7 @@ export const JOB_SYSTEM = [
   'anrede_ansprechpartner: "Frau" oder "Herr", wenn die Anzeige es so schreibt (z. B. "Ihre Ansprechpartnerin Frau Muster") oder der Vorname eindeutig weiblich oder männlich ist (z. B. Katja, Sabine, Anna: "Frau"; Thomas, Michael, Jan: "Herr"). Bei Vornamen, die für beide Geschlechter vorkommen oder die du nicht sicher kennst (z. B. Kim, Alex, Andrea, Toni, Sascha), und ohne Ansprechpartner: null.',
   'adresse: Postanschrift des Unternehmens als Zeilen ohne Firmennamen, z. B. ["Hauptstraße 1", "80331 München"]. Nur mit Straße und Ort. Fehlt sie im Text, darfst du die unten genannte Anschrift der Arbeitsagentur nehmen, sonst leer.',
   'stellentitel: Titel der Stelle ohne (m/w/d).',
-  'referenznummer: Kennziffer der Anzeige, wenn genannt.',
+  'referenznummer: Kennziffer der Anzeige, nur wenn sie im Text ausdrücklich als Kennziffer, Referenz- oder Job-ID genannt ist (z. B. "REQ-4711", "2026-123"). Keine Teile der Web-Adresse, keine Wiederholung des Stellentitels; sonst null.',
   'sprache: "en", wenn die Anzeige überwiegend auf Englisch geschrieben ist, sonst "de".',
 ].join('\n');
 
@@ -309,6 +309,21 @@ export function defaultAnrede(job: Pick<JobFacts, 'ansprechpartner' | 'anrede_an
   if (job.anrede_ansprechpartner === 'Frau') return `Sehr geehrte Frau ${title}${last},`;
   if (job.anrede_ansprechpartner === 'Herr') return `Sehr geehrter Herr ${title}${last},`;
   return `Guten Tag ${job.ansprechpartner},`;
+}
+
+/**
+ * Kennziffer nur übernehmen, wenn sie wie eine aussieht. Die KI hält manchmal ein Stück der Web-Adresse für eine
+ * ("KONSTRUKTIONSINGENIEUR-M-W-D_2"): solche Werte wiederholen den Stellentitel oder "m/w/d" und landen sonst im Betreff.
+ */
+export function plausibleRef(ref: string | null, titel: string | null): string | null {
+  if (!ref) return null;
+  const r = ref.trim();
+  const flat = r.toLowerCase().replace(/[äöüß]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' })[c] ?? c).replace(/[^a-z0-9]/g, '');
+  if (!flat || r.length > 40 || /\s{2,}|https?:|www\.|\//i.test(r)) return null;
+  if (/mwd|wmd|mfd|alle?gender/.test(flat)) return null;
+  const words = (titel ?? '').toLowerCase().replace(/[äöüß]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' })[c] ?? c).split(/[^a-z0-9]+/).filter((w) => w.length >= 5);
+  if (words.some((w) => flat.includes(w))) return null;
+  return /\d/.test(r) ? r : null; // eine Kennziffer enthält Ziffern
 }
 
 // ---------------------------------------------------------------- Dateiname wie bei der Vorlage
