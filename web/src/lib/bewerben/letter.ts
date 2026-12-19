@@ -96,7 +96,87 @@ export type LetterInput = {
   job: JobFacts;
   budget: number;
   paragraphs: number;
+  /** Vorher geplant: was die Stelle verlangt und welche Belege in welchen Absatz kommen. */
+  plan?: LetterPlan | null;
 };
+
+// ---------------------------------------------------------------- Plan vor dem Schreiben
+
+export type LetterPlan = {
+  anforderungen: { anforderung: string; gewicht: 'muss' | 'wichtig' | 'nebensache'; beleg: string | null; quelle: string | null }[];
+  absaetze: { absatz: number; aufgabe: string; inhalte: string }[];
+  weglassen: string[];
+};
+
+export const PLAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    anforderungen: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          anforderung: { type: 'string' },
+          gewicht: { type: 'string', enum: ['muss', 'wichtig', 'nebensache'] },
+          beleg: { type: ['string', 'null'] },
+          quelle: { type: ['string', 'null'] },
+        },
+        required: ['anforderung', 'gewicht', 'beleg', 'quelle'],
+        additionalProperties: false,
+      },
+    },
+    absaetze: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { absatz: { type: 'integer' }, aufgabe: { type: 'string' }, inhalte: { type: 'string' } },
+        required: ['absatz', 'aufgabe', 'inhalte'],
+        additionalProperties: false,
+      },
+    },
+    weglassen: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['anforderungen', 'absaetze', 'weglassen'],
+  additionalProperties: false,
+};
+
+export const PLAN_SYSTEM = [
+  'Du planst ein Bewerbungsanschreiben, bevor es geschrieben wird. Du schreibst noch keinen Brieftext. Antworte auf Deutsch, knapp.',
+  '1. anforderungen: Die 3 bis 6 Anforderungen, die für diese Stelle am meisten zählen. Hauptaufgaben und Muss-Kriterien vor Wunsch-Kriterien. Keine allgemeinen Eigenschaften wie Teamfähigkeit, außer die Anzeige stellt sie in den Vordergrund.',
+  '2. beleg: Zu jeder Anforderung der stärkste konkrete Beleg der Person (Projekt, Station, Studienfach, Werkzeug, Ergebnis), gesucht in Lebenslauf und ALLEN alten Anschreiben, nicht nur in Anschreiben 1. quelle: wo er steht ("Lebenslauf", "Anschreiben 2" …). Gibt es keinen Beleg, beleg und quelle null. Erfinde nichts und übertreibe nichts.',
+  '3. absaetze: Für jeden Absatz des neuen Briefs (so viele wie verlangt) seine Aufgabe aus "Aufbau von Anschreiben 1" und die Inhalte, die er diesmal bringt. Die Aufgabe bleibt (z. B. Absatz 1 Studium und aktuelle Stelle), die Inhalte wählst du nach der Stelle: bei einer Softwarestelle etwa Programmierprojekte und Informatik-Fächer statt Konstruktion, wenn die Person beides hat. Die wichtigsten Anforderungen kommen früh. Ein Absatz, auf den ein Bild folgt ("[Danach folgt ein Bild …]"), bleibt beim Projekt des Bildes; dort verschiebst du nur den Schwerpunkt auf das, was für die Stelle zählt.',
+  '4. weglassen: Inhalte aus Anschreiben 1, die für diese Stelle kaum zählen und nur Platz kosten.',
+].join('\n');
+
+/** Antwort der KI prüfen; null, wenn unbrauchbar (dann wird ohne Plan geschrieben). */
+export function checkPlan(raw: unknown): LetterPlan | null {
+  const d = raw as Partial<LetterPlan> | null;
+  if (!d || !Array.isArray(d.anforderungen) || !Array.isArray(d.absaetze) || !d.absaetze.length) return null;
+  const s = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 400) : null);
+  return {
+    anforderungen: d.anforderungen
+      .map((a) => ({ anforderung: s(a?.anforderung) ?? '', gewicht: a?.gewicht === 'muss' || a?.gewicht === 'nebensache' ? a.gewicht : 'wichtig', beleg: s(a?.beleg), quelle: s(a?.quelle) }) as LetterPlan['anforderungen'][number])
+      .filter((a) => a.anforderung)
+      .slice(0, 8),
+    absaetze: d.absaetze
+      .map((a, k) => ({ absatz: Number.isInteger(a?.absatz) ? a.absatz : k + 1, aufgabe: s(a?.aufgabe) ?? '', inhalte: s(a?.inhalte) ?? '' }))
+      .filter((a) => a.inhalte)
+      .slice(0, 12),
+    weglassen: (Array.isArray(d.weglassen) ? d.weglassen : []).map(s).filter((x): x is string => Boolean(x)).slice(0, 8),
+  };
+}
+
+/** Plan als Abschnitt für den Auftrag an die KI, die den Brief schreibt. */
+export function planSection(plan: LetterPlan): string {
+  return [
+    '## Plan für dieses Anschreiben (die Inhalte so verteilen)',
+    'Was die Stelle am meisten verlangt, mit Beleg der Person:',
+    ...plan.anforderungen.map((a) => `- ${a.anforderung} (${a.gewicht}); Beleg ${a.beleg ? `${a.beleg}${a.quelle ? ` [${a.quelle}]` : ''}` : 'keiner, nicht behaupten'}`),
+    'Absätze:',
+    ...plan.absaetze.map((a) => `- Absatz ${a.absatz} (${a.aufgabe}); Inhalt ${a.inhalte}`),
+    plan.weglassen.length ? `Weglassen: ${plan.weglassen.join('; ')}` : '',
+  ].filter(Boolean).join('\n');
+}
 
 /** Länge ohne Leerzeichen am Rand, so wie das Budget gezählt wird. */
 export function letterLength(l: Pick<Letter, 'absaetze'>) {
@@ -148,6 +228,7 @@ export const LETTER_SYSTEM = [
   '9. anrede auf Deutsch: mit Ansprechpartner, wenn bekannt ("Sehr geehrte Frau Muster," bzw. "Sehr geehrter Herr Muster,"; ist das Geschlecht unbekannt: "Guten Tag Erika Muster,"), sonst "Sehr geehrte Damen und Herren,". Auf Englisch: "Dear Ms Muster," bzw. "Dear Mr Muster,", bei unbekanntem Geschlecht "Dear Erika Muster,", ohne Ansprechpartner "Dear Hiring Team,". Passe die Form an die alten Anschreiben an, wenn diese eine andere Anrede nutzen.',
   '10. betreff: kurz, z. B. "Bewerbung als <Stellentitel>" bzw. auf Englisch "Application for <Stellentitel>", mit Referenznummer, wenn bekannt. Ohne das Wort "Betreff".',
   '11. Halte die verlangte Länge und Absatzzahl genau ein: Die Seite ist fest gestaltet, längerer Text passt nicht.',
+  '12. Gibt es unten einen "Plan für dieses Anschreiben", folge ihm: Jeder Absatz bringt die dort genannten Inhalte, die wichtigsten Anforderungen der Stelle werden mit den genannten Belegen gezeigt, was unter "Weglassen" steht, kommt nicht vor. Aufbau, Stil und Formulierungen weiter wie in den Regeln oben.',
 ].join('\n');
 
 export function letterPrompt(i: LetterInput): string {
@@ -168,13 +249,14 @@ export function letterPrompt(i: LetterInput): string {
     '## Aufbau von Anschreiben 1 (Vorbild für Reihenfolge, Aufgabe jedes Absatzes und Schlusssatz)',
     i.structure?.length ? i.structure.map((t, k) => `Absatz ${k + 1}: ${t.slice(0, 1500)}`).join('\n') : 'nicht bekannt',
     '',
+    ...(i.plan ? [planSection(i.plan), ''] : []),
     '## Stellenbeschreibung',
     i.jobText.slice(0, 12_000),
     '',
     '## Lebenslauf',
     i.cv.slice(0, 15_000),
     '',
-    '## Alte Anschreiben der Person (Stil und eigene Formulierungen übernehmen; Inhalte nur, wenn sie zur Stelle passen)',
+    '## Alte Anschreiben der Person (Stil und eigene Formulierungen übernehmen; Inhalte aus allen Anschreiben nutzen, wenn sie zur Stelle passen)',
     i.oldLetters.length ? i.oldLetters.map((t, k) => `### Anschreiben ${k + 1}\n${t.slice(0, 6000)}`).join('\n\n') : 'keine',
   ].join('\n');
 }

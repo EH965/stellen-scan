@@ -292,6 +292,47 @@ function appendText(r: Element, text: string) {
   });
 }
 
+/**
+ * Bildunterschrift übersetzen, ohne ihr Format anzutasten: Das Wort vorne ("Figure") wird ersetzt, Nummernfeld und
+ * Doppelpunkt bleiben, der Beschreibungstext kommt in die Läufe, in denen er stand (also z. B. nicht fett).
+ */
+export function setCaption(p: Element, prefix: RegExp, label: string, body: string) {
+  applyWithTwin(p, (x) => setCaptionOne(x, prefix, label, body));
+}
+
+function setCaptionOne(p: Element, prefix: RegExp, label: string, body: string) {
+  const ts = descendants(p, W, 't').filter((t) => parentPara(t) === p);
+  const full = ts.map((t) => t.textContent ?? '').join('');
+  const m = full.match(prefix);
+  const w = full.match(/^(\s*)([A-Za-zÄÖÜäöü]+\.?)/);
+  if (!m) return;
+  const wStart = w ? w[1].length : -1;
+  const wEnd = w ? wStart + w[2].length : -1;
+  const bodyAt = m[0].length;
+  let pos = 0;
+  let bodyDone = false;
+  for (const t of ts) {
+    const text = t.textContent ?? '';
+    const start = pos;
+    const end = pos + text.length;
+    pos = end;
+    let head = text; // Teil vor der Beschreibung
+    let tail = ''; // Teil ab der Beschreibung
+    if (end > bodyAt) {
+      head = text.slice(0, Math.max(0, bodyAt - start));
+      tail = bodyDone ? '' : body;
+      bodyDone = true;
+    }
+    if (w && start <= wStart && end >= wEnd) head = head.slice(0, wStart - start) + label + head.slice(wEnd - start);
+    const next = head + tail;
+    if (next !== text) {
+      while (t.firstChild) t.removeChild(t.firstChild);
+      t.appendChild(t.ownerDocument!.createTextNode(next));
+      t.setAttribute('xml:space', 'preserve');
+    }
+  }
+}
+
 function applyWithTwin(p: Element, fn: (x: Element) => void) {
   const twin = twinOf(p);
   fn(p);

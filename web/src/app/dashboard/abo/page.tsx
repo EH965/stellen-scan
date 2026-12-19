@@ -10,6 +10,8 @@ import { VAT_NOTE } from '@/lib/legal';
 import { dateTime } from '@/lib/format';
 import ScanField from '@/components/dashboard/ScanField';
 import { setMails } from './actions';
+import { createServiceClient } from '@/lib/supabase/service';
+import { enabledFor, letterQuota, usedThisMonth } from '@/lib/bewerben/config';
 
 export const metadata: Metadata = { title: 'Abo & Zahlung' };
 
@@ -34,6 +36,13 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
     supabase.from('search_profiles').select('next_scan_at, mail_off').eq('user_id', user.id).maybeSingle<{ next_scan_at: string | null; mail_off: boolean }>(),
   ]);
   const active = Boolean(sub && ACTIVE_STATUSES.includes(sub.status));
+  // KI-Anschreiben: wie viele sind in diesem Monat noch frei?
+  let letters: { left: number; quota: number } | null = null;
+  if (enabledFor(user.id)) {
+    const service = createServiceClient();
+    const [quota, used] = await Promise.all([letterQuota(service, user.id), usedThisMonth(service, user.id)]);
+    if (quota > 0) letters = { left: Math.max(0, quota - used), quota };
+  }
   const current = active ? planFor(sub!.frequency) : undefined;
   // Ohne Abo: kostenlos (freitags eine Mail)
   const shown = current ?? FREE_PLAN;
@@ -64,6 +73,12 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
                 <dt className="text-ink-inverse-muted">Nächste Prüfung</dt>
                 <dd className="mt-0.5 font-semibold text-ink-inverse">{profile?.next_scan_at ? dateTime(profile.next_scan_at) : 'Wird geplant'}</dd>
               </div>
+              {letters && (
+                <div>
+                  <dt className="text-ink-inverse-muted">KI-Anschreiben</dt>
+                  <dd className="mt-0.5 font-semibold text-ink-inverse">Noch {letters.left} von {letters.quota} diesen Monat</dd>
+                </div>
+              )}
               {current && sub && billing && (
                 <div>
                   <dt className="text-ink-inverse-muted">{sub.cancel_at_period_end ? 'Endet am' : 'Nächste Abrechnung'}</dt>

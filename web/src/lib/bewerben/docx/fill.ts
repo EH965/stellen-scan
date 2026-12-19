@@ -5,8 +5,8 @@
  */
 import type { Element } from '@xmldom/xmldom';
 import { dateLikeTemplate, type Ymd } from './date';
-import { Docx, W, attached, canRemove, cloneParaAfter, paraHasObject, paraText, removePara, setText } from './ooxml';
-import { CLOSING, closingText, isClosing, type Role, type TemplatePara } from './template';
+import { Docx, W, attached, canRemove, cloneParaAfter, paraHasObject, paraText, removePara, setCaption, setText } from './ooxml';
+import { CAPTION_PREFIX, CLOSING, closingText, isClosing, type Role, type TemplatePara } from './template';
 
 export type LetterValues = {
   betreff: string;
@@ -19,6 +19,8 @@ export type LetterValues = {
   today?: Ymd;
   /** Sprache des Anschreibens. Weicht sie von der Vorlage ab, werden Datum und Grußformel angepasst. */
   lang?: 'de' | 'en';
+  /** Übersetzte Bildunterschriften je Absatz-ID: neues Wort vorne ("Abbildung") und Beschreibung. */
+  captions?: Record<string, { label: string; body: string }>;
 };
 
 /** Englische Grußformel statt einer deutschen. Nur die Formel wird getauscht; Komma, Zeilenumbruch und Name danach
@@ -103,10 +105,18 @@ export async function fillTemplate(src: ArrayBuffer | Uint8Array, template: Temp
       if (out) closingSwap.set(p.el, out);
     }
   }
+  // Bildunterschriften in die Sprache des Anschreibens (Format bleibt)
+  for (const p of paras) {
+    const c = v.captions?.[p.id];
+    if (c && (roleOf.get(p.id) ?? 'fix') === 'fix') {
+      setCaption(p.el, CAPTION_PREFIX, c.label, c.body);
+      closingSwap.set(p.el, paraText(p.el));
+    }
+  }
   const fixed = paras
     .filter((p) => (roleOf.get(p.id) ?? 'fix') === 'fix' && !inner.has(p.el))
     .map((p) => ({ el: p.el, text: closingSwap.get(p.el) ?? p.text }));
-  for (const [el, text] of closingSwap) setText(el, text);
+  for (const [el, text] of closingSwap) if (paraText(el) !== text) setText(el, text);
 
   const setOrDrop = (els: Element[], values: string[]) => {
     els.forEach((el, i) => {

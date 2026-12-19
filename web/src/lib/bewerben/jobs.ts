@@ -6,7 +6,8 @@ import 'server-only';
  *
  *  Schritt 1 laden      Arbeitsagentur und Originalanzeige; danach ggf. "browser" (echter Browser)
  *  Schritt 2 pruefen    KI liest Firmendaten und prüft, ob der Text die Anzeige ist (je Kandidat ein Aufruf)
- *  Schritt 3 entwurf    KI schreibt; bei Mängeln "ueberarbeiten" (ein zweiter Aufruf)
+ *  Schritt 3 planen     KI sucht, was die Stelle verlangt und welche Belege aus allen Unterlagen passen
+ *            entwurf    KI schreibt nach diesem Plan; bei Mängeln "ueberarbeiten" (ein zweiter Aufruf)
  *  Schritt 4 rendern    einsetzen, prüfen, PDF, Seitencheck; bei mehr als einer Seite "kuerzen" (max. 2 Runden)
  * Wartet der Ablauf auf den Nutzer, steht status = 'input' mit phase 'beschreibung' (nur wenn keine Anzeige zu finden
  * war). Fehlende Anschrift: Impressum der Firma, sonst PLZ und Ort der Anzeige; fehlender Ansprechpartner: neutrale
@@ -14,15 +15,15 @@ import 'server-only';
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchPublic } from '@/lib/safe-fetch';
-import { costUsd, draftLetter, extractJob, finalLetter, reviseLetter, shortenLetter, SERIOUS, type Draft, type Usage } from './ai';
+import { costUsd, draftLetter, extractJob, finalLetter, planLetter, reviseLetter, shortenLetter, translateCaptions, SERIOUS, type Draft, type Usage } from './ai';
 import { BUCKET, enabledFor, letterQuota, logStep, planNames, usedThisMonth } from './config';
 import { fillTemplate } from './docx/fill';
 import { pdfPages } from './extract';
-import { fileBase, namePattern, maxPagesFor, pageDecision, paragraphTarget, structureOf, type JobFacts, type Letter } from './letter';
+import { fileBase, namePattern, maxPagesFor, pageDecision, paragraphTarget, structureOf, type JobFacts, type Letter, type LetterPlan } from './letter';
 import { addressFitsPlace, addressFromImpressum, addressFromPlace, baDetailsUrl, impressumUrl, loadPosting, renderOriginal, type BaFacts, type Candidate, type TextSource } from './posting';
 import { docxToPdf, pdfServiceUrl, renderPageText } from './pdf';
 import { loadDocs, syncDocTexts } from './store';
-import type { TemplatePara } from './docx/template';
+import { CAPTION_PREFIX, captionLang, captionParas, type TemplatePara } from './docx/template';
 
 export const TEST_URL = 'beispiel';
 
@@ -36,6 +37,8 @@ type JobState = {
   facts?: JobFacts;
   manual?: boolean;
   draft?: Draft;
+  plan?: LetterPlan | null;
+  captions?: Record<string, { label: string; body: string }>;
   rounds?: number;
   message?: string | null;
 };
@@ -305,7 +308,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
         anrede_ansprechpartner: f.anrede_ansprechpartner === 'Frau' || f.anrede_ansprechpartner === 'Herr' ? f.anrede_ansprechpartner : null,
         adresse: (f.adresse ?? []).map((x) => x.trim().slice(0, 200)).filter(Boolean).slice(0, 4),
       };
-      return { status: 'running', step: 3, phase: 'entwurf', job: { ...job, facts, message: null } };
+      return { status: 'running', step: 3, phase: 'planen', job: { ...job, facts, message: null } };
     }
     return {}; // wartet weiter
   }
@@ -355,7 +358,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     // Keine Rückfrage: fehlt die Anschrift, aus dem Impressum der Firma, sonst PLZ und Ort der Anzeige
     if (!merged.adresse.length) merged.adresse = await findAddress(job.posting);
     const next: JobState = { ...job, facts: merged, candidates: undefined };
-    return { job_text: c.text, text_source: c.source, step: 3, phase: 'entwurf', job: next };
+    return { job_text: c.text, text_source: c.source, step: 3, phase: 'planen', job: next };
   }
 
   // Schritt 3: Anschreiben schreiben
@@ -371,7 +374,19 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
       job: job.facts as JobFacts,
       budget: template.budget_chars ?? 1500,
       paragraphs: paragraphTarget(tpl.filter((p) => p.role === 'brieftext').length),
+      plan: job.plan ?? null,
     };
+    // Erst planen: was zählt für diese Stelle, welche Belege aus allen Unterlagen. Klappt das nicht, ohne Plan weiter.
+    if (row.phase === 'planen') {
+      try {
+        const { plan, usage } = await planLetter(input);
+        track(usage);
+        return { phase: 'entwurf', job: { ...job, plan } };
+      } catch (e) {
+        console.error(`[bewerben] ${row.id.slice(0, 8)} Plan:`, e instanceof Error ? e.message : 'unbekannt');
+        return { phase: 'entwurf', job: { ...job, plan: null } };
+      }
+    }
     if (row.phase !== 'ueberarbeiten') {
       const { draft, usage } = await draftLetter(input);
       track(usage);
@@ -402,12 +417,15 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     const store = service.storage.from(BUCKET);
     const { data: blob } = await store.download(template.path);
     if (!blob) throw new UserError('Dein Anschreiben 1 ließ sich nicht laden. Bitte lade es neu hoch.', '/dashboard/konto#vorlage');
+    const lang = facts.sprache === 'en' ? 'en' : 'de';
+    const captions = job.captions ?? (await captionTranslations(template.template as TemplatePara[], lang, track, row.id));
     const filled = await fillTemplate(new Uint8Array(await blob.arrayBuffer()), template.template as TemplatePara[], {
       ...letter,
+      captions,
       firma: facts.firma,
       ansprechpartner: facts.ansprechpartner ? `${facts.anrede_ansprechpartner ? `${facts.anrede_ansprechpartner} ` : ''}${facts.ansprechpartner}` : null,
       adresse: facts.adresse,
-      lang: facts.sprache === 'en' ? 'en' : 'de',
+      lang,
     });
     if (filled.problems.length) {
       console.error(`[bewerben] ${row.id.slice(0, 8)} Prüfung nach dem Einsetzen: ${filled.problems.length} Probleme`);
@@ -423,7 +441,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     }
     // So viele Seiten wie Anschreiben 1, höchstens zwei
     const decision = pageDecision(pages, job.rounds ?? 0, undefined, maxPagesFor(template.pages));
-    if (decision.next === 'kuerzen') return { phase: 'kuerzen', pages };
+    if (decision.next === 'kuerzen') return { phase: 'kuerzen', pages, job: { ...job, captions } };
     const base = `${row.user_id}/bewerbungen/${row.id}`;
     const up1 = await store.upload(`${base}.docx`, filled.data, { contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', upsert: true });
     if (up1.error) throw new Error('Speichern der Word-Datei fehlgeschlagen');
@@ -512,4 +530,23 @@ export async function doneByPosting(service: SupabaseClient, userId: string): Pr
   const out: Record<string, string> = {};
   for (const r of data ?? []) out[r.posting_url as string] = r.id as string;
   return out;
+}
+
+/** Bildunterschriften in der Sprache des Anschreibens ("Figure 2: …" in einem deutschen Brief → "Abbildung 2: …"). */
+async function captionTranslations(tpl: TemplatePara[], lang: 'de' | 'en', track: (u: Usage) => void, id: string): Promise<Record<string, { label: string; body: string }>> {
+  const caps = captionParas(tpl).filter((c) => captionLang(c.text) !== lang);
+  if (!caps.length) return {};
+  try {
+    const { texts, usage } = await translateCaptions(caps.map((c) => c.text.replace(CAPTION_PREFIX, '').trim()), lang);
+    track(usage);
+    const out: Record<string, { label: string; body: string }> = {};
+    caps.forEach((c, k) => {
+      const short = /^\s*[A-Za-zÄÖÜäöü]+\./.test(c.text);
+      out[c.id] = { label: lang === 'en' ? (short ? 'Fig.' : 'Figure') : short ? 'Abb.' : 'Abbildung', body: texts[k] };
+    });
+    return out;
+  } catch (e) {
+    console.error(`[bewerben] ${id.slice(0, 8)} Bildunterschriften:`, e instanceof Error ? e.message : 'unbekannt');
+    return {};
+  }
 }

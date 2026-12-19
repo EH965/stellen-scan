@@ -321,6 +321,27 @@ describe('Prüfung der Vorlage', () => {
 });
 
 describe('Deutsches Anschreiben in englischer Vorlage', () => {
+  it('übersetzt eine Bildunterschrift: Wort und Text neu, Nummernfeld und Fettdruck bleiben', async () => {
+    const B = '<w:rPr><w:b/></w:rPr>';
+    const caption =
+      `<w:p><w:r>${B}<w:t>Figure</w:t></w:r><w:r>${B}<w:t>\u00a0</w:t></w:r>` +
+      `<w:r>${B}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${B}<w:instrText xml:space="preserve"> SEQ Bild \\* ARABIC </w:instrText></w:r>` +
+      `<w:r>${B}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${B}<w:t>2</w:t></w:r><w:r>${B}<w:fldChar w:fldCharType="end"/></w:r>` +
+      `<w:r>${B}<w:t>:</w:t></w:r><w:r>${B}<w:t xml:space="preserve">   </w:t></w:r>` +
+      `<w:r><w:t>Number reading system f</w:t></w:r><w:r><w:t>or the rail industry</w:t></w:r></w:p>`;
+    const src = await makeDocx([p('Bewerbung als Konstrukteur'), p('Erster Absatz.'), pImage(), caption, p('Mit freundlichen Grüßen')]);
+    const tpl = await roles(src, { 'Bewerbung als Konstrukteur': 'betreff', 'Erster Absatz.': 'brieftext' });
+    const cap = tpl.find((x) => x.text.startsWith('Figure'))!;
+    expect(cap.role).toBe('fix');
+    const out = await fillTemplate(src, tpl, { betreff: 'Bewerbung', anrede: '', absaetze: ['Neu.'], today: TODAY, captions: { [cap.id]: { label: 'Abbildung', body: 'Nummernlesesystem für die Bahnindustrie' } } });
+    expect(out.problems).toEqual([]);
+    expect(await texts(out.data)).toContain('Abbildung\u00a02:   Nummernlesesystem für die Bahnindustrie');
+    const xml = await (await JSZip.loadAsync(out.data)).file('word/document.xml')!.async('string');
+    expect(xml).toContain('SEQ Bild');
+    expect(xml).toMatch(/<w:b\/><\/w:rPr><w:t[^>]*>Abbildung<\/w:t>/);
+    expect(xml).not.toMatch(/<w:b\/><\/w:rPr><w:t[^>]*>Nummernlese/);
+  });
+
   it('Datum und Grußformel werden deutsch', () => {
     expect(dateLikeTemplate('Munich, 3 March 2026', TODAY, 'de')).toBe('Munich, 17. Dezember 2026');
     expect(dateLikeTemplate('March 3rd, 2026', TODAY, 'de')).toBe('17. Dezember 2026');

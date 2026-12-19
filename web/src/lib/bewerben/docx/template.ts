@@ -61,6 +61,19 @@ export function toTemplateParas(paras: Para[], roles: Record<string, Role>): Tem
 /** Bildunterschrift direkt unter einem Bild: "Abbildung 2: …", "Fig. 1 …". */
 const CAPTION = /^\s*(abb\.?|abbildung|bild|grafik|foto|figure|fig\.?)\s*\d*\s*[:.)–-]?\s/i;
 
+/** Anfang einer Bildunterschrift: Wort, Nummer, Trennzeichen ("Figure 2:   ", "Abb. 1 – "). */
+export const CAPTION_PREFIX = /^\s*(abb\.?|abbildung|bild|grafik|foto|figure|fig\.?)\s*\d*\s*[:.)–-]?\s*/i;
+
+/** Bildunterschriften der Vorlage (fester Absatz direkt unter einem Bild). */
+export function captionParas(paras: Pick<TemplatePara, 'id' | 'text' | 'images'>[]): { id: string; text: string }[] {
+  return paras.filter((p, i) => i > 0 && paras[i - 1].images > 0 && p.text.trim().length < 150 && CAPTION.test(p.text)).map((p) => ({ id: p.id, text: p.text }));
+}
+
+/** Sprache einer Bildunterschrift am Wort davor: "Figure" englisch, "Abbildung"/"Bild" deutsch. */
+export function captionLang(text: string): 'de' | 'en' {
+  return /^\s*fig/i.test(text) ? 'en' : 'de';
+}
+
 export function fixedRoles(paras: Pick<Para, 'id' | 'text' | 'objects' | 'images' | 'table'>[]): Record<string, Role> {
   const out: Record<string, Role> = {};
   // Kleine Tabellen mit Bild sind Bild plus Unterschrift (kein Brieftext). Große Layout-Tabellen, in denen der ganze

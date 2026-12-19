@@ -5,7 +5,7 @@ import 'server-only';
  * Es werden nie Inhalte protokolliert, nur Tokens und Dauer.
  */
 import { ROLES, type Role } from './docx/template';
-import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterLength, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type Issue, type JobFacts, type Letter, type LetterInput, plausibleRef } from './letter';
+import { JOB_SCHEMA, JOB_SYSTEM, LETTER_SCHEMA, LETTER_SYSTEM, checkLetter, feedback, letterLength, letterPrompt, repairPunctuation, shortenPrompt, defaultAnrede, type Issue, type JobFacts, type Letter, type LetterInput, plausibleRef, PLAN_SCHEMA, PLAN_SYSTEM, checkPlan, type LetterPlan } from './letter';
 
 export type Usage = { in: number; out: number };
 
@@ -134,6 +134,22 @@ export async function extractJob(text: string, hints: string): Promise<{ job: Jo
 export const SERIOUS: Issue['kind'][] = ['floskel', 'allgemein', 'strich', 'doppelpunkt', 'zu_lang', 'zu_kurz', 'leer'];
 
 export type Draft = { letter: Letter | null; issues: Issue[]; raw: unknown };
+
+/** Vor dem Schreiben: was die Stelle verlangt und welche Belege aus allen Unterlagen in welchen Absatz kommen. */
+export async function planLetter(i: LetterInput): Promise<{ plan: LetterPlan | null; usage: Usage }> {
+  const { data, usage } = await ask(PLAN_SYSTEM, letterPrompt({ ...i, plan: null }), PLAN_SCHEMA, 'plan', 'low', 50_000);
+  return { plan: checkPlan(data), usage };
+}
+
+/** Kurze Bildunterschriften übersetzen (ohne "Abbildung 2:" davor). Bei unbrauchbarer Antwort bleiben sie. */
+export async function translateCaptions(texts: string[], lang: 'de' | 'en'): Promise<{ texts: string[]; usage: Usage }> {
+  const schema = { type: 'object', properties: { texte: { type: 'array', items: { type: 'string' } } }, required: ['texte'], additionalProperties: false };
+  const system = `Übersetze kurze Bildunterschriften aus einem Bewerbungsanschreiben ins ${lang === 'en' ? 'Englische' : 'Deutsche'}. Fachbegriffe richtig, so kurz und sachlich wie das Original. Gleiche Anzahl und Reihenfolge. Nur der übersetzte Text, ohne Nummer und ohne Wort wie "Abbildung".`;
+  const { data, usage } = await ask(system, JSON.stringify(texts), schema, 'bildunterschriften', 'low', 30_000);
+  const out = (data as { texte?: unknown } | null)?.texte;
+  const ok = Array.isArray(out) && out.length === texts.length && out.every((x) => typeof x === 'string' && x.trim() && x.length < 200);
+  return { texts: ok ? (out as string[]).map((x) => x.trim()) : texts, usage };
+}
 
 /** Erster Entwurf (ein Aufruf). */
 export async function draftLetter(i: LetterInput): Promise<{ draft: Draft; usage: Usage }> {
