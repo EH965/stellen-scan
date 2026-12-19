@@ -2,7 +2,7 @@
  * Anschreiben: Anweisungen an die KI, Prüfung der Antwort und die Kürzungsschleife. Ohne Netz und ohne Next.js,
  * damit es sich testen lässt. Die KI liefert nur JSON {betreff, anrede, absaetze}; eingesetzt wird im Code.
  */
-import { isClosing } from './docx/template';
+import { isClosing, type TemplatePara } from './docx/template';
 
 export type Letter = { betreff: string; anrede: string; absaetze: string[] };
 
@@ -54,7 +54,7 @@ export const JOB_SYSTEM = [
   'ist_stellenanzeige: true nur, wenn der Text eine einzelne Stellenanzeige mit Aufgaben oder Anforderungen ist; false bei Stellenlisten, Startseiten, Fehlerseiten, Cookie-Hinweisen ohne Anzeige.',
   'firma: Name des ausschreibenden Unternehmens, wie er in der Anzeige steht (mit Rechtsform, wenn genannt).',
   'ansprechpartner: Name der genannten Kontaktperson für Bewerbungen, mit Titel, ohne Anrede (z. B. "Dr. Erika Muster"). Nur, wenn ausdrücklich genannt.',
-  'anrede_ansprechpartner: "Frau" oder "Herr" nur, wenn die Anzeige es so schreibt (z. B. "Ihre Ansprechpartnerin Frau Muster"); sonst null.',
+  'anrede_ansprechpartner: "Frau" oder "Herr", wenn die Anzeige es so schreibt (z. B. "Ihre Ansprechpartnerin Frau Muster") oder der Vorname eindeutig weiblich oder männlich ist (z. B. Katja, Sabine, Anna: "Frau"; Thomas, Michael, Jan: "Herr"). Bei Vornamen, die für beide Geschlechter vorkommen oder die du nicht sicher kennst (z. B. Kim, Alex, Andrea, Toni, Sascha), und ohne Ansprechpartner: null.',
   'adresse: Postanschrift des Unternehmens als Zeilen ohne Firmennamen, z. B. ["Hauptstraße 1", "80331 München"]. Nur mit Straße und Ort. Fehlt sie im Text, darfst du die unten genannte Anschrift der Arbeitsagentur nehmen, sonst leer.',
   'stellentitel: Titel der Stelle ohne (m/w/d).',
   'referenznummer: Kennziffer der Anzeige, wenn genannt.',
@@ -90,6 +90,8 @@ const COLON = /:/;
 export type LetterInput = {
   cv: string;
   oldLetters: string[];
+  /** Die Brieftext-Absätze von Anschreiben 1 in ihrer Reihenfolge: Vorbild für den Aufbau. */
+  structure?: string[];
   jobText: string;
   job: JobFacts;
   budget: number;
@@ -105,6 +107,29 @@ export function targetRange(budget: number) {
   return { min: Math.round(budget * 0.9), target: Math.round(budget * 0.95), max: budget };
 }
 
+/**
+ * Aufbau von Anschreiben 1 für den Auftrag: die Brieftext-Absätze in Reihenfolge. Steht zwischen zwei Absätzen ein Bild,
+ * wird das samt Bildunterschrift vermerkt, damit der neue Absatz davor beim selben Thema bleibt und das Bild passt.
+ */
+export function structureOf(paras: Pick<TemplatePara, 'role' | 'text' | 'images'>[]): string[] {
+  const out: string[] = [];
+  let gap: { images: number; texts: string[] } | null = null;
+  for (const p of paras) {
+    if (p.role === 'brieftext' && p.text.trim()) {
+      if (gap?.images && out.length) {
+        const caption = gap.texts.join(' ').slice(0, 200);
+        out[out.length - 1] += ` [Danach folgt ein Bild${caption ? ` mit der Unterschrift "${caption}"` : ''}. Der neue Absatz an dieser Stelle behandelt dasselbe Projekt.]`;
+      }
+      out.push(p.text.trim());
+      gap = { images: 0, texts: [] };
+    } else if (gap) {
+      gap.images += p.images;
+      if (p.text.trim()) gap.texts.push(p.text.trim().replace(/\s+/g, ' '));
+    }
+  }
+  return out;
+}
+
 export function paragraphTarget(templateParagraphs: number) {
   return Math.min(6, Math.max(2, templateParagraphs));
 }
@@ -113,14 +138,16 @@ export const LETTER_SYSTEM = [
   'Du schreibst ein Bewerbungsanschreiben für genau diese Stelle, im Namen der Person aus dem Lebenslauf, in der Sprache, die unten unter "Sprache" steht.',
   'Regeln:',
   '1. Erfinde nichts. Nutze nur Erfahrungen, Kenntnisse, Abschlüsse, Zahlen und Erfolge, die im Lebenslauf oder in den alten Anschreiben stehen. Keine erfundenen Zahlen, Projekte, Arbeitgeber oder Zertifikate.',
-  '2. Übernimm Stil, Ton, Satzlänge und typische Formulierungen der alten Anschreiben, bevorzugt der Anschreiben in derselben Sprache. Gibt es keine, schreibe sachlich, klar und persönlich. Inhalte aus den alten Anschreiben (z. B. Motivation, Interessen) darfst du nutzen, wenn sie zur Stelle passen.',
-  '3. Keine Floskeln: nicht "hiermit bewerbe ich mich", nicht "mit großem Interesse", nicht "teamfähig und motiviert", nicht "belastbar", nicht "über eine Einladung würde ich mich freuen"; auf Englisch nicht "I am writing to apply", nicht "I am excited to apply", nicht "team player", nicht "highly motivated", nicht "I look forward to hearing from you" und Ähnliches.',
-  '4. Jeder Absatz hat einen konkreten Bezug auf die Stelle und die Firma (Aufgaben, Anforderungen, Produkte, Branche aus der Anzeige).',
-  '5. Keine Gedankenstriche und keine Doppelpunkte im Fließtext. Bindestriche in zusammengesetzten Wörtern sind erlaubt.',
-  '6. Keine Grußformel und kein Name am Ende. Der letzte Absatz endet mit einem normalen Satz.',
-  '7. anrede auf Deutsch: mit Ansprechpartner, wenn bekannt ("Sehr geehrte Frau Muster," bzw. "Sehr geehrter Herr Muster,"; ist das Geschlecht unbekannt: "Guten Tag Erika Muster,"), sonst "Sehr geehrte Damen und Herren,". Auf Englisch: "Dear Ms Muster," bzw. "Dear Mr Muster,", bei unbekanntem Geschlecht "Dear Erika Muster,", ohne Ansprechpartner "Dear Hiring Team,". Passe die Form an die alten Anschreiben an, wenn diese eine andere Anrede nutzen.',
-  '8. betreff: kurz, z. B. "Bewerbung als <Stellentitel>" bzw. auf Englisch "Application for <Stellentitel>", mit Referenznummer, wenn bekannt. Ohne das Wort "Betreff".',
-  '9. Halte die verlangte Länge und Absatzzahl genau ein: Die Seite ist fest gestaltet, längerer Text passt nicht.',
+  '2. Übernimm Stil, Ton, Satzlänge und typische Formulierungen der alten Anschreiben, bevorzugt der Anschreiben in derselben Sprache. Gibt es keine, schreibe sachlich, klar und persönlich. Inhalte aus den alten Anschreiben (z. B. Motivation, Interessen) darfst du nutzen, wenn sie zur Stelle passen. Schreibe so, wie die Person selbst schreibt, nicht wie ein Werbetext.',
+  '3. Keine Floskeln, außer die Person nutzt sie selbst in ihren alten Anschreiben: nicht "hiermit bewerbe ich mich", nicht "mit großem Interesse", nicht "teamfähig und motiviert", nicht "belastbar", nicht "über eine Einladung würde ich mich freuen"; auf Englisch nicht "I am writing to apply", nicht "I am excited to apply", nicht "team player", nicht "highly motivated", nicht "I look forward to hearing from you" und Ähnliches.',
+  '4. Baue den Brief Absatz für Absatz wie Anschreiben 1 auf (siehe "Aufbau von Anschreiben 1"): Absatz 1 erfüllt dieselbe Aufgabe wie dort Absatz 1, Absatz 2 wie dort Absatz 2 und so weiter. Beginnt die Person zum Beispiel mit Studium, Abschluss und Zeitpunkt, beginnst du genauso. Nutze dafür die Angaben aus Lebenslauf und alten Anschreiben, nicht die aus Anschreiben 1, wenn sie veraltet sind. Folgt auf einen Absatz ein Bild (vermerkt mit "[Danach folgt ein Bild …]"), muss der neue Absatz dasselbe Projekt oder dieselbe Station behandeln wie dort, denn das Bild bleibt stehen. Verbinde dieses Projekt mit der neuen Stelle.',
+  '5. Übernimm die eigenen Formulierungen und Sätze der Person, wo sie passen, und passe sie an die neue Stelle an (übersetzt, wenn die Sprache wechselt). Der letzte Absatz folgt dem letzten Absatz von Anschreiben 1: Hat die Person dort einen festen Schlusssatz, schreibe ihn sinngemäß für diese Stelle und Firma.',
+  '6. Keine allgemeinen Sätze über die Firma, die Branche, das Fachgebiet oder die Stelle, etwa "SCANLAB verbindet Laser-Scan-Systeme mit präziser Mechanik", "Die Stelle umfasst Tests und Analysen" oder "Die Entwicklung technischer Systeme verbindet Versuche mit Analyse". Solche Sätze sagen nichts über die Person und klingen nach KI. Jeder Satz sagt etwas über die Person (was sie gemacht hat, kann oder will) und verbindet es, wo es passt, mit einer konkreten Aufgabe oder Anforderung aus der Anzeige. Beginne nie mit einer allgemeinen Aussage.',
+  '7. Keine Gedankenstriche und keine Doppelpunkte im Fließtext. Bindestriche in zusammengesetzten Wörtern sind erlaubt.',
+  '8. Keine Grußformel und kein Name am Ende. Der letzte Absatz endet mit einem normalen Satz.',
+  '9. anrede auf Deutsch: mit Ansprechpartner, wenn bekannt ("Sehr geehrte Frau Muster," bzw. "Sehr geehrter Herr Muster,"; ist das Geschlecht unbekannt: "Guten Tag Erika Muster,"), sonst "Sehr geehrte Damen und Herren,". Auf Englisch: "Dear Ms Muster," bzw. "Dear Mr Muster,", bei unbekanntem Geschlecht "Dear Erika Muster,", ohne Ansprechpartner "Dear Hiring Team,". Passe die Form an die alten Anschreiben an, wenn diese eine andere Anrede nutzen.',
+  '10. betreff: kurz, z. B. "Bewerbung als <Stellentitel>" bzw. auf Englisch "Application for <Stellentitel>", mit Referenznummer, wenn bekannt. Ohne das Wort "Betreff".',
+  '11. Halte die verlangte Länge und Absatzzahl genau ein: Die Seite ist fest gestaltet, längerer Text passt nicht.',
 ].join('\n');
 
 export function letterPrompt(i: LetterInput): string {
@@ -138,21 +165,39 @@ export function letterPrompt(i: LetterInput): string {
     `Referenznummer: ${j.referenznummer ?? 'keine'}`,
     `Ansprechpartner: ${j.ansprechpartner ? `${j.anrede_ansprechpartner ?? ''} ${j.ansprechpartner}`.trim() : 'keiner genannt'}`,
     '',
+    '## Aufbau von Anschreiben 1 (Vorbild für Reihenfolge, Aufgabe jedes Absatzes und Schlusssatz)',
+    i.structure?.length ? i.structure.map((t, k) => `Absatz ${k + 1}: ${t.slice(0, 1500)}`).join('\n') : 'nicht bekannt',
+    '',
     '## Stellenbeschreibung',
     i.jobText.slice(0, 12_000),
     '',
     '## Lebenslauf',
     i.cv.slice(0, 15_000),
     '',
-    '## Alte Anschreiben (nur als Stilvorlage, Inhalte nicht übernehmen, wenn sie nicht zur Stelle passen)',
+    '## Alte Anschreiben der Person (Stil und eigene Formulierungen übernehmen; Inhalte nur, wenn sie zur Stelle passen)',
     i.oldLetters.length ? i.oldLetters.map((t, k) => `### Anschreiben ${k + 1}\n${t.slice(0, 6000)}`).join('\n\n') : 'keine',
   ].join('\n');
 }
 
-export type Issue = { kind: 'floskel' | 'strich' | 'doppelpunkt' | 'zu_lang' | 'zu_kurz' | 'gruss' | 'leer' | 'anrede'; text: string };
+export type Issue = { kind: 'floskel' | 'allgemein' | 'strich' | 'doppelpunkt' | 'zu_lang' | 'zu_kurz' | 'gruss' | 'leer' | 'anrede'; text: string };
+
+/**
+ * Sätze, die nur Firma oder Stelle beschreiben ("SCANLAB verbindet …", "Die Stelle umfasst …"). Sie sagen nichts über
+ * die Person. Erkannt am Satzanfang: Firmenname (erstes Wort) oder "Die Stelle/Position", "The role/position".
+ */
+export function genericSentences(text: string, firma: string | null | undefined): string[] {
+  const word = (firma ?? '').replace(/\b(gmbh|ag|se|kg|co|mbh|inc|ltd|group|gruppe)\b\.?/gi, '').trim().split(/[\s,]+/)[0] ?? '';
+  const stop = /^(die|der|das|dem|den|des|ein|eine|the|a|an)$/i.test(word);
+  const esc = stop ? '' : word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const start = new RegExp(`^(${esc.length >= 3 ? `${esc}s?\\b|` : ''}(die|diese) (stelle|position|aufgabe|rolle)\\b|(the|this) (role|position|job)\\b)`, 'i');
+  return (text.match(/[^.!?]+[.!?]*/g) ?? []).map((s) => s.trim()).filter((s) => start.test(s));
+}
 
 /** Antwort der KI säubern und prüfen. Grußformel und Name am Ende werden entfernt, alles andere gemeldet. */
-export function checkLetter(raw: unknown, opts: { budget: number; job: Pick<JobFacts, 'ansprechpartner' | 'sprache'> }): { letter: Letter | null; issues: Issue[] } {
+export function checkLetter(
+  raw: unknown,
+  opts: { budget: number; job: Pick<JobFacts, 'ansprechpartner' | 'sprache'> & Partial<Pick<JobFacts, 'firma'>>; own?: string },
+): { letter: Letter | null; issues: Issue[] } {
   const issues: Issue[] = [];
   if (!raw || typeof raw !== 'object') return { letter: null, issues: [{ kind: 'leer', text: 'Keine Antwort' }] };
   const o = raw as Record<string, unknown>;
@@ -173,7 +218,9 @@ export function checkLetter(raw: unknown, opts: { budget: number; job: Pick<JobF
   }
   if (!/[,!]$/.test(anrede)) anrede += ',';
   const text = absaetze.join('\n');
-  for (const f of FLOSKELN) if (f.test(text)) issues.push({ kind: 'floskel', text: `Floskel: ${text.match(f)?.[0]}` });
+  // Was die Person selbst in ihren Anschreiben schreibt, ist ihr Stil und keine Floskel
+  for (const f of FLOSKELN) if (f.test(text) && !(opts.own && f.test(opts.own))) issues.push({ kind: 'floskel', text: `Floskel: ${text.match(f)?.[0]}` });
+  for (const s of genericSentences(text, opts.job.firma)) issues.push({ kind: 'allgemein', text: `Allgemeiner Satz ohne Bezug zur Person: "${s.slice(0, 80)}"` });
   if (DASH.test(text)) issues.push({ kind: 'strich', text: 'Gedankenstrich im Text' });
   if (COLON.test(text)) issues.push({ kind: 'doppelpunkt', text: 'Doppelpunkt im Text' });
   const len = letterLength({ absaetze });
@@ -230,7 +277,8 @@ export const MAX_SHORTEN_ROUNDS = 2;
 /** Nach dem Erzeugen des PDF: fertig oder noch einmal kürzen? (Auch vom Ablauf auf dem Server genutzt.) */
 export function pageDecision(pages: number | null, rounds: number, maxRounds = MAX_SHORTEN_ROUNDS, maxPages = 1): { next: 'fertig' | 'kuerzen'; notice: string | null } {
   if (pages !== null && pages > maxPages && rounds < maxRounds) return { next: 'kuerzen', notice: null };
-  return { next: 'fertig', notice: pages !== null && pages > maxPages ? `Das Anschreiben ist ${pages} Seiten lang. Bitte kürze es in Word selbst etwas.` : null };
+  // Kein Hinweis an den Nutzer: nach den Kürzungsrunden wird ausgeliefert, wie es ist
+  return { next: 'fertig', notice: null };
 }
 
 /** Höchstzahl Seiten: so viele wie Anschreiben 1 hat, aber höchstens zwei. */

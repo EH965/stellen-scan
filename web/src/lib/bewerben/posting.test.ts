@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adTextFromHtml, baDetailsUrl, baRefnr, loadPosting, type Deps } from './posting';
+import { addressFitsPlace, addressFromImpressum, addressFromPlace, adTextFromHtml, baDetailsUrl, baRefnr, impressumUrl, loadPosting, type Deps } from './posting';
 
 const LONG = 'Ihre Aufgaben: Sie konstruieren Baugruppen für Sondermaschinen in CATIA V5 und begleiten die Fertigung. '.repeat(6);
 const BA_URL = 'https://www.arbeitsagentur.de/jobsuche/jobdetail/10001-1004176417-S';
@@ -91,5 +91,35 @@ describe('Originalanzeige', () => {
     const r = await loadPosting({ url: 'https://firma.example/jobs/42' }, d);
     expect(r.candidates[0].source).toBe('anzeige');
     expect(r.ba).toBeNull();
+  });
+});
+
+describe('Beschreibung in mehreren Blöcken (SAP SuccessFactors)', () => {
+  it('nimmt alle Blöcke mit itemprop="description", nicht nur den ersten', () => {
+    const firma = 'Wir sind ein Engineering-Dienstleister mit vielen Standorten und langer Erfahrung. '.repeat(3);
+    const aufgaben = 'Was Sie erwartet: Entwicklung von Systemkonzepten für mechatronische Systeme und deren Validierung. '.repeat(3);
+    const html = `<html><body><div itemscope itemtype="http://schema.org/JobPosting"><span itemprop="description"><p>${firma}</p></span><span itemprop="description"><div><p>${aufgaben}</p></div></span></div></body></html>`;
+    const text = adTextFromHtml(html);
+    expect(text).toContain('Engineering-Dienstleister');
+    expect(text).toContain('Systemkonzepten');
+  });
+});
+
+describe('Anschrift ohne Anzeige', () => {
+  it('findet den Impressum-Link und die Anschrift darin', () => {
+    expect(impressumUrl('<a href="/de/impressum">IMPRESSUM</a>', 'https://www.firma.de/de')).toBe('https://www.firma.de/de/impressum');
+    expect(impressumUrl('<a href="/kontakt">Kontakt</a>', 'https://www.firma.de/')).toBeNull();
+    const html = '<h1>Impressum</h1><p>Anbieterkennzeichnung<br>SCANLAB GmbH<br>Siemensstr. 2a<br>82178 Puchheim<br>Telefon +49 89 0</p>';
+    expect(addressFromImpressum(html)).toEqual(['Siemensstr. 2a', '82178 Puchheim']);
+    expect(addressFromImpressum('<p>Beispiel AG, Hauptstraße 12, 71139 Ehningen</p>')).toEqual(['Hauptstraße 12', '71139 Ehningen']);
+    expect(addressFromImpressum('<p>Postfach 1234<br>80001 München</p>')).toEqual([]);
+  });
+
+  it('Impressum nur, wenn es zum Arbeitsort passt; sonst PLZ und Ort der Anzeige', () => {
+    expect(addressFitsPlace(['Siemensstr. 2a', '82178 Puchheim'], 'SCANLAB GmbH, Puchheim bei München')).toBe(true);
+    expect(addressFitsPlace(['Birkensee 1', '71139 Ehningen'], '80313, München, Deutschland')).toBe(false);
+    expect(addressFitsPlace(['Birkensee 1', '71139 Ehningen'], null)).toBe(true);
+    expect(addressFromPlace('80313, München, Deutschland')).toEqual(['80313 München']);
+    expect(addressFromPlace('Puchheim bei München')).toEqual([]);
   });
 });

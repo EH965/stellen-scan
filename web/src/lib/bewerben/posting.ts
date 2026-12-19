@@ -166,9 +166,73 @@ export function adTextFromHtml(html: string): string {
     const tag = `${el.getAttribute('id') ?? ''} ${el.getAttribute('class') ?? ''}`;
     if (NOISE.test(tag)) el.remove();
   }
-  const box = root.querySelector('[itemprop="description"]') ?? root.querySelector('main') ?? root.querySelector('article') ?? root.querySelector('body') ?? root;
-  const text = clean(box.structuredText);
+  // Manche Bewerberportale (z. B. SAP SuccessFactors) teilen die Beschreibung auf mehrere Blöcke auf
+  // (Firma, Aufgaben, Profil): alle nehmen, verschachtelte nur einmal.
+  const parts = root.querySelectorAll('[itemprop="description"]');
+  const outer = parts.filter((el) => !parts.some((o) => o !== el && contains(o, el)));
+  const box = root.querySelector('main') ?? root.querySelector('article') ?? root.querySelector('body') ?? root;
+  const text = clean(outer.length ? outer.map((el) => el.structuredText).join('\n\n') : box.structuredText);
   return text.length >= MIN_TEXT ? text.slice(0, MAX_TEXT) : '';
+}
+
+function contains(outer: HTMLElement, inner: HTMLElement) {
+  for (let n = inner.parentNode; n; n = n.parentNode) if (n === outer) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------- Anschrift aus dem Impressum
+
+/** Link zum Impressum auf der Startseite der Firma; null, wenn keiner zu finden ist. */
+export function impressumUrl(html: string, base: string): string | null {
+  const root = parse(html);
+  for (const a of root.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href') ?? '';
+    if (!/impressum|imprint|legal[-_ ]?notice/i.test(`${a.text} ${href}`)) continue;
+    try {
+      const u = new URL(href, base);
+      if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+    } catch {
+      // ungültiger Link
+    }
+  }
+  return null;
+}
+
+const STREET = /^[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.' -]{1,50}\s\d{1,4}\s?[a-zA-Z]?(\s?[-–/]\s?\d{1,4}\s?[a-zA-Z]?)?$/;
+const CITY = /^(?:D-)?(\d{5})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.() /-]{1,40})$/;
+
+/**
+ * Postanschrift aus einem Impressum (in Deutschland Pflicht): die erste Zeile "Straße Nr" mit "PLZ Ort" direkt
+ * darunter oder dahinter. Postfächer zählen nicht. Leere Liste, wenn nichts sicher erkannt wird.
+ */
+export function addressFromImpressum(html: string): string[] {
+  const root = parse(html, { blockTextElements: { script: true, style: true, noscript: true } });
+  for (const el of root.querySelectorAll('script, style, noscript')) el.remove();
+  const lines = root.structuredText.split('\n').flatMap((l) => l.split(/\s*[,|·]\s*/)).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  for (let i = 1; i < lines.length; i++) {
+    const city = lines[i].match(CITY);
+    const street = lines[i - 1];
+    if (city && STREET.test(street) && !/postfach|p\.?\s?o\.?\s?box/i.test(street)) return [street, `${city[1]} ${city[2].trim()}`];
+  }
+  return [];
+}
+
+/** Passt die Anschrift zum Arbeitsort der Anzeige? Ohne bekannten Ort: ja. */
+export function addressFitsPlace(adresse: string[], location: string | null | undefined): boolean {
+  if (!location?.trim()) return true;
+  const m = adresse[adresse.length - 1]?.match(/^(\d{5})\s+(.+)$/);
+  if (!m) return false;
+  const norm = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
+  const city = norm(m[2]).split(/[\s(/-]+/)[0];
+  const loc = norm(location);
+  return loc.includes(m[1]) || (city.length >= 3 && loc.includes(city));
+}
+
+/** Notlösung: "PLZ Ort" aus dem Arbeitsort der Anzeige ("80313, München, Deutschland" → "80313 München"). */
+export function addressFromPlace(location: string | null | undefined): string[] {
+  const m = (location ?? '').match(/\b(\d{5})\b[\s,]+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]+(?: [A-ZÄÖÜa-zäöüß.-]+)*)/);
+  if (!m || /^(deutschland|germany)$/i.test(m[2])) return [];
+  return [`${m[1]} ${m[2].trim()}`];
 }
 
 async function original(url: string, deps: Deps, tried: string[], failed: string[]): Promise<Candidate | null> {

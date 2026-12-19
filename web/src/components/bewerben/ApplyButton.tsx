@@ -6,7 +6,8 @@ import { ApplicationPanel } from './ApplicationPanel';
 import { useApplication } from './useApplication';
 
 /** Knopf "Mit KI bewerben" an einer Stelle im Dashboard. Öffnet einen Dialog mit Fortschritt, Rückfragen und dem
- *  fertigen Anschreiben. Gibt es schon eins (existingId), wird es zuerst gezeigt; "Neu erstellen" startet neu. */
+ *  fertigen Anschreiben. Gibt es schon eins (existingId), wird es gezeigt. Für ein neues Anschreiben schließt man das
+ *  Fenster und startet bei der Stelle erneut. */
 export default function ApplyButton({ postingUrl, existingId, title, company, className = 'inline-flex' }: { postingUrl: string; existingId?: string; title: string; company: string; className?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState(false);
@@ -46,11 +47,6 @@ export default function ApplyButton({ postingUrl, existingId, title, company, cl
           </div>
           <div className="max-h-[75vh] overflow-y-auto px-6 py-5">
             <ApplicationPanel app={app} problem={problem} busy={busy} send={send} />
-            {app?.status === 'done' && !busy && (
-              <button type="button" onClick={() => { reset(); void start({ postingUrl }); }} className="mt-4 text-sm font-semibold text-ink-muted underline underline-offset-2 hover:text-ink">
-                Neu erstellen
-              </button>
-            )}
             {app?.status === 'running' && <p className="mt-5 text-xs text-ink-subtle">Das dauert meist ein bis zwei Minuten. Du kannst das Fenster offen lassen.</p>}
           </div>
         </dialog>

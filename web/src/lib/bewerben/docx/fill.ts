@@ -17,7 +17,7 @@ export type LetterValues = {
   /** Adresszeilen, z. B. ["Hauptstraße 1", "80331 München"] */
   adresse?: string[];
   today?: Ymd;
-  /** Sprache des Anschreibens. Bei "en" werden Datum und eine deutsche Grußformel der Vorlage englisch. */
+  /** Sprache des Anschreibens. Weicht sie von der Vorlage ab, werden Datum und Grußformel angepasst. */
   lang?: 'de' | 'en';
 };
 
@@ -27,6 +27,15 @@ export function englishClosing(text: string): string | null {
   const m = text.match(CLOSING);
   if (!m || /regards|sincerely|yours/i.test(m[0])) return null;
   return `${text.slice(0, m.index)}${m[0].match(/^\s*/)![0]}Kind regards${text.slice((m.index ?? 0) + m[0].length)}`;
+}
+
+/** Deutsche Grußformel statt einer englischen ("Kind regards," → "Mit freundlichen Grüßen"); das Komma danach fällt
+ *  weg (im Deutschen üblich), der Name danach bleibt stehen. */
+export function germanClosing(text: string): string | null {
+  const m = text.match(CLOSING);
+  if (!m || !/regards|sincerely|yours/i.test(m[0])) return null;
+  const rest = text.slice((m.index ?? 0) + m[0].length).replace(/^\s*,/, '');
+  return `${text.slice(0, m.index)}${m[0].match(/^\s*/)![0]}Mit freundlichen Grüßen${rest}`;
 }
 
 export type FillResult = { data: Uint8Array; problems: string[] };
@@ -85,12 +94,13 @@ export async function fillTemplate(src: ArrayBuffer | Uint8Array, template: Temp
   const pattern = body.length > 1 ? (gaps[body.length - 1] ?? []) : spacersBefore(body[0]);
 
   // Feste Absätze merken, um sie danach zu vergleichen
-  // Englischer Brief: deutsche Grußformel (fester Absatz) wird übersetzt, sonst bleibt alles Feste unverändert
+  // Andere Sprache als die Vorlage: die Grußformel (fester Absatz) wird übersetzt, sonst bleibt alles Feste unverändert
   const closingSwap = new Map<Element, string>();
-  if (v.lang === 'en') {
+  if (v.lang) {
+    const swap = v.lang === 'en' ? englishClosing : germanClosing;
     for (const p of paras) {
-      const en = (roleOf.get(p.id) ?? 'fix') === 'fix' ? englishClosing(p.text) : null;
-      if (en) closingSwap.set(p.el, en);
+      const out = (roleOf.get(p.id) ?? 'fix') === 'fix' ? swap(p.text) : null;
+      if (out) closingSwap.set(p.el, out);
     }
   }
   const fixed = paras

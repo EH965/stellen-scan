@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLetter, defaultAnrede, fileBase, fitOnePage, letterLength, maxPagesFor, pageDecision, repairPunctuation, type Letter } from './letter';
+import { checkLetter, defaultAnrede, fileBase, fitOnePage, genericSentences, letterLength, letterPrompt, structureOf, maxPagesFor, pageDecision, repairPunctuation, type Letter } from './letter';
 
 const job = { ansprechpartner: 'Erika Muster', sprache: 'de' as const };
 const L = (absaetze: string[], anrede = 'Sehr geehrte Frau Muster,'): Letter => ({ betreff: 'Bewerbung als Konstrukteur', anrede, absaetze });
@@ -64,10 +64,10 @@ describe('Seitencheck und Kürzungsschleife', () => {
     expect(r).toMatchObject({ pages: 1, rounds: 2, notice: null });
   });
 
-  it('nach zwei Runden immer noch zu lang: ausliefern mit Hinweis', async () => {
+  it('nach zwei Runden immer noch zu lang: ausliefern ohne Hinweis an den Nutzer', async () => {
     const r = await fitOnePage(long, async () => ({ pages: 2, result: null }), shorten);
     expect(r.rounds).toBe(2);
-    expect(r.notice).toContain('2 Seiten');
+    expect(r.notice).toBeNull();
   });
 });
 
@@ -104,5 +104,49 @@ describe('Englische Anzeigen und Seitenzahl', () => {
     expect(pageDecision(2, 0, 2, 2).next).toBe('fertig');
     expect(pageDecision(3, 0, 2, 2).next).toBe('kuerzen');
     expect(pageDecision(2, 0, 2, 1).next).toBe('kuerzen');
+  });
+});
+
+describe('Allgemeine Sätze und eigener Stil', () => {
+  it('erkennt Sätze, die nur Firma oder Stelle beschreiben', () => {
+    const text = 'Ich studiere Maschinenwesen an der TUM. SCANLAB verbindet Laser-Scan-Systeme mit präziser Mechanik. Die Stelle umfasst Tests. Bei SCANLAB möchte ich Prüfverfahren entwickeln.';
+    expect(genericSentences(text, 'SCANLAB GmbH')).toEqual(['SCANLAB verbindet Laser-Scan-Systeme mit präziser Mechanik.', 'Die Stelle umfasst Tests.']);
+    expect(genericSentences('The role combines testing and analysis. I built test rigs.', 'Agile Robots SE')).toEqual(['The role combines testing and analysis.']);
+  });
+
+  it('Firmennamen wie "Die Bahn" machen nicht jeden Satz verdächtig', () => {
+    expect(genericSentences('Die Arbeit an Stellwerken reizt mich.', 'Die Bahn AG')).toEqual([]);
+  });
+
+  it('allgemeiner Satz ist ein Mangel; eigene Wendungen der Person sind keine Floskel', () => {
+    const job = { ansprechpartner: null, sprache: 'de' as const, firma: 'SCANLAB GmbH' };
+    const raw = { betreff: 'Bewerbung', anrede: 'Sehr geehrte Damen und Herren,', absaetze: ['SCANLAB verbindet Mechanik und Optik. Ich freue mich auf Ihre Rückmeldung.'] };
+    const kinds = checkLetter(raw, { budget: 80, job }).issues.map((i) => i.kind);
+    expect(kinds).toContain('allgemein');
+    expect(kinds).toContain('floskel');
+    const own = checkLetter(raw, { budget: 80, job, own: 'Ich freue mich auf Ihre Rückmeldung und ein Gespräch.' }).issues.map((i) => i.kind);
+    expect(own).not.toContain('floskel');
+  });
+
+  it('der Aufbau von Anschreiben 1 steht Absatz für Absatz im Auftrag', () => {
+    const job = { ist_stellenanzeige: true, firma: 'X', ansprechpartner: null, anrede_ansprechpartner: null, adresse: [], stellentitel: 'Y', referenznummer: null, sprache: 'de' as const };
+    const p = letterPrompt({ cv: 'cv', oldLetters: [], jobText: 'job', job, budget: 1500, paragraphs: 2, structure: ['Ich schließe mein Studium ab.', 'Ich würde mich freuen.'] });
+    expect(p).toContain('Absatz 1: Ich schließe mein Studium ab.');
+    expect(p).toContain('Absatz 2: Ich würde mich freuen.');
+  });
+});
+
+describe('Aufbau mit Bildern', () => {
+  it('vermerkt ein Bild mit Unterschrift hinter dem Absatz davor, nicht hinter der Grußformel', () => {
+    const paras = [
+      { role: 'anrede' as const, text: 'Dear Sir or Madam,', images: 0 },
+      { role: 'brieftext' as const, text: 'I study at TUM.', images: 0 },
+      { role: 'brieftext' as const, text: 'At Phantum I build wings.', images: 0 },
+      { role: 'fix' as const, text: '', images: 1 },
+      { role: 'fix' as const, text: 'Figure 1: Delta wing', images: 0 },
+      { role: 'brieftext' as const, text: 'I look forward to it.', images: 0 },
+      { role: 'fix' as const, text: 'Kind regards,', images: 1 },
+    ];
+    expect(structureOf(paras)).toEqual(['I study at TUM.', 'At Phantum I build wings. [Danach folgt ein Bild mit der Unterschrift "Figure 1: Delta wing". Der neue Absatz an dieser Stelle behandelt dasselbe Projekt.]', 'I look forward to it.']);
   });
 });

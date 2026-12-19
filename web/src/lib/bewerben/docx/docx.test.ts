@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { dateLikeTemplate } from './date';
-import { docxParagraphTexts, englishClosing, fillTemplate, type LetterValues } from './fill';
+import { docxParagraphTexts, englishClosing, fillTemplate, germanClosing, type LetterValues } from './fill';
 import { checkFonts, usedFonts } from './fonts';
 import { Docx } from './ooxml';
 import { budgetChars, checkTemplate, closingText, fixedRoles, toTemplateParas, type Role, type TemplatePara } from './template';
@@ -317,5 +317,17 @@ describe('Prüfung der Vorlage', () => {
     expect(fixed[paras.find((x) => x.text.startsWith('Abbildung'))!.id]).toBe('fix');
     expect(fixed[paras.find((x) => x.text === long)!.id]).toBeUndefined();
     expect(fixed[paras.find((x) => x.text === 'Erster Absatz.')!.id]).toBeUndefined();
+  });
+});
+
+describe('Deutsches Anschreiben in englischer Vorlage', () => {
+  it('Datum und Grußformel werden deutsch', () => {
+    expect(dateLikeTemplate('Munich, 3 March 2026', TODAY, 'de')).toBe('Munich, 17. Dezember 2026');
+    expect(dateLikeTemplate('March 3rd, 2026', TODAY, 'de')).toBe('17. Dezember 2026');
+    expect(dateLikeTemplate('Neubiberg, 24.06.2026', TODAY, 'de')).toBe('Neubiberg, 17.12.2026');
+    expect(dateLikeTemplate('March 3, 2026', TODAY)).toBe('December 17, 2026');
+    expect(germanClosing('Kind regards,')).toBe('Mit freundlichen Grüßen');
+    expect(germanClosing('Kind regards,\nMax Muster')).toBe('Mit freundlichen Grüßen\nMax Muster');
+    expect(germanClosing('Mit freundlichen Grüßen')).toBeNull();
   });
 });

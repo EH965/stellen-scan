@@ -8,7 +8,9 @@ import 'server-only';
  *  Schritt 2 pruefen    KI liest Firmendaten und prüft, ob der Text die Anzeige ist (je Kandidat ein Aufruf)
  *  Schritt 3 entwurf    KI schreibt; bei Mängeln "ueberarbeiten" (ein zweiter Aufruf)
  *  Schritt 4 rendern    einsetzen, prüfen, PDF, Seitencheck; bei mehr als einer Seite "kuerzen" (max. 2 Runden)
- * Wartet der Ablauf auf den Nutzer, steht status = 'input' mit phase 'beschreibung' oder 'firmendaten'.
+ * Wartet der Ablauf auf den Nutzer, steht status = 'input' mit phase 'beschreibung' (nur wenn keine Anzeige zu finden
+ * war). Fehlende Anschrift: Impressum der Firma, sonst PLZ und Ort der Anzeige; fehlender Ansprechpartner: neutrale
+ * Anrede. ('firmendaten' gibt es nur noch für ältere, wartende Vorgänge.)
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchPublic } from '@/lib/safe-fetch';
@@ -16,8 +18,8 @@ import { costUsd, draftLetter, extractJob, finalLetter, reviseLetter, shortenLet
 import { BUCKET, enabledFor, entitled, logStep, monthlyLimit, planNames, usedThisMonth } from './config';
 import { fillTemplate } from './docx/fill';
 import { pdfPages } from './extract';
-import { fileBase, maxPagesFor, pageDecision, paragraphTarget, type JobFacts, type Letter } from './letter';
-import { baDetailsUrl, loadPosting, renderOriginal, type BaFacts, type Candidate, type TextSource } from './posting';
+import { fileBase, maxPagesFor, pageDecision, paragraphTarget, structureOf, type JobFacts, type Letter } from './letter';
+import { addressFitsPlace, addressFromImpressum, addressFromPlace, baDetailsUrl, impressumUrl, loadPosting, renderOriginal, type BaFacts, type Candidate, type TextSource } from './posting';
 import { docxToPdf, pdfServiceUrl, renderPageText } from './pdf';
 import { loadDocs, syncDocTexts } from './store';
 import type { TemplatePara } from './docx/template';
@@ -25,7 +27,7 @@ import type { TemplatePara } from './docx/template';
 export const TEST_URL = 'beispiel';
 
 type JobState = {
-  posting: { company: string | null; title: string | null; location: string | null; link_url: string | null };
+  posting: { company: string | null; title: string | null; location: string | null; link_url: string | null; website?: string | null };
   ba?: BaFacts | null;
   candidates?: Candidate[];
   cand?: number;
@@ -146,7 +148,13 @@ export async function startApplication(service: SupabaseClient, userId: string, 
   if ((recent ?? []).length >= 3) throw new UserError('Bitte warte einen Moment, bevor du das nächste Anschreiben startest.', null, 429);
 
   await syncDocTexts(service, userId).catch(() => undefined);
-  const docs = await loadDocs(service, userId);
+  let docs = await loadDocs(service, userId);
+  if (docs.template?.template) {
+    // Ältere Anschreiben 1 an heutige Regeln anpassen (Bildunterschriften, Seitenzahl)
+    const { refreshTemplate } = await import('./vorlage');
+    await refreshTemplate(service, docs.template);
+    docs = await loadDocs(service, userId);
+  }
   if (!docs.cv) throw new UserError('Lade zuerst deinen Lebenslauf hoch.', '/dashboard/konto#unterlagen');
   if (!docs.cv.text) throw new UserError('Aus deinem Lebenslauf ließ sich kein Text lesen (eingescannt oder altes Word-Format?). Bitte lade ihn als PDF mit Text oder als .docx hoch.', '/dashboard/konto#unterlagen');
   if (!docs.template) throw new UserError('Lade zuerst dein Anschreiben 1 als Word-Datei hoch. Es bestimmt das Layout.', '/dashboard/konto#vorlage');
@@ -175,9 +183,11 @@ export async function startApplication(service: SupabaseClient, userId: string, 
   // Nur eigene Treffer: verhindert, dass beliebige Adressen abgerufen werden
   const { data: hit } = await service.from('user_postings').select('posting_url').eq('user_id', userId).eq('posting_url', postingUrl).maybeSingle();
   if (!hit) throw new UserError('Diese Stelle ist nicht in deiner Liste.', null, 404);
-  const { data: p } = await service.from('postings').select('url, link_url, company, title, location').eq('url', postingUrl).maybeSingle();
+  const { data: p } = await service.from('postings').select('url, link_url, company, title, location, employer_id').eq('url', postingUrl).maybeSingle();
   if (!p) throw new UserError('Diese Stelle gibt es nicht mehr.', null, 404);
-  const job: JobState = { posting: { company: p.company, title: p.title, location: p.location, link_url: p.link_url } };
+  // Webseite des Arbeitgebers: dort steht im Impressum die Anschrift, falls die Anzeige keine nennt
+  const { data: emp } = p.employer_id ? await service.from('employers').select('website').eq('id', p.employer_id).maybeSingle() : { data: null };
+  const job: JobState = { posting: { company: p.company, title: p.title, location: p.location, link_url: p.link_url, website: (emp?.website as string | null) ?? null } };
   const { data, error } = await service.from('applications').insert({ user_id: userId, posting_url: postingUrl, step: 1, phase: 'laden', job }).select(SELECT).single();
   if (error || !data) throw new UserError('Das Anschreiben ließ sich nicht starten.', null, 500);
   logStep(data.id, 'start', {});
@@ -323,7 +333,13 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
   if (row.step === 2) {
     const i = job.cand ?? 0;
     const c = job.candidates?.[i];
-    if (!c) return askForText(job, 'Wir konnten die Stellenbeschreibung nicht sicher erkennen.');
+    if (!c) {
+      // Die Seite ohne JavaScript war nicht die Anzeige: einmal im echten Browser versuchen
+      const url = job.candidates?.find((x) => x.source === 'anzeige')?.url;
+      const triedBrowser = (job.tried ?? []).some((x) => x.startsWith('browser'));
+      if (url && !triedBrowser && !job.manual && pdfServiceUrl()) return { step: 1, phase: 'browser', job: { ...job, originalUrl: url, candidates: [] } };
+      return askForText(job, 'Wir konnten die Stellenbeschreibung nicht sicher erkennen.');
+    }
     const { job: facts, usage } = await extractJob(c.text, baHints(job.ba));
     track(usage);
     if (!facts.ist_stellenanzeige && !job.manual) {
@@ -335,12 +351,10 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
       stellentitel: facts.stellentitel ?? job.ba?.titel ?? job.posting.title?.replace(/\s*\((m|w|d|f|x)(\/(m|w|d|f|x))*\)/gi, '').trim() ?? null,
       referenznummer: facts.referenznummer ?? (c.source === 'arbeitsagentur' ? (job.ba?.refnr ?? null) : null),
     };
+    // Keine Rückfrage: fehlt die Anschrift, aus dem Impressum der Firma, sonst PLZ und Ort der Anzeige
+    if (!merged.adresse.length) merged.adresse = await findAddress(job.posting);
     const next: JobState = { ...job, facts: merged, candidates: undefined };
-    const patch: Partial<AppRow> = { job_text: c.text, text_source: c.source };
-    if (!merged.ansprechpartner || !merged.adresse.length) {
-      return { ...patch, status: 'input', phase: 'firmendaten', job: { ...next, message: missingText(merged) } };
-    }
-    return { ...patch, step: 3, phase: 'entwurf', job: next };
+    return { job_text: c.text, text_source: c.source, step: 3, phase: 'entwurf', job: next };
   }
 
   // Schritt 3: Anschreiben schreiben
@@ -351,6 +365,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     const input = {
       cv: cv.text,
       oldLetters: letters,
+      structure: structureOf(tpl),
       jobText: row.job_text ?? '',
       job: job.facts as JobFacts,
       budget: template.budget_chars ?? 1500,
@@ -427,9 +442,19 @@ function askForText(job: JobState, why: string): Partial<AppRow> {
   return { status: 'input', step: 1, phase: 'beschreibung', job: { ...job, candidates: undefined, message: `${why} Bitte kopiere den Text der Anzeige hier hinein.` } };
 }
 
-function missingText(f: JobFacts) {
-  const miss = [!f.ansprechpartner ? 'keinen Ansprechpartner' : null, !f.adresse.length ? 'keine Anschrift' : null].filter(Boolean);
-  return `Die Anzeige nennt ${miss.join(' und ')}. Ergänze die Angaben, wenn du sie kennst, oder lass die Felder leer.`;
+/** Anschrift ohne KI: Impressum auf der Webseite der Firma, wenn es zum Arbeitsort passt; sonst "PLZ Ort" der Anzeige. */
+async function findAddress(posting: JobState['posting']): Promise<string[]> {
+  const fallback = addressFromPlace(posting.location);
+  if (!posting.website) return fallback;
+  try {
+    const home = await getHtml(posting.website, 8_000);
+    const url = (home && impressumUrl(home, posting.website)) || new URL('/impressum', posting.website).toString();
+    const page = await getHtml(url, 8_000);
+    const found = page ? addressFromImpressum(page) : [];
+    return found.length && addressFitsPlace(found, posting.location) ? found : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function baHints(ba: BaFacts | null | undefined) {

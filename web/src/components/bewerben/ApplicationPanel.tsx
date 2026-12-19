@@ -122,7 +122,6 @@ export function Result({ app }: { app: AppView }) {
         {app.hasDocx && <a href={`${base}?format=docx`} className="btn btn-sm btn-primary"><FileText className="h-4 w-4" aria-hidden="true" />Word herunterladen</a>}
         {app.hasPdf && <a href={`${base}?format=pdf`} className="btn btn-sm btn-secondary"><Download className="h-4 w-4" aria-hidden="true" />PDF herunterladen</a>}
       </div>
-      <p className="text-xs text-ink-subtle">Bitte lies das Anschreiben vor dem Absenden. Die KI nutzt nur deinen Lebenslauf, kann sich aber irren.</p>
     </div>
   );
 }

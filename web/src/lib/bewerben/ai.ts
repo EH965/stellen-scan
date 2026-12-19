@@ -131,14 +131,14 @@ export async function extractJob(text: string, hints: string): Promise<{ job: Jo
 // ---------------------------------------------------------------- Anschreiben
 
 /** Schwere Mängel, für die sich ein zweiter Versuch lohnt. */
-export const SERIOUS: Issue['kind'][] = ['floskel', 'strich', 'doppelpunkt', 'zu_lang', 'zu_kurz', 'leer'];
+export const SERIOUS: Issue['kind'][] = ['floskel', 'allgemein', 'strich', 'doppelpunkt', 'zu_lang', 'zu_kurz', 'leer'];
 
 export type Draft = { letter: Letter | null; issues: Issue[]; raw: unknown };
 
 /** Erster Entwurf (ein Aufruf). */
 export async function draftLetter(i: LetterInput): Promise<{ draft: Draft; usage: Usage }> {
   const { data, usage } = await ask(LETTER_SYSTEM, letterPrompt(i), LETTER_SCHEMA, 'anschreiben', 'medium', 50_000);
-  const c = checkLetter(data, { budget: i.budget, job: i.job });
+  const c = checkLetter(data, { budget: i.budget, job: i.job, own: i.oldLetters.join('\n') });
   return { draft: { ...c, raw: data }, usage };
 }
 
@@ -146,7 +146,7 @@ export async function draftLetter(i: LetterInput): Promise<{ draft: Draft; usage
 export async function reviseLetter(i: LetterInput, d: Draft): Promise<{ draft: Draft; usage: Usage }> {
   const prompt = `${letterPrompt(i)}\n\n## Dein letzter Entwurf\n${JSON.stringify(d.letter ?? d.raw)}\n\n${feedback(d.issues)}`;
   const { data, usage } = await ask(LETTER_SYSTEM, prompt, LETTER_SCHEMA, 'anschreiben', 'low', 50_000);
-  const c = checkLetter(data, { budget: i.budget, job: i.job });
+  const c = checkLetter(data, { budget: i.budget, job: i.job, own: i.oldLetters.join('\n') });
   return { draft: { ...c, raw: data }, usage };
 }
 

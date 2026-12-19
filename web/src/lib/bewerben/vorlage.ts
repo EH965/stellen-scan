@@ -78,6 +78,39 @@ export async function analyze(bytes: Uint8Array): Promise<{ paragraphs: Template
   return { paragraphs, checks, budget: budgetChars(paragraphs), fonts, pages, usage };
 }
 
+/**
+ * Gespeichertes Anschreiben 1 an die heutigen Regeln anpassen, ohne den Nutzer zu fragen: Absätze, die nach den festen
+ * Regeln bleiben (z. B. Bildunterschriften), werden "bleibt", und eine fehlende Seitenzahl wird nachgetragen.
+ * Andere Zuordnungen des Nutzers bleiben unverändert. Fehler hier blockieren nie ein Anschreiben.
+ */
+export async function refreshTemplate(service: SupabaseClient, row: DocRow): Promise<void> {
+  if (!row.template?.length) return;
+  try {
+    const { data: blob } = await service.storage.from(BUCKET).download(row.path);
+    if (!blob) return;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const docx = await Docx.load(bytes);
+    const fixed = fixedRoles(docx.paragraphs());
+    let changed = false;
+    const paragraphs = row.template.map((p) => {
+      if (!fixed[p.id] || p.role === 'fix') return p;
+      changed = true;
+      return { ...p, role: 'fix' as Role };
+    });
+    let pages = row.pages;
+    if (pages == null) {
+      pages = await templatePages(docx, bytes);
+      if (pages != null) changed = true;
+    }
+    if (!changed) return;
+    const budget = budgetChars(paragraphs);
+    const checks = withBudgetCheck(checkTemplate(paragraphs, { pages, fonts: await usedFonts(docx) }), budget);
+    await service.from('application_docs').update({ template: paragraphs, checks, budget_chars: budget, pages }).eq('id', row.id);
+  } catch (e) {
+    console.error('[bewerben] Anschreiben 1 auffrischen:', e instanceof Error ? e.message : 'unbekannt');
+  }
+}
+
 function withBudgetCheck(checks: Check[], budget: number): Check[] {
   if (budget > 0 && budget < 500) {
     return [...checks, { level: 'hinweis', text: `Der Brieftext von Anschreiben 1 ist mit ${budget} Zeichen sehr kurz. Das neue Anschreiben wird genauso kurz.` }];
