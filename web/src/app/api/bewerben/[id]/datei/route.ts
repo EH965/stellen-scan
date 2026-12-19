@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fileFor, getApplication } from '@/lib/bewerben/jobs';
 import { guard, notFound } from '@/lib/bewerben/http';
+import { asciiName } from '@/lib/bewerben/letter';
 
 const TYPES = {
   pdf: 'application/pdf',
@@ -22,7 +23,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   return new NextResponse(file.bytes as BodyInit, {
     headers: {
       'Content-Type': TYPES[format],
-      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${file.name}"`,
+      // Name mit Umlauten und Leerzeichen (filename*), dazu eine ASCII-Fassung für ältere Programme
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${asciiName(file.name)}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLetter, defaultAnrede, fileBase, fitOnePage, genericSentences, letterLength, letterPrompt, structureOf, maxPagesFor, pageDecision, repairPunctuation, type Letter } from './letter';
+import { asciiName, checkLetter, defaultAnrede, fileBase, namePattern, fitOnePage, genericSentences, letterLength, letterPrompt, structureOf, maxPagesFor, pageDecision, repairPunctuation, type Letter } from './letter';
 
 const job = { ansprechpartner: 'Erika Muster', sprache: 'de' as const };
 const L = (absaetze: string[], anrede = 'Sehr geehrte Frau Muster,'): Letter => ({ betreff: 'Bewerbung als Konstrukteur', anrede, absaetze });
@@ -79,8 +79,22 @@ describe('Kleinigkeiten', () => {
   });
 
   it('Dateiname ohne Sonderzeichen', () => {
-    expect(fileBase('Müller & Söhne GmbH', 'Konstrukteur (m/w/d) – Sondermaschinenbau')).toBe('Anschreiben_Mueller_Soehne_GmbH_Konstrukteur_Sondermaschinenbau');
-    expect(fileBase(null, null)).toBe('Anschreiben');
+    expect(fileBase('Müller & Söhne GmbH', 'Konstrukteur (m/w/d) – Sondermaschinenbau')).toBe('Bewerbung Müller & Söhne Konstrukteur – Sondermaschinenbau');
+    expect(fileBase(null, null)).toBe('Bewerbung');
+    expect(fileBase('ACME Inc.', 'Engineer (all genders)', null, 'en')).toBe('Application ACME Engineer');
+  });
+
+  it('übernimmt den Aufbau des Dateinamens aus der Vorlage', () => {
+    const p = namePattern('u/vorlage/1797609600056-Application-Agile-Robots-Mechanical-Engineer.docx', 'Agile Robots SE\t\t\t', 'Application as a Mechanical Engineer');
+    expect(p).toEqual({ parts: [{ text: 'Application' }, { slot: 'firma' }, { slot: 'stelle' }], sep: ' ' });
+    expect(fileBase('SCANLAB GmbH', 'Ingenieur für Prüfverfahren (m/w/d)', p, 'de')).toBe('Bewerbung SCANLAB Ingenieur für Prüfverfahren');
+    expect(fileBase('SCANLAB GmbH', 'Test Engineer', p, 'en')).toBe('Application SCANLAB Test Engineer');
+    // eigener Name bleibt, altes Datum fällt weg, Unterstriche bleiben Unterstriche
+    const q = namePattern('1797609600056-Bewerbung_Emilien_Hoffmann_Siemens_Konstrukteur_2026.docx', 'Siemens AG', 'Bewerbung als Konstrukteur');
+    expect(fileBase('Bosch GmbH', 'Entwicklungsingenieur Antriebe', q)).toBe('Bewerbung_Emilien_Hoffmann_Bosch_Entwicklungsingenieur_Antriebe');
+    // ohne erkennbare Firma oder Stelle: kein Muster
+    expect(namePattern('1797609600056-Anschreiben-final.docx', 'Siemens AG', 'Bewerbung als Konstrukteur')).toBeNull();
+    expect(asciiName('Bewerbung Müller Prüfer "neu"')).toBe('Bewerbung Mueller Pruefer neu');
   });
 });
 

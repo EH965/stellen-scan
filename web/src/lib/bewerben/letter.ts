@@ -311,18 +311,86 @@ export function defaultAnrede(job: Pick<JobFacts, 'ansprechpartner' | 'anrede_an
   return `Guten Tag ${job.ansprechpartner},`;
 }
 
-/** Dateiname ohne Sonderzeichen: Anschreiben_Firma_Stellentitel */
-export function fileBase(firma: string | null | undefined, titel: string | null | undefined) {
-  const map: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue', ß: 'ss' };
-  const part = (s: string | null | undefined) =>
-    (s ?? '')
-      .replace(/\((m|w|d|f|x)(\/(m|w|d|f|x))*\)/gi, '')
-      .replace(/[äöüÄÖÜß]/g, (c) => map[c])
-      .normalize('NFKD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/[^A-Za-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 40)
-      .replace(/_+$/, '');
-  return ['Anschreiben', part(firma), part(titel)].filter(Boolean).join('_');
+// ---------------------------------------------------------------- Dateiname wie bei der Vorlage
+
+const UMLAUT: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue', ß: 'ss' };
+const LEGAL_TAIL = /[\s,]+(gmbh|ag|se|kg|kgaa|ug|mbh|ohg|gbr|e\.?\s?v\.?|inc\.?|ltd\.?|llc|plc|s\.?a\.?|b\.?v\.?|n\.?v\.?|co\.?|&|\(haftungsbeschränkt\)|haftungsbeschränkt)\s*$/i;
+/** Wörter, die zum festen Teil eines Dateinamens gehören, nicht zum Stellentitel ("Bewerbung als ..."). */
+const NAME_WORDS = new Set(['application', 'bewerbung', 'anschreiben', 'cover', 'letter', 'motivationsschreiben', 'as', 'als', 'a', 'an',
+  'for', 'the', 'um', 'die', 'den', 'der', 'stelle', 'position', 'initiativbewerbung']);
+
+/** Firmenname ohne Rechtsform am Ende: "Agile Robots SE" -> "Agile Robots", "Müller & Co. KG" -> "Müller". */
+export function shortCompany(s: string | null | undefined) {
+  let out = (s ?? '').replace(/\s+/g, ' ').trim();
+  for (let prev = ''; prev !== out; ) { prev = out; out = out.replace(LEGAL_TAIL, '').trim(); }
+  return out;
+}
+
+/** Stellentitel ohne Geschlechtsangabe: "Konstrukteur (m/w/d) – Sondermaschinenbau" -> "Konstrukteur – Sondermaschinenbau". */
+function shortTitle(s: string | null | undefined) {
+  return (s ?? '').replace(/\(\s*(m|w|d|f|x|div|i)(\s*\/\s*(m|w|d|f|x|div|i))+\s*\)|\(\s*all genders?\s*\)|\(\s*gn\s*\)/gi, '').replace(/\s+/g, ' ').trim();
+}
+
+const norm = (w: string) => w.replace(/[äöüÄÖÜß]/g, (c) => UMLAUT[c]).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+export type NamePart = { text: string } | { slot: 'firma' | 'stelle' };
+export type NamePattern = { parts: NamePart[]; sep: string };
+
+/**
+ * Aufbau des Dateinamens aus dem Namen der Vorlage ablesen. Beispiel: "Application-Agile-Robots-Mechanical-Engineer"
+ * mit Firma "Agile Robots SE" und Betreff "Application as a Mechanical Engineer" ergibt "Application {firma} {stelle}".
+ * Wörter der Firma -> {firma}, Wörter des Betreffs -> {stelle}, alles andere bleibt (z. B. der eigene Name), reine
+ * Zahlen (alte Daten) fallen weg. Beim Hochladen wurden Leerzeichen zu "-"; "_" bleibt "_". Ohne erkennbare Firma
+ * und Stelle: null.
+ */
+export function namePattern(stored: string, firma: string | null | undefined, betreff: string | null | undefined): NamePattern | null {
+  const stem = stored.replace(/^.*\//, '').replace(/^\d{10,}-/, '').replace(/\.[a-z0-9]+$/i, '');
+  const sep = (stem.match(/_/g)?.length ?? 0) > (stem.match(/-/g)?.length ?? 0) ? '_' : ' ';
+  const tokens = stem.split(/[-_\s]+/).filter(Boolean);
+  const firmWords = new Set(shortCompany(firma).split(/[\s&+.,/-]+/).map(norm).filter(Boolean));
+  const titleWords = new Set((betreff ?? '').split(/[\s,;:/()–-]+/).map(norm).filter((w) => w && !NAME_WORDS.has(w) && !firmWords.has(w)));
+  const parts: NamePart[] = [];
+  let firmaSeen = false, stelleSeen = false;
+  for (const tok of tokens) {
+    const n = norm(tok);
+    if (!n || /^\d+$/.test(n)) continue;
+    const slot = firmWords.has(n) ? 'firma' : titleWords.has(n) ? 'stelle' : null;
+    const last = parts[parts.length - 1];
+    if (slot) {
+      if (last && 'slot' in last && last.slot === slot) continue;
+      if ((slot === 'firma' && firmaSeen) || (slot === 'stelle' && stelleSeen)) continue;
+      parts.push({ slot });
+      if (slot === 'firma') firmaSeen = true; else stelleSeen = true;
+    } else {
+      parts.push({ text: tok });
+    }
+  }
+  return firmaSeen && stelleSeen ? { parts, sep } : null;
+}
+
+const TRANSLATE: Record<'de' | 'en', Record<string, string>> = {
+  de: { application: 'Bewerbung', cover: 'Anschreiben', letter: '' },
+  en: { bewerbung: 'Application', anschreiben: 'Cover Letter', motivationsschreiben: 'Cover Letter' },
+};
+
+/**
+ * Dateiname (ohne Endung) für ein neues Anschreiben im Aufbau der Vorlage, sonst "Bewerbung Firma Stelle".
+ * Feste Wörter folgen der Sprache des Anschreibens ("Application" -> "Bewerbung"). Umlaute und Leerzeichen bleiben;
+ * nur Zeichen, die Windows in Dateinamen verbietet, fallen weg.
+ */
+export function fileBase(firma: string | null | undefined, titel: string | null | undefined, pattern?: NamePattern | null, lang: 'de' | 'en' = 'de') {
+  const p = pattern ?? { parts: [{ text: lang === 'en' ? 'Application' : 'Bewerbung' }, { slot: 'firma' }, { slot: 'stelle' }], sep: ' ' };
+  const value = (part: NamePart) => {
+    if ('text' in part) return TRANSLATE[lang][part.text.toLowerCase()] ?? part.text;
+    const v = part.slot === 'firma' ? shortCompany(firma) : shortTitle(titel);
+    return p.sep === ' ' ? v : v.replace(/\s+/g, p.sep);
+  };
+  const name = p.parts.map(value).filter(Boolean).join(p.sep)
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150).trim();
+  return name || (lang === 'en' ? 'Application' : 'Bewerbung');
+}
+
+/** Für den Download-Kopf: derselbe Name nur aus ASCII-Zeichen (ältere Programme). */
+export function asciiName(name: string) {
+  return name.replace(/[äöüÄÖÜß]/g, (c) => UMLAUT[c]).normalize('NFKD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '').trim() || 'Bewerbung';
 }

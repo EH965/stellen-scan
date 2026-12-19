@@ -18,7 +18,7 @@ import { costUsd, draftLetter, extractJob, finalLetter, reviseLetter, shortenLet
 import { BUCKET, enabledFor, letterQuota, logStep, planNames, usedThisMonth } from './config';
 import { fillTemplate } from './docx/fill';
 import { pdfPages } from './extract';
-import { fileBase, maxPagesFor, pageDecision, paragraphTarget, structureOf, type JobFacts, type Letter } from './letter';
+import { fileBase, namePattern, maxPagesFor, pageDecision, paragraphTarget, structureOf, type JobFacts, type Letter } from './letter';
 import { addressFitsPlace, addressFromImpressum, addressFromPlace, baDetailsUrl, impressumUrl, loadPosting, renderOriginal, type BaFacts, type Candidate, type TextSource } from './posting';
 import { docxToPdf, pdfServiceUrl, renderPageText } from './pdf';
 import { loadDocs, syncDocTexts } from './store';
@@ -490,7 +490,12 @@ export async function fileFor(service: SupabaseClient, row: AppRow, format: 'pdf
   if (!path) return null;
   const { data } = await service.storage.from(BUCKET).download(path);
   if (!data) return null;
-  const name = `${fileBase(row.job?.facts?.firma ?? row.job?.posting.company, row.job?.facts?.stellentitel ?? row.job?.posting.title)}.${format}`;
+  // Aufbau des Dateinamens wie bei der hochgeladenen Vorlage (Anschreiben 1); ohne Vorlage "Bewerbung Firma Stelle"
+  const { data: tpl } = await service.from('application_docs').select('path, template').eq('user_id', row.user_id).eq('kind', 'vorlage').maybeSingle();
+  const roles = (tpl?.template ?? []) as { role: string; text: string }[];
+  const pattern = tpl ? namePattern(tpl.path as string, roles.find((r) => r.role === 'empfaenger_firma')?.text, roles.find((r) => r.role === 'betreff')?.text) : null;
+  const lang = row.job?.facts?.sprache === 'en' ? 'en' : 'de';
+  const name = `${fileBase(row.job?.facts?.firma ?? row.job?.posting.company, row.job?.facts?.stellentitel ?? row.job?.posting.title, pattern, lang)}.${format}`;
   return { bytes: new Uint8Array(await data.arrayBuffer()), name };
 }
 
