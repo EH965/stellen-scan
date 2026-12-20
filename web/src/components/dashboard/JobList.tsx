@@ -19,8 +19,9 @@ function Action({ url, status, label, icon: Icon, active = false }: { url: strin
   );
 }
 
-/** apply: nur bei eingeschaltetem "Mit KI bewerben" gesetzt (Stelle -> vorhandenes Anschreiben). */
-export default function JobList({ items, empty, locked = 0, apply = null }: { items: UserPosting[]; empty: React.ReactNode; locked?: number; apply?: Record<string, string> | null }) {
+/** apply: nur bei eingeschaltetem "Mit KI bewerben" gesetzt (Stelle -> vorhandenes Anschreiben).
+ *  newSince: Stichtag für "Neu" (vorheriger Besuch); null = alles Ungesehene der letzten 30 Tage ist neu. */
+export default function JobList({ items, empty, locked = 0, apply = null, newSince = null }: { items: UserPosting[]; empty: React.ReactNode; locked?: number; apply?: Record<string, string> | null; newSince?: string | null }) {
   if (!items.length && !locked) return <div className="rounded-lg border border-line bg-surface-raised px-6 py-12 text-center text-ink-muted">{empty}</div>;
   return (
     <>
@@ -29,7 +30,7 @@ export default function JobList({ items, empty, locked = 0, apply = null }: { it
         const p = item.postings;
         if (!p) return null;
         const age = daysSince(p.posted_date);
-        const isNew = item.status === 'neu' && !p.gone_at && (age === null || age <= NEW_DAYS);
+        const isNew = item.status === 'neu' && !p.gone_at && (age === null || age <= NEW_DAYS) && (!newSince || Date.parse(item.found_at) > Date.parse(newSince));
         const border = item.match_note?.includes('Grenzfall');
         return (
           <li key={item.posting_url} className="group flex items-start gap-4 px-5 py-4 hover:bg-surface-muted">

@@ -13,6 +13,8 @@ import StartScanCard from '@/components/dashboard/StartScanCard';
 import MonitorCta from '@/components/dashboard/MonitorCta';
 import MonitorActive from '@/components/dashboard/MonitorActive';
 import CompanySummary from '@/components/dashboard/CompanySummary';
+import MarkVisit from '@/components/dashboard/MarkVisit';
+import { newSince } from '@/lib/visit';
 import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
 import { enabledFor } from '@/lib/bewerben/config';
 import { doneByPosting } from '@/lib/bewerben/jobs';
@@ -65,6 +67,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     );
   }
 
+  // "Neu" = seit dem vorigen Besuch dazugekommen (bleibt während des Besuchs stehen)
+  const since = newSince(profile.last_visit_at, profile.prev_visit_at);
   let query = supabase
     .from('user_postings')
     .select(POSTING_SELECT_INNER)
@@ -73,6 +77,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .limit(200);
   if (filter === 'alle') query = query.neq('status', 'ausgeblendet');
   else if (['neu', 'gemerkt', 'ausgeblendet'].includes(filter)) query = query.eq('status', filter);
+  if (filter === 'neu' && since) query = query.gt('found_at', since);
   // Nicht mehr ausgeschriebene Stellen verschwinden; gemerkte bleiben sichtbar, mit Hinweis
   if (filter !== 'gemerkt') query = query.is('postings.gone_at', null);
 
@@ -82,7 +87,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     supabase.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle<Subscription>(),
     query,
     supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true),
-    supabase.from('user_postings').select('posting_url, postings!inner(gone_at)', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'neu').is('postings.gone_at', null),
+    (() => { const q = supabase.from('user_postings').select('posting_url, postings!inner(gone_at)', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'neu').is('postings.gone_at', null); return since ? q.gt('found_at', since) : q; })(),
     companies.eq('careers_status', 'ok'),
     supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true).in('careers_status', ['missing', 'error']),
     supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),
@@ -125,6 +130,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <div>
+      <MarkVisit />
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold sm:text-4xl">Deine Stellen</h1>
@@ -176,6 +182,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <JobList
             items={items}
             apply={apply}
+            newSince={since}
             locked={filter === 'alle' || filter === 'neu' ? lockedJobs : 0}
             empty={
               scan && scan.status !== 'done'

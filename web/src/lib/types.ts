@@ -78,6 +78,9 @@ export type SearchProfile = {
   frequency: Frequency;
   next_scan_at: string | null;
   last_scan_at: string | null;
+  /** letzter und vorletzter Besuch der Stellen-Seite ("Neu" seit dem vorigen Besuch) */
+  last_visit_at?: string | null;
+  prev_visit_at?: string | null;
 };
 
 export type Subscription = {

@@ -357,3 +357,6 @@ alter table public.page_checks enable row level security;
 alter table public.employers add column if not exists careers_repair_at timestamptz;
 -- Bis wann neue Firmen im gemeinsamen Katalog für diesen Nutzer schon geprüft sind
 alter table public.search_profiles add column if not exists catalog_seen_at timestamptz;
+-- "Neu" im Dashboard = seit dem vorigen Besuch dazugekommen; nur der Server schreibt (Service-Rolle)
+alter table public.search_profiles add column if not exists last_visit_at timestamptz;
+alter table public.search_profiles add column if not exists prev_visit_at timestamptz;
