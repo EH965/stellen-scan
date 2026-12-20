@@ -15,7 +15,7 @@ import MonitorActive from '@/components/dashboard/MonitorActive';
 import CompanySummary from '@/components/dashboard/CompanySummary';
 import MarkVisit from '@/components/dashboard/MarkVisit';
 import { newSince } from '@/lib/visit';
-import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
+import { ACTIVE_STATUSES, planFor, planOf, rhythmFor } from '@/lib/plans';
 import { enabledFor } from '@/lib/bewerben/config';
 import { doneByPosting } from '@/lib/bewerben/jobs';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -101,7 +101,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const scan = (scans?.[0] as Scan) ?? null;
   const active = sub && ACTIVE_STATUSES.includes(sub.status);
-  const currentPlan = active ? planFor(sub.frequency) : undefined;
+  const currentPlan = active ? planOf(sub) : undefined;
   const wishedPlan = planFor(plan);
   const items = (postings ?? []) as unknown as UserPosting[];
   const view = (v: string) => `/dashboard?filter=${filter}${v === 'karte' ? '&ansicht=karte' : ''}`;
@@ -152,14 +152,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             employers={employerCount}
             pages={okCount ?? 0}
             planName={wishedPlan?.name}
-            href={`/dashboard/abo${wishedPlan ? `?plan=${wishedPlan.frequency}` : ''}`}
+            href={`/dashboard/abo${wishedPlan ? `?plan=${wishedPlan.key}` : ''}`}
           />
         )}
         {active && (
           <MonitorActive
             employers={employerCount}
             pages={okCount ?? 0}
-            schedule={currentPlan?.schedule}
+            schedule={rhythmFor(sub?.frequency)?.schedule ?? currentPlan?.schedule}
             nextScanAt={profile.next_scan_at}
             running={scan?.status === 'queued' || scan?.status === 'running'}
             newCount={newCount ?? 0}

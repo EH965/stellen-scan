@@ -264,6 +264,8 @@ alter table public.geo_places enable row level security;
 
 -- Freizugang ohne Stripe (z. B. Gründer, Tester)
 alter table public.subscriptions add column if not exists comp boolean not null default false;
+-- Abo-Modell ab 2026-12-20: "monat" (14,90 €) oder "quartal" (8,90 €/Monat, 3 Monate fest); frequency = Mail-Rhythmus, vom Nutzer wählbar
+alter table public.subscriptions add column if not exists plan text check (plan in ('monat', 'quartal'));
 
 -- Paywall: gesperrte Zeilen liefert die Datenbank nur an Abonnenten aus
 alter table public.user_postings add column if not exists locked boolean not null default false;

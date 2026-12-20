@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUser } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getStripe, siteUrl } from '@/lib/stripe';
-import { ACTIVE_STATUSES, planFor, priceIdFor, type Frequency } from '@/lib/plans';
+import { ACTIVE_STATUSES, DEFAULT_RHYTHM, planFor, priceIdFor } from '@/lib/plans';
 import { LEGAL, VAT_NOTE } from '@/lib/legal';
 
 export async function POST(request: NextRequest) {
@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.redirect(`${siteUrl()}/login?next=/dashboard/abo`, 303);
 
   const form = await request.formData();
-  const frequency = String(form.get('frequency') ?? '') as Frequency;
+  const plan = planFor(String(form.get('plan') ?? ''));
   // Ausdrückliches Verlangen des sofortigen Beginns samt Kenntnis der Wertersatzpflicht (§ 356 Abs. 4, § 357a Abs. 2 BGB)
   if (form.get('consent') !== 'on') return back('consent');
   const consentAt = new Date().toISOString();
@@ -19,22 +19,22 @@ export async function POST(request: NextRequest) {
   // Nur lokal zum Testen, solange Stripe nicht eingerichtet ist: Abo ohne Zahlung als Freizugang freischalten und
   // die erste Prüfung gleich fällig machen. In Produktion (oder sobald ein Stripe-Schlüssel da ist) nie.
   if (process.env.NODE_ENV === 'development' && !process.env.STRIPE_SECRET_KEY) {
-    if (!planFor(frequency)) return back('error');
+    if (!plan) return back('error');
     const service = createServiceClient();
     const t = new Date();
     const { error } = await service.from('subscriptions').upsert(
-      { user_id: user.id, status: 'active', comp: true, frequency, current_period_end: new Date(t.getTime() + 30 * 86_400_000).toISOString(), updated_at: t.toISOString() },
+      { user_id: user.id, status: 'active', comp: true, plan: plan.key, frequency: DEFAULT_RHYTHM, current_period_end: new Date(t.getTime() + 30 * 86_400_000).toISOString(), updated_at: t.toISOString() },
       { onConflict: 'user_id' },
     );
     if (error) {
       console.error('Testabo fehlgeschlagen', error.message);
       return back('error');
     }
-    await service.from('search_profiles').update({ frequency, next_scan_at: t.toISOString() }).eq('user_id', user.id);
+    await service.from('search_profiles').update({ frequency: DEFAULT_RHYTHM, next_scan_at: t.toISOString() }).eq('user_id', user.id);
     return back('success');
   }
 
-  const price = priceIdFor(frequency);
+  const price = plan && plan.key !== 'free' ? priceIdFor(plan.key) : undefined;
   if (!price) return back('error');
 
   try {
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
       line_items: [{ price, quantity: 1 }],
       subscription_data: { metadata: { user_id: user.id, early_start_consent_at: consentAt } },
       metadata: { user_id: user.id, early_start_consent_at: consentAt },
-      custom_text: { submit: { message: 'Laufzeit ein Monat, verlängert sich automatisch, jederzeit zum Monatsende kündbar. Du hast verlangt, dass das Abo sofort beginnt; bei einem Widerruf innerhalb von 14 Tagen zahlst du anteilig für die erbrachte Zeit.' } },
+      custom_text: { submit: { message: `${plan!.minMonths > 1 ? `${plan!.price} pro Monat, monatlich abgebucht. Mindestlaufzeit ${plan!.minMonths} Monate, danach verlängert es sich monatlich und ist jederzeit zum Monatsende kündbar.` : `${plan!.price} pro Monat. Laufzeit ein Monat, verlängert sich automatisch, jederzeit zum Monatsende kündbar.`} Du hast verlangt, dass das Abo sofort beginnt; bei einem Widerruf innerhalb von 14 Tagen zahlst du anteilig für die erbrachte Zeit.` } },
       allow_promotion_codes: true,
       billing_address_collection: 'auto',
       locale: 'de',

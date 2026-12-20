@@ -39,7 +39,7 @@ Datum
 }
 
 export function agbText() {
-  const prices = PLANS.map((p) => `- ${p.name} (${p.schedule}): ${p.price} pro Monat`).join('\n');
+  const prices = PLANS.map((p) => `- ${p.name}: ${p.price} pro Monat. ${p.term}`).join('\n');
   return `ALLGEMEINE GESCHÄFTSBEDINGUNGEN (Stand: ${LEGAL.updated})
 
 § 1 Geltungsbereich und Anbieter
@@ -56,16 +56,16 @@ Wir bemühen uns um vollständige und passende Ergebnisse, schulden aber keinen 
 Für die Nutzung ist ein Konto mit gültiger E-Mail-Adresse nötig. Die Zugangsdaten sind geheim zu halten. Ein Konto ist persönlich und nicht übertragbar. Du kannst dein Konto jederzeit löschen; ein laufendes Abo endet damit ebenfalls.
 
 § 4 Vertragsschluss
-Mit der Registrierung kommt ein kostenloser Nutzungsvertrag über den Startscan und das Dashboard zustande. Das Abo schließt du im Bereich „Abo“ ab: Du wählst eine Frequenz, siehst Preis, Laufzeit und Kündigungsmöglichkeit, bestätigst den Hinweis zum Widerrufsrecht und klickst auf „Zahlungspflichtig abonnieren“. Bis zu diesem Klick kannst du deine Auswahl jederzeit ändern oder abbrechen. Mit dem Klick gibst du ein verbindliches Angebot ab. Anschließend leiten wir dich zu unserem Zahlungsdienst Stripe weiter, wo du deine Zahlungsart hinterlegst. Der Vertrag kommt zustande, sobald die Zahlung bestätigt ist; brichst du bei Stripe ab, kommt kein Vertrag zustande. Nach Vertragsschluss schicken wir dir eine Bestätigung mit diesen AGB und der Widerrufsbelehrung per E-Mail. Diese AGB kannst du außerdem jederzeit unter ${SITE}/agb abrufen, drucken oder speichern.
+Mit der Registrierung kommt ein kostenloser Nutzungsvertrag über den Startscan und das Dashboard zustande. Das Abo schließt du im Bereich „Abo“ ab: Du wählst ein Abo, siehst Preis, Laufzeit und Kündigungsmöglichkeit, bestätigst den Hinweis zum Widerrufsrecht und klickst auf „Zahlungspflichtig abonnieren“. Bis zu diesem Klick kannst du deine Auswahl jederzeit ändern oder abbrechen. Mit dem Klick gibst du ein verbindliches Angebot ab. Anschließend leiten wir dich zu unserem Zahlungsdienst Stripe weiter, wo du deine Zahlungsart hinterlegst. Der Vertrag kommt zustande, sobald die Zahlung bestätigt ist; brichst du bei Stripe ab, kommt kein Vertrag zustande. Nach Vertragsschluss schicken wir dir eine Bestätigung mit diesen AGB und der Widerrufsbelehrung per E-Mail. Diese AGB kannst du außerdem jederzeit unter ${SITE}/agb abrufen, drucken oder speichern.
 
 § 5 Preise und Zahlung
 ${prices}
 ${VAT_NOTE}
 Der Preis wird monatlich im Voraus über Stripe abgerechnet, zuerst bei Abschluss und danach jeweils zum Beginn eines neuen Monats. Du kannst die Zahlungsarten nutzen, die Stripe im Bestellvorgang anbietet. Rechnungen findest du im Kundenportal unter „Abo“.
-Wechselst du während eines Monats die Frequenz, gilt die neue Frequenz ab dem nächsten Lauf. Der Preisunterschied für den Rest des Monats wird anteilig berechnet und mit der nächsten Monatsrechnung verrechnet.
+Du kannst zwischen den Abos wechseln. Der Preisunterschied für den Rest des Monats wird anteilig berechnet und mit der nächsten Monatsrechnung verrechnet. Wechselst du zu „3 Monate“, beginnt dessen Mindestlaufzeit von drei Monaten mit dem Wechsel. Wie oft wir dir Mails schicken (täglich, zweimal oder einmal pro Woche), stellst du im Bereich „Abo“ selbst ein; das ändert den Preis nicht.
 
 § 6 Laufzeit und Kündigung
-Das Abo läuft jeweils einen Monat und verlängert sich automatisch um einen weiteren Monat, wenn es nicht gekündigt wird. Du kannst jederzeit zum Ende des laufenden Monats kündigen, ohne Frist. Bis dahin bleibt der Dienst nutzbar; bereits gezahlte Beträge für den laufenden Monat werden nicht anteilig erstattet. Das gesetzliche Widerrufsrecht bleibt davon unberührt.
+Das Abo „Monatlich“ läuft jeweils einen Monat und verlängert sich automatisch um einen weiteren Monat, wenn es nicht gekündigt wird. Du kannst jederzeit zum Ende des laufenden Monats kündigen, ohne Frist. Das Abo „3 Monate“ hat eine Mindestlaufzeit von drei Monaten ab Abschluss; eine Kündigung wird frühestens zum Ende dieser drei Monate wirksam. Danach verlängert es sich jeweils um einen Monat und ist jederzeit zum Ende des laufenden Monats kündbar. Bis zum Ende bleibt der Dienst nutzbar; bereits gezahlte Beträge für den laufenden Monat werden nicht anteilig erstattet. Das gesetzliche Widerrufsrecht bleibt davon unberührt.
 Kündigen kannst du online über ${SITE}/kuendigen (auch ohne Anmeldung), im Dashboard unter „Abo“ über das Kundenportal oder per E-Mail an ${LEGAL.email}.
 Das Recht beider Seiten zur außerordentlichen Kündigung aus wichtigem Grund bleibt unberührt. Ein wichtiger Grund für uns liegt insbesondere vor, wenn der Dienst missbräuchlich genutzt wird (§ 7) oder du mit der Zahlung von zwei Monatsbeiträgen in Verzug bist.
 
@@ -97,7 +97,7 @@ const date = (d: Date, withTime = false) =>
 
 /** Vertragsbestätigung nach dem Abschluss eines Abos (§ 312f Abs. 2 BGB), als Text-Mail. */
 export function contractConfirmation({ plan, start, consentAt, subscriptionId }: { plan: Plan | undefined; start: Date; consentAt: string | null; subscriptionId: string }) {
-  const planLine = plan ? `${plan.name} (${plan.schedule}), ${plan.price} pro Monat` : 'Stellen-Scan Abo';
+  const planLine = plan ? `${plan.name}, ${plan.price} pro Monat. ${plan.term}` : 'Stellen-Scan Abo';
   const consent = consentAt
     ? `Am ${date(new Date(consentAt), true)} Uhr hast du ausdrücklich verlangt, dass wir schon vor Ablauf der Widerrufsfrist mit dem Abo beginnen, und bestätigt, dass du bei einem Widerruf einen Anteil für die bis dahin erbrachten Leistungen zahlst.`
     : '';

@@ -22,13 +22,13 @@ export default function MonitorCta({ employers, pages, href }: { employers: numb
           <p className="mt-3 text-ink-inverse-muted">
             Wir prüfen deine <strong className="font-semibold text-ink-inverse">{employers} Firmen</strong>
             {pages ? <> mit <strong className="font-semibold text-ink-inverse">{pages} Karriereseiten</strong></> : null}{' '}
-            jede Woche und schicken dir freitags nur neue, passende Stellen. Mit dem Abo kommt die Mail zweimal pro Woche oder jeden Tag unter der Woche.
+            jede Woche und schicken dir freitags nur neue, passende Stellen. Mit dem Abo kommt die Mail jeden Tag unter der Woche, so erfährst du als Erster von neuen Stellen.
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link href={href} className="btn btn-md btn-inverse">
               Abo ansehen <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-            <span className="text-sm text-ink-inverse-muted">ab {cheapest.price} im Monat, monatlich kündbar</span>
+            <span className="text-sm text-ink-inverse-muted">ab {cheapest.price} im Monat</span>
           </div>
         </div>
       </div>

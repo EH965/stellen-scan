@@ -3,7 +3,7 @@ import Link from 'next/link';
 import PageHero from '@/components/dashboard/PageHero';
 import { redirect } from 'next/navigation';
 import { getUser } from '@/lib/supabase/server';
-import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
+import { ACTIVE_STATUSES, planOf } from '@/lib/plans';
 import { dateTime } from '@/lib/format';
 import PasswordForm from '@/components/dashboard/PasswordForm';
 import DeleteAccount from '@/components/dashboard/DeleteAccount';
@@ -29,7 +29,7 @@ export default async function AccountPage() {
   ]);
   const email = user.email ?? '';
   const active = Boolean(sub && ACTIVE_STATUSES.includes(sub.status));
-  const plan = active ? planFor(sub?.frequency) : undefined;
+  const plan = active ? planOf(sub) : undefined;
   const since = new Date(user.created_at).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
 
   return (

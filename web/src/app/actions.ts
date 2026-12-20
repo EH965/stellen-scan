@@ -6,7 +6,7 @@ import { getUser } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { dispatchStartScan } from '@/lib/scan-trigger';
 import { splitTerms } from '@/lib/format';
-import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
+import { ACTIVE_STATUSES, planOf } from '@/lib/plans';
 import { checkCareersPage } from '@/lib/safe-fetch';
 import { searchPlaces } from '@/lib/places';
 import { ENTRY_OPTIONS, EXPERIENCE_OPTIONS, INDUSTRIES } from '@/lib/types';
@@ -173,10 +173,10 @@ export async function addEmployer(_prev: FormState, formData: FormData): Promise
   if (!url) return { error: 'Bitte die vollständige Adresse der Karriereseite angeben (beginnt mit https://).' };
 
   const [{ data: sub }, { count }] = await Promise.all([
-    supabase.from('subscriptions').select('status, frequency').eq('user_id', user.id).maybeSingle(),
+    supabase.from('subscriptions').select('status, plan, comp').eq('user_id', user.id).maybeSingle(),
     supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true),
   ]);
-  const plan = sub && ACTIVE_STATUSES.includes(sub.status) ? planFor(sub.frequency) : undefined;
+  const plan = sub && ACTIVE_STATUSES.includes(sub.status) ? planOf(sub) : undefined;
   if (plan?.employerLimit && (count ?? 0) >= plan.employerLimit) {
     return { error: `Dein Plan umfasst bis zu ${plan.employerLimit} aktive Firmen. Entferne eine andere Firma oder wechsle den Plan.` };
   }

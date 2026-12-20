@@ -4,7 +4,7 @@ import { getStripe } from '@/lib/stripe';
 import { syncSubscription } from '@/lib/subscriptions';
 import { sendMail } from '@/lib/mail';
 import { contractConfirmation } from '@/lib/contract-text';
-import { frequencyForPrice, planFor } from '@/lib/plans';
+import { planFor, planForPrice } from '@/lib/plans';
 import { LEGAL } from '@/lib/legal';
 
 export async function POST(request: NextRequest) {
@@ -52,7 +52,7 @@ async function confirmContract(session: Stripe.Checkout.Session, sub: Stripe.Sub
   if (sub.metadata?.confirmation_sent_at) return;
   const to = session.customer_details?.email || session.customer_email;
   if (!to) return;
-  const plan = planFor(frequencyForPrice(sub.items.data[0]?.price?.id));
+  const plan = planFor(planForPrice(sub.items.data[0]?.price?.id));
   const sent = await sendMail({
     to,
     subject: 'Vertragsbestätigung: dein Stellen-Scan Abo',

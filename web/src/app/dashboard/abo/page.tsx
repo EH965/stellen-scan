@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getUser } from '@/lib/supabase/server';
-import FrequencyPicker from '@/components/dashboard/FrequencyPicker';
+import PlanPicker from '@/components/dashboard/PlanPicker';
 import Alert from '@/components/Alert';
-import { ACTIVE_STATUSES, FREE_PLAN, planFor, type Frequency } from '@/lib/plans';
+import { ACTIVE_STATUSES, FREE_PLAN, RHYTHMS, planFor, planOf, rhythmFor, type PlanKey } from '@/lib/plans';
 import type { Subscription } from '@/lib/types';
 import Link from 'next/link';
 import { VAT_NOTE } from '@/lib/legal';
 import { dateTime } from '@/lib/format';
 import ScanField from '@/components/dashboard/ScanField';
-import { setMails } from './actions';
+import { setMails, setRhythm } from './actions';
 import { createServiceClient } from '@/lib/supabase/service';
 import { enabledFor, letterQuota, usedThisMonth } from '@/lib/bewerben/config';
 
@@ -18,7 +18,8 @@ export const metadata: Metadata = { title: 'Abo & Zahlung' };
 const MESSAGES: Record<string, { tone: 'positive' | 'info' | 'danger'; title: string; text?: string }> = {
   success: { tone: 'positive', title: 'Danke, dein Abo ist aktiv', text: 'Die Bestätigung kann ein paar Sekunden dauern. Der erste Lauf folgt zum nächsten Termin.' },
   cancelled: { tone: 'info', title: 'Zahlung abgebrochen', text: 'Es wurde nichts berechnet.' },
-  changed: { tone: 'positive', title: 'Abo gewechselt', text: 'Die Änderung gilt ab der nächsten Prüfung.' },
+  changed: { tone: 'positive', title: 'Abo gewechselt', text: 'Der Preis wird anteilig verrechnet.' },
+  rhythmus: { tone: 'positive', title: 'Gespeichert', text: 'Der neue Rhythmus gilt ab der nächsten Prüfung.' },
   consent: { tone: 'danger', title: 'Bitte bestätige die Hinweise', text: 'Setz das Häkchen zum Widerrufsrecht, damit wir mit dem Abo gleich starten können.' },
   'mails-aus': { tone: 'info', title: 'Mails abbestellt', text: 'Du bekommst keine Mails mit neuen Stellen mehr. Ohne Abo suchen wir dann auch nicht weiter.' },
   'mails-an': { tone: 'positive', title: 'Mails wieder eingeschaltet' },
@@ -43,11 +44,12 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
     const [quota, used] = await Promise.all([letterQuota(service, user.id), usedThisMonth(service, user.id)]);
     if (quota > 0) letters = { left: Math.max(0, quota - used), quota };
   }
-  const current = active ? planFor(sub!.frequency) : undefined;
-  // Ohne Abo: kostenlos (freitags eine Mail)
+  const current = active ? planOf(sub) : undefined;
+  // Ohne Abo: kostenlos (freitags eine Mail); mit Abo der gewählte Mail-Rhythmus
   const shown = current ?? FREE_PLAN;
+  const rhythm = current ? rhythmFor(sub?.frequency) ?? RHYTHMS[0] : undefined;
   const msg = status ? MESSAGES[status] : undefined;
-  const preselect = (planFor(plan)?.frequency ?? current?.frequency) as Frequency | undefined;
+  const preselect = (planFor(plan)?.key ?? current?.key) as PlanKey | undefined;
 
   const billing = sub?.current_period_end && !sub.comp
     ? new Date(sub.current_period_end).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -66,7 +68,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
             <p className="mt-2 text-ink-inverse-muted">
               {profile?.mail_off
                 ? 'Die Mails hast du abbestellt.'
-                : `${shown.schedule} prüfen wir deine Firmen und schicken dir neue Stellen.`}
+                : `${rhythm?.schedule ?? shown.schedule} prüfen wir deine Firmen und schicken dir neue Stellen.`}
             </p>
             <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4 text-sm">
               <div>
@@ -97,19 +99,44 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.7fr)]">
+        <div className="space-y-6">
+        {active && rhythm && (
+          <section className="card sm:p-7" aria-labelledby="rhythmus-titel">
+            <h1 id="rhythmus-titel" className="text-2xl font-bold">Wie oft willst du Mails?</h1>
+            <p className="mb-6 mt-2 text-ink-muted">Wir prüfen deine Firmen und schicken dir neue Stellen um 18 Uhr. Täglich erfährst du am schnellsten davon; ist dir das zu viel, wähle seltener.</p>
+            <form action={setRhythm} className="space-y-6">
+              <fieldset>
+                <legend className="sr-only">Mail-Rhythmus</legend>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {RHYTHMS.map((r) => (
+                    <label key={r.key} className="flex cursor-pointer flex-col rounded-lg border border-line-control bg-surface-raised p-4 transition-colors hover:border-ink has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:shadow-[0_0_0_1px_var(--accent)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus">
+                      <input type="radio" name="rhythm" value={r.key} defaultChecked={r.key === rhythm.key} className="sr-only" />
+                      <span className="font-bold text-ink">{r.name}</span>
+                      <span className="mt-1 text-sm text-ink-muted">{r.schedule}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button type="submit" className="btn btn-primary">Speichern</button>
+            </form>
+          </section>
+        )}
         <section className="card sm:p-7">
-          <h1 className="text-2xl font-bold">{active ? 'Wie oft sollen wir prüfen?' : 'Öfter informiert mit Abo'}</h1>
+          {active
+            ? <h2 className="text-2xl font-bold">Dein Abo</h2>
+            : <h1 className="text-2xl font-bold">Jeden Tag informiert mit Abo</h1>}
           <p className="mb-8 mt-2 text-ink-muted">
             {active
-              ? 'Du kannst jederzeit zum anderen Abo wechseln. Nach einer Kündigung geht es kostenlos weiter, mit einer Mail pro Woche.'
-              : 'Kostenlos schicken wir dir freitags neue, passende Stellen. Mit einem Abo prüfen wir öfter und du erfährst früher von neuen Stellen. Monatlich kündbar.'}
+              ? 'Du kannst zwischen den Abos wechseln. Nach dem Ende geht es kostenlos weiter, mit einer Mail pro Woche.'
+              : 'Kostenlos schicken wir dir freitags neue, passende Stellen. Mit einem Abo kommen sie jeden Tag, auf Wunsch seltener, und du bewirbst dich als Erster.'}
           </p>
           <form action={active ? '/api/subscription' : '/api/checkout'} method="post" className="space-y-8">
-            <FrequencyPicker value={preselect} current={current?.frequency} legend={active ? 'Abo auswählen' : 'Wie oft sollen wir prüfen?'} />
+            <PlanPicker value={preselect} current={current?.key === 'free' ? undefined : current?.key} legend={active ? 'Abo wechseln' : 'Abo auswählen'} />
             {!active && (
               <div className="space-y-3 text-sm text-ink-muted">
                 <p>
-                  Preis pro Monat, monatlich im Voraus. Laufzeit ein Monat, verlängert sich automatisch um einen Monat, jederzeit zum Monatsende kündbar.{' '}
+                  Preis pro Monat, monatlich im Voraus. „3 Monate“: Mindestlaufzeit drei Monate, danach verlängert es sich um je einen Monat und ist
+                  jederzeit zum Monatsende kündbar. „Monatlich“: Laufzeit ein Monat, verlängert sich automatisch, jederzeit zum Monatsende kündbar.{' '}
                   {VAT_NOTE} Es gelten unsere <Link href="/agb" className="font-medium text-ink underline underline-offset-4">AGB</Link>.
                 </p>
                 <label className="flex items-start gap-3">
@@ -128,11 +155,12 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
           </form>
           {!active && <p className="mt-4 text-xs text-ink-subtle">Zahlung über Stripe: Karte, SEPA-Lastschrift und weitere Methoden.</p>}
         </section>
+        </div>
 
         <aside className="card h-fit sm:p-7">
           <h2 className="text-lg font-bold">Zahlung und Rechnungen</h2>
           <ul className="mt-4 space-y-3 text-sm">
-            {['Monatlich kündbar, ohne Mindestlaufzeit', 'Zahlung sicher über Stripe', 'Rechnungen jederzeit zum Herunterladen'].map((t) => (
+            {['„Monatlich“ jederzeit kündbar, „3 Monate“ nach drei Monaten', 'Zahlung sicher über Stripe', 'Rechnungen jederzeit zum Herunterladen'].map((t) => (
               <li key={t} className="flex gap-3 text-ink-muted"><span className="mt-2 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-accent" aria-hidden="true" />{t}</li>
             ))}
           </ul>

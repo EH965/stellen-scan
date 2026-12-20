@@ -1,54 +1,87 @@
+/** Mail-Rhythmus (Schlüssel aus alter Zeit, so liest ihn auch der Scanner): täglich, zweimal oder einmal pro Woche. */
 export type Frequency = 'daily' | 'every3' | 'weekly';
 
+/** Bezahlte Abos: "quartal" = 8,90 € im Monat, die ersten 3 Monate fest; "monat" = 14,90 €, monatlich kündbar. */
+export type PlanKey = 'quartal' | 'monat';
+
 export type Plan = {
-  frequency: Frequency;
+  key: PlanKey | 'free';
   name: string;
   audience: string;
   price: string;
+  /** Laufzeit in einem Satz (Preiskarten, Abo-Seite) */
+  term: string;
+  /** Mindestlaufzeit in Monaten (1 = monatlich kündbar) */
+  minMonths: number;
   schedule: string;
   employerLimit: number | null;
   features: string[];
   /** KI-Anschreiben je Kalendermonat ("Mit KI bewerben"); 0 = nicht enthalten. */
   letters: number;
   featured?: boolean;
+  /** kurzer Hinweis neben dem Preis, z. B. die Ersparnis */
+  note?: string;
 };
+
+/** Mail-Rhythmen, die Abonnenten wählen können; ohne Abo gilt "weekly" (freitags). */
+export const RHYTHMS: { key: Frequency; name: string; schedule: string }[] = [
+  { key: 'daily', name: 'Täglich', schedule: 'Montag bis Freitag um 18 Uhr' },
+  { key: 'every3', name: 'Zweimal pro Woche', schedule: 'Dienstags und freitags um 18 Uhr' },
+  { key: 'weekly', name: 'Einmal pro Woche', schedule: 'Freitags um 18 Uhr' },
+];
+
+/** Rhythmus eines neuen Abos, bis der Nutzer etwas anderes einstellt. */
+export const DEFAULT_RHYTHM: Frequency = 'daily';
+
+export function rhythmFor(frequency: string | null | undefined) {
+  return RHYTHMS.find((r) => r.key === frequency);
+}
 
 /**
  * Kostenlos: hat jeder ab der Registrierung, ohne Abschluss. Startscan, alle Stellen und Firmen im Dashboard,
- * freitags eine Mail mit neuen Stellen. Technisch ist das die Frequenz "weekly" (früher das 4,90-€-Abo).
+ * freitags eine Mail mit neuen Stellen (Rhythmus "weekly").
  */
 export const FREE_PLAN: Plan = {
-  frequency: 'weekly',
+  key: 'free',
   name: 'Kostenlos',
   audience: 'Für den Einstieg',
   price: '0 €',
+  term: 'Ohne Zahlungsdaten.',
+  minMonths: 0,
   schedule: 'Freitags um 18 Uhr',
   employerLimit: null,
   features: ['Alle Stellen und Firmen aus deinem Startscan', 'Eine Mail pro Woche', 'Eigene Firmen hinzufügen'],
   letters: 0,
 };
 
-/** Bezahlte Abos (über Stripe). */
+const PAID_FEATURES = ['Alle Stellen und Firmen', 'Mails täglich, zweimal oder einmal pro Woche, wie du willst', 'Eigene Firmen hinzufügen'];
+
+/** Bezahlte Abos (über Stripe), empfohlenes zuerst. Leistungen gleich, nur Preis und Laufzeit unterscheiden sich. */
 export const PLANS: Plan[] = [
   {
-    frequency: 'every3',
-    name: 'Zweimal pro Woche',
-    audience: 'Für die aktive Suche',
-    price: '7,90 €',
-    schedule: 'Dienstags und freitags um 18 Uhr',
+    key: 'quartal',
+    name: '3 Monate',
+    audience: 'Für deine Jobsuche',
+    price: '8,90 €',
+    term: 'Mindestlaufzeit 3 Monate, danach monatlich kündbar.',
+    minMonths: 3,
+    schedule: 'Täglich um 18 Uhr, auf Wunsch seltener',
     employerLimit: null,
-    features: ['Alle Stellen und Firmen', 'Mail dienstags und freitags', 'Eigene Firmen hinzufügen'],
-    letters: 30,
+    features: PAID_FEATURES,
+    letters: 50,
     featured: true,
+    note: '40 % günstiger',
   },
   {
-    frequency: 'daily',
-    name: 'Täglich',
-    audience: 'Als Erster bewerben',
-    price: '12,90 €',
-    schedule: 'Unter der Woche um 18 Uhr',
+    key: 'monat',
+    name: 'Monatlich',
+    audience: 'Flexibel',
+    price: '14,90 €',
+    term: 'Monatlich kündbar.',
+    minMonths: 1,
+    schedule: 'Täglich um 18 Uhr, auf Wunsch seltener',
     employerLimit: null,
-    features: ['Alle Stellen und Firmen', 'Mail unter der Woche', 'Eigene Firmen hinzufügen'],
+    features: PAID_FEATURES,
     letters: 50,
   },
 ];
@@ -66,25 +99,26 @@ export function featuresOf(plan: Plan, letters = false): string[] {
   return [...plan.features, FREE_TRIAL_LETTERS === 1 ? '1 KI-Anschreiben zum Ausprobieren' : `${FREE_TRIAL_LETTERS} KI-Anschreiben zum Ausprobieren`];
 }
 
-/** Bezahltes Abo zu einer Frequenz; undefined für "weekly" (kostenlos) und Unbekanntes. */
-export function planFor(frequency: string | null | undefined): Plan | undefined {
-  return PLANS.find((p) => p.frequency === frequency);
+/** Bezahltes Abo zu einem Schlüssel (z. B. aus ?plan=); undefined für Unbekanntes. */
+export function planFor(key: string | null | undefined): Plan | undefined {
+  return PLANS.find((p) => p.key === key);
 }
 
-/** Stripe-Preis eines bezahlten Abos. Kostenlos hat keinen; das alte Wochen-Abo wird nicht mehr verkauft. */
-export function priceIdFor(frequency: Frequency): string | undefined {
-  return {
-    daily: process.env.STRIPE_PRICE_DAILY,
-    every3: process.env.STRIPE_PRICE_EVERY3,
-    weekly: undefined,
-  }[frequency];
+/** Abo eines Nutzers aus seiner Zeile in subscriptions. Freizugang ohne Angabe zählt wie das 3-Monats-Abo. */
+export function planOf(sub: { plan?: string | null; comp?: boolean | null } | null | undefined): Plan | undefined {
+  if (!sub) return undefined;
+  return planFor(sub.plan) ?? (sub.comp ? PLANS[0] : undefined);
 }
 
-export function frequencyForPrice(priceId: string | null | undefined): Frequency | undefined {
+/** Stripe-Preis eines Abos. */
+export function priceIdFor(key: PlanKey): string | undefined {
+  return { monat: process.env.STRIPE_PRICE_MONAT, quartal: process.env.STRIPE_PRICE_QUARTAL }[key];
+}
+
+export function planForPrice(priceId: string | null | undefined): PlanKey | undefined {
   if (!priceId) return undefined;
-  if (priceId === process.env.STRIPE_PRICE_DAILY) return 'daily';
-  if (priceId === process.env.STRIPE_PRICE_EVERY3) return 'every3';
-  if (process.env.STRIPE_PRICE_WEEKLY && priceId === process.env.STRIPE_PRICE_WEEKLY) return 'weekly'; // altes Abo, falls noch eins läuft
+  if (priceId === process.env.STRIPE_PRICE_MONAT) return 'monat';
+  if (priceId === process.env.STRIPE_PRICE_QUARTAL) return 'quartal';
   return undefined;
 }
 

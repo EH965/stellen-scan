@@ -2171,7 +2171,7 @@ def start_scan(d: DB, scan: dict):
         if free and not LOCK_FREE:
             upsell = ("Öfter als einmal pro Woche?",
                       f"Kostenlos prüfen wir deine {len(mine)} Firmen jede Woche und schicken dir freitags neue, passende "
-                      "Stellen. Mit dem Abo kommt die Mail zweimal pro Woche oder jeden Tag unter der Woche.", "/dashboard/abo")
+                      "Stellen. Mit dem Abo kommt die Mail jeden Tag unter der Woche, auf Wunsch seltener.", "/dashboard/abo")
         elif free and len(hits) > FREE_JOBS:
             upsell = (f"{plural(len(hits) - FREE_JOBS, 'weitere Stelle wartet', 'weitere Stellen warten')} auf dich",
                       f"Mit dem Abo siehst du alle {len(hits)} passenden Stellen und alle {len(mine)} Firmen. Danach "

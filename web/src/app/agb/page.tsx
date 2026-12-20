@@ -39,7 +39,7 @@ function Address() {
 
 export default function AgbPage() {
   return (
-    <LegalPage title="AGB und Widerrufsbelehrung" intro={<p>Die wichtigsten Punkte kurz: Der Startscan ist kostenlos. Das Abo kostet einen festen Betrag pro Monat und ist jederzeit zum Ende des bezahlten Monats kündbar, auch online über <Link href="/kuendigen" className="font-medium text-ink underline underline-offset-4">Verträge hier kündigen</Link>.</p>}>
+    <LegalPage title="AGB und Widerrufsbelehrung" intro={<p>Die wichtigsten Punkte kurz: Der Startscan ist kostenlos. Das Abo kostet einen festen Betrag pro Monat. „Monatlich“ ist jederzeit zum Monatsende kündbar, „3 Monate“ nach den ersten drei Monaten, auch online über <Link href="/kuendigen" className="font-medium text-ink underline underline-offset-4">Verträge hier kündigen</Link>.</p>}>
       <nav aria-label="Inhalt" className="mt-10 rounded-lg border border-line bg-surface-muted p-6">
         <p className="text-sm font-semibold text-ink">Inhalt</p>
         <ol className="mt-3 grid gap-1.5 text-sm sm:grid-cols-2">
@@ -101,7 +101,7 @@ export default function AgbPage() {
       <Section id="vertrag" title="§ 4 Vertragsschluss">
         <p>
           Mit der Registrierung kommt ein kostenloser Nutzungsvertrag über den Startscan und das Dashboard zustande. Das Abo schließt du im Bereich „Abo“ ab:
-          Du wählst eine Frequenz, siehst Preis, Laufzeit und Kündigungsmöglichkeit, bestätigst den Hinweis zum Widerrufsrecht und klickst auf
+          Du wählst ein Abo, siehst Preis, Laufzeit und Kündigungsmöglichkeit, bestätigst den Hinweis zum Widerrufsrecht und klickst auf
           „Zahlungspflichtig abonnieren“. Bis zu diesem Klick kannst du deine Auswahl jederzeit ändern oder abbrechen. Mit dem Klick gibst du ein
           verbindliches Angebot ab. Anschließend leiten wir dich zu unserem Zahlungsdienst Stripe weiter, wo du deine Zahlungsart hinterlegst. Der Vertrag
           kommt zustande, sobald die Zahlung bestätigt ist; brichst du bei Stripe ab, kommt kein Vertrag zustande.
@@ -115,7 +115,7 @@ export default function AgbPage() {
       <Section id="preise" title="§ 5 Preise und Zahlung">
         <ul>
           {PLANS.map((p) => (
-            <li key={p.frequency}><strong>{p.name}</strong> ({p.schedule}): {p.price} pro Monat</li>
+            <li key={p.key}><strong>{p.name}</strong>: {p.price} pro Monat. {p.term}</li>
           ))}
         </ul>
         <p>{VAT_NOTE || <Gap>Hinweis zur Umsatzsteuer: Kleinunternehmer nach § 19 UStG oder inklusive Umsatzsteuer</Gap>}</p>
@@ -124,16 +124,13 @@ export default function AgbPage() {
           Zahlungsarten nutzen, die Stripe im Bestellvorgang anbietet. Rechnungen findest du im Kundenportal unter „Abo“.
         </p>
         <p>
-          Wechselst du während eines Monats die Frequenz, gilt die neue Frequenz ab dem nächsten Lauf. Der Preisunterschied für den Rest des Monats wird
-          anteilig berechnet und mit der nächsten Monatsrechnung verrechnet.
+          Du kannst zwischen den Abos wechseln. Der Preisunterschied für den Rest des Monats wird anteilig berechnet und mit der nächsten Monatsrechnung verrechnet. Wechselst du zu „3 Monate“, beginnt dessen Mindestlaufzeit von drei Monaten mit dem Wechsel. Wie oft wir dir Mails schicken (täglich, zweimal oder einmal pro Woche), stellst du im Bereich „Abo“ selbst ein; das ändert den Preis nicht.
         </p>
       </Section>
 
       <Section id="laufzeit" title="§ 6 Laufzeit und Kündigung">
         <p>
-          Das Abo läuft jeweils einen Monat und verlängert sich automatisch um einen weiteren Monat, wenn es nicht gekündigt wird. Du kannst jederzeit zum
-          Ende des laufenden Monats kündigen, ohne Frist. Bis dahin bleibt der Dienst nutzbar; bereits gezahlte Beträge für den laufenden Monat werden nicht
-          anteilig erstattet. Das gesetzliche Widerrufsrecht bleibt davon unberührt.
+          Das Abo „Monatlich“ läuft jeweils einen Monat und verlängert sich automatisch um einen weiteren Monat, wenn es nicht gekündigt wird. Du kannst jederzeit zum Ende des laufenden Monats kündigen, ohne Frist. Das Abo „3 Monate“ hat eine Mindestlaufzeit von drei Monaten ab Abschluss; eine Kündigung wird frühestens zum Ende dieser drei Monate wirksam. Danach verlängert es sich jeweils um einen Monat und ist jederzeit zum Ende des laufenden Monats kündbar. Bis zum Ende bleibt der Dienst nutzbar; bereits gezahlte Beträge für den laufenden Monat werden nicht anteilig erstattet. Das gesetzliche Widerrufsrecht bleibt davon unberührt.
         </p>
         <p>Kündigen kannst du</p>
         <ul>

@@ -86,7 +86,10 @@ export type SearchProfile = {
 export type Subscription = {
   user_id: string;
   status: string;
+  /** Mail-Rhythmus, vom Nutzer gewählt */
   frequency: Frequency | null;
+  /** Abo: "quartal" (3 Monate fest) oder "monat" */
+  plan?: 'quartal' | 'monat' | null;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
   stripe_customer_id: string | null;

@@ -82,7 +82,9 @@ export async function cancelContract(_prev: CancelState, form: FormData): Promis
         if (sub.stripe_subscription_id && process.env.STRIPE_SECRET_KEY) {
           const updated = await getStripe().subscriptions.update(sub.stripe_subscription_id, { cancel_at_period_end: true });
           await syncSubscription(updated, userId);
-          effectiveAt = updated.current_period_end ? new Date(updated.current_period_end * 1000).toISOString() : null;
+          // Beim 3-Monats-Abo kann das Ende hinter dem Monatsende liegen (Mindestlaufzeit): Ende aus der Datenbank
+          const { data: after } = await service.from('subscriptions').select('current_period_end').eq('user_id', userId).maybeSingle();
+          effectiveAt = after?.current_period_end ?? (updated.current_period_end ? new Date(updated.current_period_end * 1000).toISOString() : null);
         } else {
           await service.from('subscriptions').update({ cancel_at_period_end: true, updated_at: new Date().toISOString() }).eq('user_id', userId);
           effectiveAt = sub.current_period_end;

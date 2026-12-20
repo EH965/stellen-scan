@@ -8,7 +8,7 @@ import 'server-only';
  * Test-Anschreiben zu Anschreiben 1 zählen nicht.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ACTIVE_STATUSES, FREE_TRIAL_LETTERS, PLANS, planFor } from '@/lib/plans';
+import { ACTIVE_STATUSES, FREE_TRIAL_LETTERS, PLANS, planOf } from '@/lib/plans';
 
 export const BUCKET = 'unterlagen';
 
@@ -33,9 +33,9 @@ export function planNames(): string {
 
 /** Anschreiben je Monat im Abo des Nutzers; 0 = keins (kostenlos). Freizugang (comp): wie sein Abo, sonst das Maximum. */
 export async function letterQuota(service: SupabaseClient, userId: string): Promise<number> {
-  const { data } = await service.from('subscriptions').select('status, frequency, comp').eq('user_id', userId).maybeSingle();
+  const { data } = await service.from('subscriptions').select('status, plan, comp').eq('user_id', userId).maybeSingle();
   if (!data) return 0;
-  const plan = planFor(data.frequency);
+  const plan = planOf(data);
   if (data.comp) return plan?.letters || Math.max(...PLANS.map((p) => p.letters));
   return ACTIVE_STATUSES.includes(data.status) ? (plan?.letters ?? 0) : 0;
 }

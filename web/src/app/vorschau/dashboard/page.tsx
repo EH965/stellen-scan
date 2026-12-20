@@ -3,7 +3,7 @@ import MonitorActive from '@/components/dashboard/MonitorActive';
 import MonitorCta from '@/components/dashboard/MonitorCta';
 import CompanySummary from '@/components/dashboard/CompanySummary';
 import ScanStatus from '@/components/dashboard/ScanStatus';
-import FrequencyPicker from '@/components/dashboard/FrequencyPicker';
+import PlanPicker from '@/components/dashboard/PlanPicker';
 import type { Scan } from '@/lib/types';
 
 /** Nur lokal in der Entwicklung: Karten des Dashboards mit Beispieldaten, ohne Anmeldung. */
@@ -23,7 +23,7 @@ export default function DashboardCardsPreview() {
         <ScanStatus scan={base} nextScanAt={next} />
         <ScanStatus scan={running} />
       </div>
-      <div className="card sm:p-7"><FrequencyPicker current="daily" legend="Wie oft sollen wir für dich prüfen?" /></div>
+      <div className="card sm:p-7"><PlanPicker current="quartal" legend="Dein Abo" /></div>
     </main>
   );
 }

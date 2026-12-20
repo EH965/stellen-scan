@@ -4,14 +4,15 @@ import Hero from '@/components/Hero';
 import PlanCards from '@/components/PlanCards';
 import Faq, { faqs } from '@/components/Faq';
 import { CountUp, Reveal } from '@/components/Motion';
-import { TIERS } from '@/lib/plans';
+import { PLANS, TIERS } from '@/lib/plans';
+import { lettersPublic } from '@/lib/bewerben/config';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '@/lib/site';
 import { MusterAerospaceLogo, NordringRoboticsLogo } from '@/components/SampleLogos';
 
 const steps = [
   { icon: UserRound, title: 'Profil anlegen', text: 'Gib deine Wunschrollen, deinen Ort und den Umkreis an. Daraus entsteht dein Suchprofil.' },
   { icon: ScanSearch, title: 'Unternehmensscan', text: 'Wir finden alle Firmen in deiner Region, die Leute wie dich einstellen, und lesen ihre Karriereseiten. Kostenlos.' },
-  { icon: Mail, title: 'Neue Stellen per Mail', text: 'Unter der Woche, zweimal pro Woche oder wöchentlich: Du bekommst nur, was neu ist und zu dir passt.' },
+  { icon: Mail, title: 'Neue Stellen per Mail', text: 'Im Abo jeden Tag unter der Woche, auf Wunsch seltener: Du bekommst nur, was neu ist und zu dir passt.' },
 ];
 
 const systems = ['Personio', 'Workday', 'SAP SuccessFactors', 'Greenhouse', 'SmartRecruiters', 'Recruitee', 'Lever', 'Ashby', 'eigene Karriereseiten', 'Jobbörse der Arbeitsagentur'];
@@ -165,12 +166,12 @@ export default function HomePage() {
         <div className="container-page">
           <div className="mx-auto mb-12 max-w-2xl text-center">
             <p className="eyebrow">Preise</p>
-            <h2 className="mt-2 text-3xl font-bold sm:text-4xl">Kostenlos starten, öfter informiert mit Abo</h2>
-            <p className="mt-5 text-lg leading-8 text-ink-muted">Startscan und eine Mail pro Woche sind kostenlos, mit allen Stellen und Firmen. Mit dem Abo kommen neue Stellen öfter.</p>
+            <h2 className="mt-2 text-3xl font-bold sm:text-4xl">Kostenlos starten, jeden Tag informiert mit Abo</h2>
+            <p className="mt-5 text-lg leading-8 text-ink-muted">Startscan und eine Mail pro Woche sind kostenlos, mit allen Stellen und Firmen. Mit dem Abo kommen neue Stellen jeden Tag{lettersPublic() ? `, dazu ${PLANS[0].letters} KI-Anschreiben im Monat` : ''}.</p>
           </div>
           <Reveal><PlanCards /></Reveal>
           <p className="mx-auto mt-10 max-w-2xl text-center text-sm text-ink-subtle">
-            Alle Preise inklusive Mehrwertsteuer. Du kannst zwischen den Abos jederzeit wechseln; der Preis wird anteilig verrechnet. Kündigung zum Ende des Monats, danach geht es kostenlos weiter.
+            Alle Preise inklusive Mehrwertsteuer. „Monatlich“ ist jederzeit zum Monatsende kündbar, „3 Monate“ nach den ersten drei Monaten. Nach dem Ende geht es kostenlos weiter.
           </p>
         </div>
       </section>
