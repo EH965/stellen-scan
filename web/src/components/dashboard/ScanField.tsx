@@ -1,22 +1,21 @@
-/** Punkteraster mit wandernder Scan-Linie und aufleuchtenden Treffern (rechte Seite der schwarzen Dashboard-Karten). */
+/** Punkteraster mit wandernder Scan-Linie und aufleuchtenden Treffern (rechte Seite der dunklen Dashboard-Karten).
+ *  Die Scan-Linie ist ein eigenes HTML-Element mit weichen Kanten, das per transform auf der Grafikkarte wandert: im
+ *  SVG bewegt, hinterließ ihre harte weiße Kante bei 125/150 % Bildschirmskalierung helle Streifen. Das Raster läuft
+ *  zum Text hin aus, statt mit einer halben Punktspalte abzuschneiden. */
 export default function ScanField() {
+  const fade = 'linear-gradient(90deg, transparent 0%, #000 30%)';
   return (
-    <svg className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[42%] sm:block" viewBox="0 0 320 160" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
-      {Array.from({ length: 13 }, (_, c) =>
-        Array.from({ length: 7 }, (_, r) => {
-          const hit = (c * 7 + r) % 11 === 3;
-          return <circle key={`${c}-${r}`} cx={20 + c * 24} cy={10 + r * 24} r={hit ? 3.5 : 1.3} className={hit ? 'cta-hit fill-silver' : 'fill-ink-subtle'} style={hit ? { animationDelay: `${(c * 180) % 2600}ms` } : undefined} />;
-        }),
-      )}
-      <rect className="cta-sweep" x="0" y="0" width="56" height="160" fill="url(#cta-sweep)" />
-      <defs>
-        <linearGradient id="cta-sweep" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0" stopColor="#c9ced4" stopOpacity="0" />
-          <stop offset="0.8" stopColor="#c9ced4" stopOpacity="0.22" />
-          <stop offset="1" stopColor="#ffffff" stopOpacity="0.55" />
-        </linearGradient>
-      </defs>
-    </svg>
+    <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[42%] overflow-hidden sm:block" style={{ maskImage: fade, WebkitMaskImage: fade }} aria-hidden="true">
+      <svg className="h-full w-full" viewBox="0 0 320 160" preserveAspectRatio="xMaxYMid slice">
+        {Array.from({ length: 13 }, (_, c) =>
+          Array.from({ length: 7 }, (_, r) => {
+            const hit = (c * 7 + r) % 11 === 3;
+            return <circle key={`${c}-${r}`} cx={20 + c * 24} cy={10 + r * 24} r={hit ? 3.5 : 1.3} className={hit ? 'cta-hit fill-silver' : 'fill-ink-subtle'} style={hit ? { animationDelay: `${(c * 180) % 2600}ms` } : undefined} />;
+          }),
+        )}
+      </svg>
+      <div className="cta-sweep absolute inset-y-0 left-0 w-[18%]" />
+    </div>
   );
 }
 
