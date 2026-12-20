@@ -14,7 +14,7 @@ export default function Footer() {
           <div>
             <h2 className="mb-4 text-lg font-semibold">Links</h2>
             <ul className="space-y-3 text-sm">
-              {[['/#so-funktioniert-es', 'So funktioniert es'], ['/#preise', 'Preise'], ['/#faq', 'FAQ'], ['/jobs', 'Jobs nach Stadt'], ['/dashboard', 'Dashboard']].map(([href, label]) => (
+              {[['/#so-funktioniert-es', 'So funktioniert es'], ['/#preise', 'Preise'], ['/#faq', 'FAQ'], ['/jobs', 'Jobs nach Stadt'], ['/creator', 'Creator-Programm'], ['/dashboard', 'Dashboard']].map(([href, label]) => (
                 <li key={href}><Link href={href} className="text-ink-inverse-muted transition-colors hover:text-ink-inverse">{label}</Link></li>
               ))}
             </ul>

@@ -335,6 +335,22 @@ alter table public.cancellations   enable row level security;
 create index if not exists cancellations_ip_idx on public.cancellations (ip_hash, received_at);
 create index if not exists contact_messages_ip_idx on public.contact_messages (ip_hash, created_at);
 
+-- Bewerbungen für das Creator-Programm (/creator, 2026-12-20); nur der Server liest und schreibt
+create table if not exists public.creator_applications (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  name        text not null,
+  email       text not null,
+  platforms   text[] not null default '{}',
+  profiles    text not null,
+  message     text,
+  status      text not null default 'neu' check (status in ('neu', 'angenommen', 'abgelehnt')),
+  ip_hash     text
+);
+alter table public.creator_applications enable row level security;
+revoke all on public.creator_applications from anon, authenticated;
+create index if not exists creator_applications_ip_idx on public.creator_applications (ip_hash, created_at);
+
 create or replace function public.user_id_by_email(p_email text)
 returns uuid language sql stable security definer set search_path = '' as $$
   select id from auth.users where lower(email) = lower(trim(p_email)) limit 1;
