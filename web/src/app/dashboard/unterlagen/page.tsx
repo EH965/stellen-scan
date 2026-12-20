@@ -38,8 +38,7 @@ export default async function DocumentsPage() {
       <section className="on-inverse relative overflow-hidden rounded-lg bg-surface-inverse px-6 py-7 sm:px-8" aria-labelledby="unterlagen-titel">
         <ScanField />
         <div className="relative sm:max-w-[60%]">
-          <p className="text-sm font-semibold text-silver">Bewerbungsunterlagen</p>
-          <h1 id="unterlagen-titel" className="mt-2 text-3xl font-bold text-ink-inverse sm:text-4xl">Alles für deine Bewerbung</h1>
+          <h1 id="unterlagen-titel" className="text-3xl font-bold text-ink-inverse sm:text-4xl">Bewerbungsunterlagen</h1>
           <p className="mt-2 text-ink-inverse-muted">
             {bewerben
               ? 'Aus deinem Lebenslauf und deinen Anschreiben schreibt die KI zu jeder Stelle ein neues Anschreiben in deinem Stil und Layout.'

@@ -65,14 +65,14 @@ export function ApplicationDocsView({ ok, plan, template, cv, letters }: { ok: b
         )}
       </div>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+      <div className="mt-6 space-y-6">
         {Array.from({ length: slots }, (_, i) => (
           <div key={letters[i]?.path ?? `frei-${i}`}>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-subtle">Anschreiben {i + 2}</p>
             {letters[i] ? (
               <FileCard doc={letters[i]} />
             ) : (
-              <DocumentUpload kind="anschreiben" variant="tile" title={`Anschreiben ${i + 2} hinzufügen`} hint="Word (.docx)" accept=".docx" />
+              <DocumentUpload kind="anschreiben" variant="tile" title={`Anschreiben ${i + 2} hinzufügen`} hint="Word (.docx) · zeigt der KI deinen Schreibstil" accept=".docx" />
             )}
           </div>
         ))}

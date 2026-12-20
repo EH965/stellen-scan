@@ -144,15 +144,12 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
             </details>
           ) : table}
 
-          <div className="flex flex-wrap items-center gap-3">
-            {(changed || !tpl.confirmed) && (
-              <button type="button" onClick={confirm} disabled={Boolean(working)} className="btn btn-sm btn-primary">
-                {working === 'save' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                {changed ? 'Änderungen speichern' : 'Zuordnung speichern'}
-              </button>
-            )}
-            <span className="text-sm text-ink-muted">Platz für {tpl.budget} Zeichen Brieftext</span>
-          </div>
+          {(changed || !tpl.confirmed) && (
+            <button type="button" onClick={confirm} disabled={Boolean(working)} className="btn btn-sm btn-primary">
+              {working === 'save' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {changed ? 'Änderungen speichern' : 'Zuordnung speichern'}
+            </button>
+          )}
         </>
       )}
     </div>
