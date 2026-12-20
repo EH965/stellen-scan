@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import PageHero from '@/components/dashboard/PageHero';
 import { redirect } from 'next/navigation';
 import { getUser } from '@/lib/supabase/server';
 import { ACTIVE_STATUSES, planFor } from '@/lib/plans';
@@ -32,28 +33,21 @@ export default async function AccountPage() {
   const since = new Date(user.created_at).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
 
   return (
-    <div className="mx-auto max-w-4xl">
-      {/* Kopf: wer ist angemeldet, welches Abo, wie vollständig sind die Unterlagen */}
-      <div className="overflow-hidden rounded-lg border border-line bg-surface-raised">
-      <header className="flex flex-col gap-5 border-b border-line bg-surface-muted px-6 py-7 sm:flex-row sm:items-center sm:px-8">
-        <span className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-full bg-accent text-xl font-bold text-surface" aria-hidden="true">
-          {initials(profile?.full_name, email)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-bold">{profile?.full_name || 'Dein Konto'}</h1>
-          <p className="mt-0.5 truncate text-ink-muted">{email}</p>
-        </div>
-        <dl className="flex gap-8 text-sm sm:text-right">
-          <div>
-            <dt className="text-ink-subtle">Abo</dt>
-            <dd className="mt-0.5 font-semibold"><Link href="/dashboard/abo" className="hover:underline">{plan?.name ?? 'Kein Abo'}</Link></dd>
-          </div>
-          <div>
-            <dt className="text-ink-subtle">Dabei seit</dt>
-            <dd className="mt-0.5 font-semibold">{since}</dd>
-          </div>
-        </dl>
-      </header>
+    <div>
+      <PageHero
+        lead={
+          <span className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-full bg-surface-raised text-xl font-bold text-ink" aria-hidden="true">
+            {initials(profile?.full_name, email)}
+          </span>
+        }
+        title={profile?.full_name || 'Dein Konto'}
+        text={email}
+        stats={[
+          { label: 'Abo', value: <Link href="/dashboard/abo" className="hover:underline">{plan?.name ?? 'Kein Abo'}</Link> },
+          { label: 'Dabei seit', value: since },
+        ]}
+      />
+      <div className="mt-6 overflow-hidden rounded-lg border border-line bg-surface-raised">
 
       <div className="divide-y divide-line">
         <Section id="daten" title="Kontodaten" text={<>Name, Ort und Berufe änderst du im <Link href="/dashboard/profil" className="underline underline-offset-2 hover:text-ink">Suchprofil</Link>.</>}>
