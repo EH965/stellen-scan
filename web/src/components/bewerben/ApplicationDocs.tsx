@@ -22,7 +22,8 @@ const STEPS: [string, string][] = [
 export default async function ApplicationDocs({ userId, cv, letters }: { userId: string; cv: Doc | undefined; letters: Doc[] }) {
   const service = createServiceClient();
   const [ok, docs] = await Promise.all([entitled(service, userId), loadDocs(service, userId)]);
-  return <ApplicationDocsView ok={ok} plan={planNames()} template={docs.template ? templateView(docs.template) : null} cv={cv} letters={letters} />;
+  // Nach der Probe bleibt das eingerichtete Anschreiben 1 sichtbar
+  return <ApplicationDocsView ok={ok || Boolean(docs.template)} plan={planNames()} template={docs.template ? templateView(docs.template) : null} cv={cv} letters={letters} />;
 }
 
 /** Nur die Darstellung (auch für Vorschauen mit Beispieldaten). */

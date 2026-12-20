@@ -53,12 +53,17 @@ export const PLANS: Plan[] = [
   },
 ];
 
+/** Ohne Abo: so viele KI-Anschreiben zum Ausprobieren, einmalig. */
+export const FREE_TRIAL_LETTERS = 1;
+
 /** Alle Stufen zum Anzeigen: kostenlos, dann die Abos. */
 export const TIERS: Plan[] = [FREE_PLAN, ...PLANS];
 
 /** Leistungen einer Stufe; mit `letters` auch die KI-Anschreiben (nur, wenn die Funktion öffentlich an ist). */
 export function featuresOf(plan: Plan, letters = false): string[] {
-  return letters && plan.letters ? [...plan.features, `${plan.letters} KI-Anschreiben im Monat`] : plan.features;
+  if (!letters) return plan.features;
+  if (plan.letters) return [...plan.features, `${plan.letters} KI-Anschreiben im Monat`];
+  return [...plan.features, FREE_TRIAL_LETTERS === 1 ? '1 KI-Anschreiben zum Ausprobieren' : `${FREE_TRIAL_LETTERS} KI-Anschreiben zum Ausprobieren`];
 }
 
 /** Bezahltes Abo zu einer Frequenz; undefined für "weekly" (kostenlos) und Unbekanntes. */

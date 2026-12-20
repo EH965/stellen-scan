@@ -16,7 +16,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchPublic } from '@/lib/safe-fetch';
 import { costUsd, draftLetter, extractJob, finalLetter, planLetter, reviseLetter, shortenLetter, translateCaptions, SERIOUS, type Draft, type Usage } from './ai';
-import { BUCKET, enabledFor, letterQuota, logStep, planNames, usedThisMonth } from './config';
+import { BUCKET, enabledFor, letterQuota, logStep, planNames, trialLeft, usedThisMonth } from './config';
 import { fillTemplate } from './docx/fill';
 import { pdfPages } from './extract';
 import { fileBase, namePattern, maxPagesFor, pageDecision, paragraphTarget, structureOf, type JobFacts, type Letter, type LetterPlan } from './letter';
@@ -128,8 +128,12 @@ const SELECT = '*';
 export async function startApplication(service: SupabaseClient, userId: string, postingUrl: string, test = false): Promise<AppView> {
   if (!enabledFor(userId)) throw new UserError('Nicht gefunden', null, 404);
   const quota = await letterQuota(service, userId);
+  // Ohne Abo: ein Probe-Anschreiben zu einer echten Stelle, keine Test-Anschreiben
   if (!quota) {
-    throw new UserError(`Anschreiben mit KI sind in den Abos „${planNames()}“ enthalten.`, '/dashboard/abo');
+    if (test) throw new UserError(`Test-Anschreiben sind in den Abos „${planNames()}“ enthalten.`, '/dashboard/abo');
+    if (!(await trialLeft(service, userId))) {
+      throw new UserError(`Dein kostenloses Probe-Anschreiben hast du schon genutzt. Weitere Anschreiben mit KI sind in den Abos „${planNames()}“ enthalten.`, '/dashboard/abo');
+    }
   }
   // Doppelklick, zweiter Tab: laufenden Vorgang für dieselbe Stelle fortsetzen
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
@@ -180,8 +184,8 @@ export async function startApplication(service: SupabaseClient, userId: string, 
     return view(data as AppRow);
   }
 
-  const used = await usedThisMonth(service, userId);
-  if (used >= quota) {
+  const used = quota ? await usedThisMonth(service, userId) : 0;
+  if (quota && used >= quota) {
     throw new UserError(`Du hast diesen Monat schon ${used} von ${quota} Anschreiben erstellt. Ab dem 1. geht es weiter.`, null, 429);
   }
   // Nur eigene Treffer: verhindert, dass beliebige Adressen abgerufen werden

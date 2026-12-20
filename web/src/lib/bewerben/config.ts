@@ -4,10 +4,11 @@ import 'server-only';
  *  BEWERBEN_AKTIV=1        Funktion an. Aus/fehlt: Button und Vorlage unsichtbar, alle neuen Adressen antworten 404.
  *  BEWERBEN_NUR_FUER=a,b   optional: nur diese Nutzer-IDs (Beta-Test auf der Live-Seite)
  * Wie viele Anschreiben je Kalendermonat ein Abo enthält, steht in lib/plans.ts (letters: 30 bzw. 50; kostenlos 0).
+ * Ohne Abo gibt es FREE_TRIAL_LETTERS Probe-Anschreiben insgesamt (nicht je Monat), damit man es ausprobieren kann.
  * Test-Anschreiben zu Anschreiben 1 zählen nicht.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ACTIVE_STATUSES, PLANS, planFor } from '@/lib/plans';
+import { ACTIVE_STATUSES, FREE_TRIAL_LETTERS, PLANS, planFor } from '@/lib/plans';
 
 export const BUCKET = 'unterlagen';
 
@@ -39,9 +40,20 @@ export async function letterQuota(service: SupabaseClient, userId: string): Prom
   return ACTIVE_STATUSES.includes(data.status) ? (plan?.letters ?? 0) : 0;
 }
 
-/** Hat der Nutzer ein Abo, das Anschreiben enthält? */
+/** Übrige Probe-Anschreiben ohne Abo (insgesamt, Test-Anschreiben und Fehlschläge zählen nicht). */
+export async function trialLeft(service: SupabaseClient, userId: string): Promise<number> {
+  const { count } = await service
+    .from('applications')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('is_test', false)
+    .neq('status', 'failed');
+  return Math.max(0, FREE_TRIAL_LETTERS - (count ?? 0));
+}
+
+/** Darf der Nutzer Anschreiben erstellen (und Anschreiben 1 einrichten)? Abo mit Anschreiben oder Probe übrig. */
 export async function entitled(service: SupabaseClient, userId: string): Promise<boolean> {
-  return (await letterQuota(service, userId)) > 0;
+  return (await letterQuota(service, userId)) > 0 || (await trialLeft(service, userId)) > 0;
 }
 
 /** Fertige Anschreiben im laufenden Kalendermonat (deutsche Zeit grob: UTC-Monatsanfang reicht für ein Limit). */

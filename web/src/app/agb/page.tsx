@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import LegalPage, { Field, Gap, Section } from '@/components/LegalPage';
 import { LEGAL, VAT_NOTE } from '@/lib/legal';
-import { PLANS } from '@/lib/plans';
+import { PLANS, FREE_TRIAL_LETTERS } from '@/lib/plans';
 import { lettersPublic } from '@/lib/bewerben/config';
 
 export const metadata: Metadata = {
@@ -71,7 +71,7 @@ export default function AgbPage() {
               <strong>KI-Anschreiben:</strong> Im Abo kannst du zu einer gefundenen Stelle mit „Mit KI bewerben“ den Entwurf eines Anschreibens erstellen
               lassen, im Layout deines hochgeladenen Anschreibens, als Word-Datei. Je Kalendermonat sind{' '}
               {PLANS.filter((p) => p.letters > 0).map((p) => `im Abo „${p.name}“ ${p.letters}`).join(' und ')} Anschreiben enthalten; nicht genutzte
-              Anschreiben verfallen am Monatsende.
+              Anschreiben verfallen am Monatsende. Ohne Abo kannst du {FREE_TRIAL_LETTERS === 1 ? 'ein Anschreiben' : `${FREE_TRIAL_LETTERS} Anschreiben`} einmalig kostenlos ausprobieren.
             </li>
           )}
         </ul>

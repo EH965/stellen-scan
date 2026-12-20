@@ -8,7 +8,7 @@ import { FileCard, Section } from '@/components/dashboard/AccountParts';
 import ScanField from '@/components/dashboard/ScanField';
 import ApplicationDocs from '@/components/bewerben/ApplicationDocs';
 import VorlagenGalerie, { type GalleryStyle } from '@/components/dashboard/VorlagenGalerie';
-import { enabledFor, letterQuota, usedThisMonth } from '@/lib/bewerben/config';
+import { enabledFor, letterQuota, trialLeft, usedThisMonth } from '@/lib/bewerben/config';
 import { STYLES, isSubscriber, preview } from '@/lib/vorlagen';
 import { MAX_LETTERS } from '../konto/docs';
 import { listDocs } from '../konto/list';
@@ -33,6 +33,8 @@ export default async function DocumentsPage() {
     bewerben ? usedThisMonth(service, user.id) : 0,
   ]);
   const cv = cvs[0];
+  // Ohne Abo: Probe-Anschreiben übrig?
+  const trial = bewerben && !quota ? await trialLeft(service, user.id) : 0;
   const freeSlots = Math.max(0, MAX_LETTERS - letters.length);
   const privacy = <Link href="/datenschutz#konto" className="underline underline-offset-2 hover:text-ink">Datenschutz</Link>;
 
@@ -56,7 +58,7 @@ export default async function DocumentsPage() {
             id="unterlagen"
             title="Deine Unterlagen"
             text={bewerben
-              ? <>Dein Lebenslauf und bis zu {MAX_LETTERS} Anschreiben. Daraus schreibt die KI neue Anschreiben in deinem Stil und Layout.{quota > 0 && ` Noch ${Math.max(0, quota - used)} von ${quota} KI-Anschreiben diesen Monat.`} Nur du siehst sie. {privacy}</>
+              ? <>Dein Lebenslauf und bis zu {MAX_LETTERS} Anschreiben. Daraus schreibt die KI neue Anschreiben in deinem Stil und Layout.{quota > 0 && ` Noch ${Math.max(0, quota - used)} von ${quota} KI-Anschreiben diesen Monat.`}{trial > 0 && <> <strong className="font-semibold text-ink">Dein erstes KI-Anschreiben ist kostenlos.</strong></>} Nur du siehst sie. {privacy}</>
               : <>Dein Lebenslauf und bis zu {MAX_LETTERS} Anschreiben, die du schon geschrieben hast. Nur du siehst sie. {privacy}</>}
           >
             {bewerben ? <ApplicationDocs userId={user.id} cv={cv} letters={letters} /> : (
