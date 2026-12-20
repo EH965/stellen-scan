@@ -1,12 +1,23 @@
 import type { Metadata } from 'next';
-import { ArrowRight, BadgeEuro, CalendarClock, MessageSquareText, Receipt, TrendingUp, Users, Video } from 'lucide-react';
+import { ArrowRight, BadgeEuro, BadgePercent, Receipt, TrendingUp } from 'lucide-react';
+import { PLANS } from '@/lib/plans';
 import ApplyForm from './ApplyForm';
+import Calculator from './Calculator';
+import Explainer from './Explainer';
+import {
+  COMMISSION, COMMISSION_MONTHS, DISCOUNT, MIN_PAYOUT, MODEL, PER_CUSTOMER, VIDEO, eur, pct,
+} from './program';
 
 export const metadata: Metadata = {
-  title: 'Creator-Programm',
-  description: 'Kurze Videos über Stellen-Scan machen und dafür bezahlt werden. Du brauchst keine Follower.',
+  title: 'Partnerprogramm',
+  description: `Empfiehl Stellen-Scan mit deinem eigenen Code: Deine Zuschauer sparen ${pct(DISCOUNT)}, du bekommst ${pct(COMMISSION)} Provision.`,
   alternates: { canonical: '/creator' },
 };
+
+/** Provision pro Kunde für ein Abo, wenn er mit Code abschließt und die ersten Monate bleibt. */
+const perCustomer = (price: string) =>
+  Math.round(Number(price.replace(/[^\d,]/g, '').replace(',', '.')) * (1 - DISCOUNT) * COMMISSION_MONTHS * COMMISSION * 100) / 100;
+const examples = PLANS.map((p) => `${eur(perCustomer(p.price))} beim Abo „${p.name}“`).join(' und ');
 
 /** Beispiel-Formate als Handy-Karten (gezeichnet, keine echten Videos oder Aufrufzahlen). */
 const FORMATS = [
@@ -16,32 +27,35 @@ const FORMATS = [
   { hook: 'Ich hab 200 Karriereseiten in meiner Stadt prüfen lassen', label: 'Experiment' },
 ];
 
-const STEPS = [
-  ['In 2 Minuten bewerben', 'Sag uns, wo du postest, und teile deine Profile. Ein neuer Account ist völlig in Ordnung.'],
-  ['Angenommen werden', 'Wir schauen uns deine Bewerbung an und melden uns innerhalb weniger Tage per Mail.'],
-  ['Posten und verdienen', 'Du bekommst erprobte Formate und Zugang zu Stellen-Scan, postest regelmäßig kurze Videos und wirst jeden Monat bezahlt.'],
-];
+const PAY = MODEL === 'provision'
+  ? [
+      { icon: BadgeEuro, title: `${pct(COMMISSION)} Provision`, text: `Von allem, was ein Kunde mit deinem Code in den ersten ${COMMISSION_MONTHS} Monaten zahlt. Das sind etwa ${examples}.` },
+      { icon: BadgePercent, title: `${pct(DISCOUNT)} für deine Zuschauer`, text: `Mit deinem Code sparen sie ${pct(DISCOUNT)} in den ersten ${COMMISSION_MONTHS} Monaten. So haben sie einen Grund, ihn zu nutzen.` },
+      { icon: Receipt, title: 'Jeden Monat ausgezahlt', text: `Ab ${eur(MIN_PAYOUT, 0)} Guthaben überweisen wir dir am Anfang des Folgemonats, was im Vormonat zusammengekommen ist.` },
+    ]
+  : [
+      { icon: BadgeEuro, title: `${eur(VIDEO.perVideo, 0)} pro Video`, text: 'Für jedes veröffentlichte Video, unabhängig davon, wie es läuft.' },
+      { icon: TrendingUp, title: 'Bonus für Reichweite', text: `${eur(VIDEO.bonusPer10k, 0)} zusätzlich für je volle 10.000 Aufrufe eines Videos.` },
+      { icon: Receipt, title: 'Einmal im Monat', text: 'Du schickst uns am Monatsende eine Rechnung, wir überweisen innerhalb von 14 Tagen.' },
+    ];
 
-const PAY = [
-  { icon: BadgeEuro, title: 'Festes Honorar pro Video', text: 'Für jedes veröffentlichte Video, unabhängig davon, wie es läuft.' },
-  { icon: TrendingUp, title: 'Bonus für Reichweite', text: 'Läuft ein Video gut, bekommst du zusätzlich einen Bonus nach Aufrufen.' },
-  { icon: Receipt, title: 'Einmal im Monat', text: 'Du schickst uns am Monatsende eine Rechnung, wir überweisen innerhalb von 14 Tagen.' },
-];
-
-const WHY = [
-  { icon: Video, title: 'Formate, die funktionieren', text: 'Du startest nicht bei null: Wir zeigen dir Aufbau, Einstieg und Länge der Videos, die bei uns gut laufen.' },
-  { icon: MessageSquareText, title: 'Feedback zu deinen Videos', text: 'Du bekommst konkrete Rückmeldung, was du am nächsten Video besser machen kannst.' },
-  { icon: Users, title: 'Andere Creator', text: 'Tausch dich mit den anderen aus: Was läuft gerade, was nicht.' },
-  { icon: CalendarClock, title: 'Freie Zeiteinteilung', text: 'Du nimmst auf, wann es dir passt, neben Studium, Job oder Familie.' },
-];
-
-const FAQ = [
-  ['Was für Videos mache ich?', 'Kurze Hochkant-Videos (15 bis 60 Sekunden) für TikTok, Instagram Reels oder YouTube Shorts. Du zeigst, wie man mit Stellen-Scan Jobs direkt von den Karriereseiten der Firmen findet oder ein Anschreiben im eigenen Stil erstellt. Formate und Ideen bekommst du von uns.'],
-  ['Brauche ich viele Follower?', 'Nein. Du kannst mit einem neuen Account starten, wir helfen dir beim Einrichten. Wichtiger als Follower ist, dass du locker vor der Kamera sprichst.'],
-  ['Wie werde ich bezahlt?', 'Du bekommst ein festes Honorar pro Video und einen Bonus, wenn ein Video viele Aufrufe hat. Die genauen Beträge besprechen wir nach der Zusage. Abgerechnet wird einmal im Monat per Rechnung.'],
-  ['Brauche ich ein Gewerbe?', 'Ja, um uns eine Rechnung zu stellen, brauchst du in der Regel ein angemeldetes Gewerbe oder eine freiberufliche Tätigkeit. Ein Kleingewerbe reicht. Wenn du noch keins hast, erklären wir dir, wie die Anmeldung geht.'],
-  ['Wie viele Videos sind es?', 'Das stimmen wir mit dir ab. Regelmäßig ist wichtiger als viel: Mehrere Videos pro Woche sind ein guter Start.'],
-  ['Wer kann mitmachen?', 'Alle ab 18 Jahren, die in Deutschland, Österreich oder der Schweiz wohnen und auf Deutsch posten. Besonders gut passt es, wenn du selbst gerade einen Job suchst oder studierst.'],
+const FAQ: [string, string][] = [
+  ...(MODEL === 'provision'
+    ? [
+        ['Wie viel verdiene ich pro Kunde?', `${pct(COMMISSION)} von dem, was der Kunde in den ersten ${COMMISSION_MONTHS} Monaten zahlt, nach seinem Rabatt: etwa ${examples}, wenn er so lange bleibt. Kündigt er früher oder wird eine Zahlung erstattet, zählt nur, was er wirklich bezahlt hat.`],
+        ['Wie wird gemessen, wer über mich kommt?', 'Über deinen Code. Wer ihn beim Bezahlen eingibt, wird dir zugeordnet, egal ob er dein Video heute oder in drei Wochen gesehen hat. Es braucht keine Cookies und keinen speziellen Link.'],
+        ['Wann bekomme ich mein Geld?', `Einmal im Monat: Anfang des Monats rechnen wir die Zahlungen des Vormonats ab und überweisen dir deine Provision, sobald mindestens ${eur(MIN_PAYOUT, 0)} zusammengekommen sind. Sonst wandert der Betrag in den nächsten Monat.`],
+        ['Brauche ich viele Follower?', 'Nein. Es zählt nicht die Zahl der Follower, sondern ob deine Zuschauer gerade einen Job suchen: Studierende, Leute in Ausbildung, Berufseinsteiger, Wechselwillige. Auch kleine Accounts mit dem passenden Publikum sind willkommen.'],
+        ['Muss ich eine bestimmte Zahl an Videos machen?', 'Nein. Du entscheidest, wann und wie oft du postest. Wer regelmäßig postet, verdient meist mehr, aber es gibt keine Pflicht.'],
+        [`Was hat ${pct(DISCOUNT)} Rabatt für meine Zuschauer davon?`, `Sie sparen ${pct(DISCOUNT)} in den ersten ${COMMISSION_MONTHS} Monaten ihres Abos. Den Startscan und die Freitags-Mail gibt es ohnehin kostenlos, der Code gilt für das Abo.`],
+      ] as [string, string][]
+    : [
+        ['Wie werde ich bezahlt?', `${eur(VIDEO.perVideo, 0)} pro veröffentlichtem Video und ${eur(VIDEO.bonusPer10k, 0)} Bonus für je volle 10.000 Aufrufe. Abgerechnet wird einmal im Monat.`],
+        ['Brauche ich viele Follower?', 'Nein. Wichtiger als Follower ist, dass du locker vor der Kamera sprichst.'],
+      ] as [string, string][]),
+  ['Muss ich die Videos als Werbung kennzeichnen?', 'Ja. Sobald du mit deinem Code Geld verdienst, ist es Werbung. Markiere das Video als Werbung, zum Beispiel mit „Anzeige“ am Anfang der Beschreibung oder mit der Werbe-Kennzeichnung der Plattform.'],
+  ['Brauche ich ein Gewerbe?', 'Provisionen sind Einnahmen, die du selbst versteuerst. Wenn du regelmäßig Provision bekommst, brauchst du in der Regel ein Gewerbe; ein Kleingewerbe reicht, oft mit der Kleinunternehmerregelung. Wenn du noch keins hast, erklären wir dir, wie die Anmeldung geht.'],
+  ['Wer kann mitmachen?', 'Alle ab 18 Jahren, die in Deutschland, Österreich oder der Schweiz wohnen und auf Deutsch posten.'],
 ];
 
 export default function CreatorPage() {
@@ -51,49 +65,67 @@ export default function CreatorPage() {
         <div className="hero-bg relative mx-auto max-w-container overflow-hidden rounded-lg px-6 py-14 sm:px-10 lg:px-16 lg:py-20">
           <div className="hero-dots pointer-events-none absolute inset-0" aria-hidden="true" />
           <div className="relative mx-auto max-w-3xl text-center text-white">
-            <p className="text-sm font-semibold uppercase tracking-[.18em] text-[#ffd84d]">Creator-Programm</p>
-            <h1 className="mt-5 text-4xl font-bold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
-              Mach kurze Videos über Jobsuche und <span className="hero-grad">werde dafür bezahlt</span>
-            </h1>
-            <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-[#c7d3ea] sm:text-xl">
-              Du brauchst keine Follower. Du postest von einem neuen Account, und wir helfen dir beim Einrichten.
-            </p>
-            <a href="#bewerben" className="btn mt-8 bg-white text-[#0b1730] hover:bg-[#e9eef7]">
-              In 2 Minuten bewerben <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </a>
+            <p className="text-sm font-semibold uppercase tracking-[.18em] text-[#ffd84d]">Partnerprogramm</p>
+            {MODEL === 'provision' ? (
+              <>
+                <h1 className="mt-5 text-4xl font-bold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
+                  Empfiehl Stellen-Scan und <span className="hero-grad">verdiene {pct(COMMISSION)} Provision</span>
+                </h1>
+                <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-[#c7d3ea] sm:text-xl">
+                  Du bekommst deinen eigenen Code. Deine Zuschauer sparen damit {pct(DISCOUNT)}, du bekommst die Hälfte von dem, was sie in den ersten {COMMISSION_MONTHS} Monaten zahlen. Keine Pflichtvideos, keine Mindestzahl.
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="mt-5 text-4xl font-bold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
+                  Mach kurze Videos über Jobsuche und <span className="hero-grad">werde dafür bezahlt</span>
+                </h1>
+                <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-[#c7d3ea] sm:text-xl">
+                  {eur(VIDEO.perVideo, 0)} pro Video und ein Bonus, wenn es gut läuft. Du brauchst keine Follower.
+                </p>
+              </>
+            )}
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <a href="#bewerben" className="btn bg-white text-[#0b1730] hover:bg-[#e9eef7]">
+                Jetzt bewerben <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </a>
+              <a href="#rechner" className="btn border border-white/30 text-white hover:bg-white/10">Verdienst ausrechnen</a>
+            </div>
           </div>
 
-          <ul className="relative mx-auto mt-14 flex w-fit max-w-full snap-x gap-5 overflow-x-auto pb-2" aria-label="Beispiel-Formate">
-            {FORMATS.map((f) => (
-              <li key={f.hook} className="relative flex aspect-[9/16] w-52 flex-shrink-0 snap-start flex-col justify-between overflow-hidden rounded-[28px] border-[6px] border-[#05080f] bg-[linear-gradient(160deg,#1d3c70,#0b1730_70%)] p-5 text-white shadow-[0_30px_60px_-20px_rgba(0,0,0,.7)]">
-                <div className="hero-dots pointer-events-none absolute inset-0" aria-hidden="true" />
-                <span className="relative w-fit rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/80">{f.label}</span>
-                <p className="relative text-xl font-bold leading-snug">{f.hook}</p>
-                <span className="relative flex items-center gap-2 text-xs text-white/60">
-                  <span className="h-6 w-6 rounded-full bg-[#ffd84d]" aria-hidden="true" />
-                  @dein.account
-                </span>
-              </li>
+          <dl className="relative mx-auto mt-12 grid max-w-3xl gap-4 text-center text-white sm:grid-cols-3">
+            {(MODEL === 'provision'
+              ? [[pct(COMMISSION), 'Provision für dich'], [pct(DISCOUNT), 'Rabatt für deine Zuschauer'], [`${eur(PER_CUSTOMER, 0)}+`, 'pro neuem Kunden']]
+              : [[eur(VIDEO.perVideo, 0), 'pro Video'], [eur(VIDEO.bonusPer10k, 0), 'je 10.000 Aufrufe'], ['monatlich', 'Abrechnung']]
+            ).map(([value, label]) => (
+              <div key={label} className="rounded-lg border border-white/15 bg-white/5 px-4 py-5">
+                <dt className="sr-only">{label}</dt>
+                <dd className="text-3xl font-bold">{value}</dd>
+                <dd className="mt-1 text-sm text-[#c7d3ea]">{label}</dd>
+              </div>
             ))}
-          </ul>
+          </dl>
         </div>
       </section>
 
-      <section className="section bg-surface-muted" aria-labelledby="ablauf">
+      <section className="section" aria-labelledby="ablauf">
         <div className="mx-auto max-w-container">
           <div className="text-center">
             <p className="eyebrow">So funktioniert&apos;s</p>
-            <h2 id="ablauf" className="mt-2 text-3xl font-bold sm:text-4xl">Festes Honorar für regelmäßige Videos</h2>
+            <h2 id="ablauf" className="mt-2 text-3xl font-bold sm:text-4xl">In vier Schritten zur ersten Provision</h2>
           </div>
-          <ol className="mt-12 grid gap-5 md:grid-cols-3">
-            {STEPS.map(([title, text], i) => (
-              <li key={title} className="card sm:p-7">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-sm font-bold text-surface">{i + 1}</span>
-                <h3 className="mt-5 text-xl font-bold">{title}</h3>
-                <p className="mt-2 leading-7 text-ink-muted">{text}</p>
-              </li>
-            ))}
-          </ol>
+          <div className="mt-12"><Explainer /></div>
+        </div>
+      </section>
+
+      <section id="rechner" className="section scroll-mt-20 bg-surface-muted" aria-labelledby="rechner-titel">
+        <div className="mx-auto max-w-container">
+          <div className="text-center">
+            <p className="eyebrow">Rechner</p>
+            <h2 id="rechner-titel" className="mt-2 text-3xl font-bold sm:text-4xl">Was kannst du verdienen?</h2>
+            <p className="mx-auto mt-4 max-w-2xl text-lg text-ink-muted">Schieb die Regler auf deine Zahlen. Die Rechnung ist ein Beispiel, keine Zusage.</p>
+          </div>
+          <div className="mt-12"><Calculator /></div>
         </div>
       </section>
 
@@ -102,7 +134,6 @@ export default function CreatorPage() {
           <div className="text-center">
             <p className="eyebrow">Bezahlung</p>
             <h2 id="bezahlung" className="mt-2 text-3xl font-bold sm:text-4xl">So wirst du bezahlt</h2>
-            <p className="mx-auto mt-4 max-w-2xl text-lg text-ink-muted">Die genauen Beträge besprechen wir nach der Zusage mit dir.</p>
           </div>
           <div className="mt-12 grid gap-5 md:grid-cols-3">
             {PAY.map(({ icon: Icon, title, text }) => (
@@ -116,22 +147,23 @@ export default function CreatorPage() {
         </div>
       </section>
 
-      <section className="section bg-surface-muted" aria-labelledby="warum">
-        <div className="mx-auto grid max-w-container gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
-          <div>
-            <p className="eyebrow">Warum du dabei sein solltest</p>
-            <h2 id="warum" className="mt-2 text-3xl font-bold sm:text-4xl">Mehr als ein Nebenjob</h2>
-            <p className="mt-4 text-lg leading-8 text-ink-muted">
-              Du lernst, was ein Video erfolgreich macht, baust echte Creator-Erfahrung auf und arbeitest mit einem Team, das will, dass deine Videos laufen.
-            </p>
-            <a href="#bewerben" className="btn btn-primary mt-8">Jetzt bewerben <ArrowRight className="h-4 w-4" aria-hidden="true" /></a>
+      <section className="section bg-surface-muted" aria-labelledby="ideen">
+        <div className="mx-auto max-w-container">
+          <div className="text-center">
+            <p className="eyebrow">Ideen für deine Videos</p>
+            <h2 id="ideen" className="mt-2 text-3xl font-bold sm:text-4xl">Du startest nicht bei null</h2>
+            <p className="mx-auto mt-4 max-w-2xl text-lg text-ink-muted">Nach der Zusage bekommst du kostenlos Zugang zu Stellen-Scan und Formate, die du direkt nachdrehen kannst.</p>
           </div>
-          <ul className="grid gap-5 sm:grid-cols-2">
-            {WHY.map(({ icon: Icon, title, text }) => (
-              <li key={title} className="card">
-                <Icon className="h-6 w-6 text-accent" aria-hidden="true" />
-                <h3 className="mt-4 font-bold">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-ink-muted">{text}</p>
+          <ul className="mx-auto mt-12 flex w-fit max-w-full snap-x gap-5 overflow-x-auto pb-2" aria-label="Beispiel-Formate">
+            {FORMATS.map((f) => (
+              <li key={f.hook} className="relative flex aspect-[9/16] w-52 flex-shrink-0 snap-start flex-col justify-between overflow-hidden rounded-[28px] border-[6px] border-[#05080f] bg-[linear-gradient(160deg,#1d3c70,#0b1730_70%)] p-5 text-white shadow-[0_30px_60px_-20px_rgba(0,0,0,.5)]">
+                <div className="hero-dots pointer-events-none absolute inset-0" aria-hidden="true" />
+                <span className="relative w-fit rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/80">{f.label}</span>
+                <p className="relative text-xl font-bold leading-snug">{f.hook}</p>
+                <span className="relative flex items-center gap-2 text-xs text-white/60">
+                  <span className="h-6 w-6 rounded-full bg-[#ffd84d]" aria-hidden="true" />
+                  @dein.account
+                </span>
               </li>
             ))}
           </ul>
@@ -161,8 +193,8 @@ export default function CreatorPage() {
         <div className="mx-auto max-w-3xl">
           <div className="text-center">
             <p className="eyebrow">Bereit?</p>
-            <h2 id="bewerben-titel" className="mt-2 text-3xl font-bold sm:text-4xl">Bewirb dich in 2 Minuten</h2>
-            <p className="mx-auto mt-4 max-w-xl text-lg text-ink-muted">Wir melden uns innerhalb weniger Tage per Mail bei dir.</p>
+            <h2 id="bewerben-titel" className="mt-2 text-3xl font-bold sm:text-4xl">Jetzt bewerben</h2>
+            <p className="mx-auto mt-4 max-w-xl text-lg text-ink-muted">Ein paar kurze Fragen, dauert 2 Minuten. Wir melden uns innerhalb weniger Tage per Mail bei dir.</p>
           </div>
           <div className="mt-10">
             <ApplyForm />

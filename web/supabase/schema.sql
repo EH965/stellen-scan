@@ -350,6 +350,10 @@ create table if not exists public.creator_applications (
 alter table public.creator_applications enable row level security;
 revoke all on public.creator_applications from anon, authenticated;
 create index if not exists creator_applications_ip_idx on public.creator_applications (ip_hash, created_at);
+-- Partnerprogramm (2026-12-20): Reichweite, Themen und Wunsch-Code aus der Bewerbung
+alter table public.creator_applications add column if not exists followers text;
+alter table public.creator_applications add column if not exists niche text;
+alter table public.creator_applications add column if not exists code_wish text;
 
 create or replace function public.user_id_by_email(p_email text)
 returns uuid language sql stable security definer set search_path = '' as $$

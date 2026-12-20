@@ -228,3 +228,19 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 @media (prefers-color-scheme: dark) {
   .text-brand { background: linear-gradient(135deg, #ffffff 0%, #9db6e3 100%); -webkit-background-clip: text; background-clip: text; }
 }
+
+/* Schieberegler (Creator-Rechner): Spur füllt sich per Inline-Hintergrund, Griff in Markenfarbe */
+.range { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 999px; cursor: pointer; }
+.range:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 999px; background: var(--surface); border: 6px solid var(--accent); box-shadow: 0 2px 8px rgba(10, 20, 40, .25); }
+.range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 999px; background: var(--surface); border: 6px solid var(--accent); box-shadow: 0 2px 8px rgba(10, 20, 40, .25); }
+
+/* Erklär-Animation (Creator-Seite): Fortschrittsbalken je Schritt wie bei Stories */
+@keyframes story-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.story-fill { transform-origin: left; animation: story-fill var(--story-ms, 4500ms) linear forwards; }
+@keyframes story-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.story-in { animation: story-in .45s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .story-fill { animation: none; transform: scaleX(1); }
+  .story-in { animation: none; }
+}

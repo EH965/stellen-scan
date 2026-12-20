@@ -248,10 +248,10 @@ export default function DatenschutzPage() {
         </p>
       </Section>
 
-      <Section id="creator" title="11a. Bewerbung für das Creator-Programm">
+      <Section id="creator" title="11a. Bewerbung für das Partnerprogramm">
         <p>
-          Wenn du dich über das Formular auf der Seite <Link href="/creator">Creator-Programm</Link> bewirbst, speichern wir deinen Namen, deine
-          E-Mail-Adresse, die Plattformen und Profile, die du angibst, deine freiwillige Nachricht sowie Datum und Uhrzeit des Eingangs. Wir schauen uns dazu
+          Wenn du dich über das Formular auf der Seite <Link href="/creator">Partnerprogramm</Link> bewirbst, speichern wir deinen Namen, deine
+          E-Mail-Adresse, die Plattformen und Profile, die du angibst, deine ungefähre Reichweite, die Themen deiner Videos, deinen Wunsch-Code, deine freiwillige Nachricht sowie Datum und Uhrzeit des Eingangs. Wir schauen uns dazu
           die öffentlichen Profile an, die du nennst. Die Bewerbung schicken wir zusätzlich per Mail an uns (Versand über Resend). Wir brauchen die Angaben,
           um deine Bewerbung zu prüfen und dir zu antworten (Art. 6 Abs. 1 lit. b DSGVO, Anbahnung einer Zusammenarbeit). Zum Schutz vor Missbrauch speichern
           wir außerdem einen verkürzten, nicht rückrechenbaren Wert deiner IP-Adresse (Art. 6 Abs. 1 lit. f DSGVO). Kommt keine Zusammenarbeit zustande,
@@ -287,7 +287,7 @@ export default function DatenschutzPage() {
           <li><strong>Abo- und Rechnungsdaten:</strong> so lange, wie es gesetzliche Aufbewahrungspflichten verlangen (je nach Unterlage bis zu zehn Jahre nach Ende des Kalenderjahres).</li>
           <li><strong>Server-Logdateien:</strong> in der Regel höchstens 30 Tage.</li>
           <li><strong>Kontaktanfragen:</strong> bis die Anfrage erledigt ist, höchstens zwei Jahre. <strong>Kündigungen und Widerrufe:</strong> drei Jahre nach Ende des Jahres des Eingangs.</li>
-          <li><strong>Bewerbungen für das Creator-Programm:</strong> ohne Zusammenarbeit spätestens sechs Monate nach der Absage.</li>
+          <li><strong>Bewerbungen für das Partnerprogramm:</strong> ohne Zusammenarbeit spätestens sechs Monate nach der Absage.</li>
           <li><strong>Daten bei OpenAI:</strong> höchstens 30 Tage zur Missbrauchserkennung.</li>
         </ul>
       </Section>

@@ -86,10 +86,17 @@ export default function HomePage() {
       <section id="beispiel" className="section scroll-mt-6">
         <div className="container-page grid gap-12 lg:grid-cols-2 lg:items-center">
           <div>
-            <Building2 className="h-8 w-8 text-accent" aria-hidden="true" />
-            <h2 className="mt-5 text-3xl font-bold sm:text-4xl">Direkt von der Karriereseite, nicht aus dem Jobportal</h2>
-            <p className="mt-5 max-w-xl text-lg leading-8 text-ink-muted">
-              Viele Stellen stehen zuerst auf der Seite der Firma und erst Tage später in Jobportalen, manche nie. Stellen-Scan liest die Bewerbersysteme direkt aus und vergleicht jeden Lauf mit dem letzten.
+            <div className="hero-bg relative overflow-hidden rounded-lg px-6 py-7 text-white sm:px-8 sm:py-8">
+              <div className="hero-dots pointer-events-none absolute inset-0" aria-hidden="true" />
+              <div className="relative flex items-start gap-4 sm:gap-5">
+                <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/20">
+                  <Building2 className="h-6 w-6 text-[#ffd84d]" aria-hidden="true" />
+                </span>
+                <h2 className="text-2xl font-bold leading-tight sm:text-3xl">Direkt von der Karriereseite der Unternehmen, nicht aus dem Jobportal!</h2>
+              </div>
+            </div>
+            <p className="mt-6 max-w-xl text-lg leading-8 text-ink-muted">
+              Viele Stellen stehen gar nicht auf Jobportalen oder erscheinen erst Tage später dort. Stellen-Scan liest die Bewerbersysteme direkt aus und vergleicht jeden Lauf mit dem letzten.
             </p>
             <ul className="mt-8 flex flex-wrap gap-2">
               {systems.map((s) => <li key={s} className="badge">{s}</li>)}
