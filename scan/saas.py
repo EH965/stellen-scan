@@ -2231,12 +2231,15 @@ def ai_cost(before: dict) -> str:
     return text
 
 
-# Kostenlos (ohne Abo): seit 2026-12-19 sind alle Stellen und Firmen sichtbar, und es gibt freitags eine Mail.
-# LOCK_FREE = True stellt die alte Sperre wieder her (nur die ersten FREE_JOBS / FREE_EMPLOYERS sichtbar).
-LOCK_FREE = False
+# Kostenlos (ohne Abo), seit 2026-12-20 wieder mit Sperre (LOCK_FREE): Vom Startscan sind die ersten FREE_JOBS Stellen
+# und FREE_EMPLOYERS Firmen sichtbar, der Rest gesperrt. Freitags kommt eine Mail mit den FREE_MAIL_JOBS besten neuen
+# Stellen; weitere neue Stellen dieses Laufs werden gesperrt gespeichert (mit Abo sofort sichtbar).
+# Gesperrte Zeilen gibt die Datenbank nur mit Abo heraus (RLS mit is_premium). LOCK_FREE = False: alles sichtbar.
+LOCK_FREE = True
 FREE_FREQUENCY = "weekly"   # Rhythmus ohne Abo: freitags
-FREE_JOBS = 10        # nur mit LOCK_FREE: so viele Stellen des Startscans sind sichtbar
-FREE_EMPLOYERS = 15   # nur mit LOCK_FREE: so viele Firmen des Startscans sind sichtbar (selbst eingetragene immer)
+FREE_JOBS = 10        # mit LOCK_FREE: so viele Stellen des Startscans sind sichtbar
+FREE_EMPLOYERS = 15   # mit LOCK_FREE: so viele Firmen des Startscans sind sichtbar (selbst eingetragene immer)
+FREE_MAIL_JOBS = 3    # mit LOCK_FREE: so viele neue Stellen je Freitags-Mail sind sichtbar
 
 
 def premium(d: DB, uid: str) -> bool:
@@ -3431,14 +3434,20 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     pos = locate(d, [h[0].url for h in hits + quiet])
     hits, quiet = drop_far(d, uid, profile, hits, pos), drop_far(d, uid, profile, quiet, pos)
     hits, quiet, moved = known_twins(d, uid, hits, quiet)
+    ranked = sorted(hits, key=lambda h: -h[1])
+    # Ohne Abo: nur die besten FREE_MAIL_JOBS neuen Stellen offen, alle weiteren (auch still gespeicherte) gesperrt
+    lock = LOCK_FREE and not profile.get("_paid")
+    open_urls_free = {h[0].url for h in ranked[:FREE_MAIL_JOBS]} if lock else None
+    def locked(url: str) -> bool:
+        return open_urls_free is not None and url not in open_urls_free
     if not DRY:
         t = now().isoformat()
         rows = [{"user_id": uid, "posting_url": j.url, "status": "neu", "origin": "scan", "score": sc,
-                 "match_note": note or None, "notified_at": t} for j, sc, note in hits]
+                 "match_note": note or None, "notified_at": t, "locked": locked(j.url)} for j, sc, note in hits]
         rows += [{"user_id": uid, "posting_url": j.url, "status": "gesehen", "origin": "scan", "score": sc,
-                  "match_note": note or None, "notified_at": None} for j, sc, note in quiet]
+                  "match_note": note or None, "notified_at": None, "locked": locked(j.url)} for j, sc, note in quiet]
         rows += [{"user_id": uid, "posting_url": h[0].url, "status": st, "origin": "scan", "score": h[1],
-                  "match_note": h[2] or None, "notified_at": None} for h, _old, st in moved]
+                  "match_note": h[2] or None, "notified_at": None, "locked": False} for h, _old, st in moved]
         if rows:
             d.insert_ignore("user_postings", rows, "user_id,posting_url")
         for _h, old_url, _st in moved:
@@ -3451,8 +3460,14 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     elif hits:
         email = auth_email(d, uid)
         since = f"dem {datetime.fromisoformat(last).strftime('%d.%m.')}" if last else "deinem Startscan"
-        ranked = sorted(hits, key=lambda h: -h[1])
-        top, more = ranked[:MAIL_MAX], max(0, len(ranked) - MAIL_MAX)
+        shown = FREE_MAIL_JOBS if lock else MAIL_MAX
+        top, more = ranked[:shown], max(0, len(ranked) - shown)
+        upsell = None
+        if lock and more:
+            upsell = (f"{plural(more, 'weitere neue Stelle', 'weitere neue Stellen')} im Abo",
+                      f"Kostenlos zeigen wir dir freitags die {FREE_MAIL_JOBS} besten neuen Stellen. Mit dem Abo siehst "
+                      f"du alle {len(hits)} und bekommst neue Stellen jeden Tag, bevor andere sich bewerben.",
+                      "/dashboard/abo")
         subject = f"Du hast {plural(len(hits), 'neue Stelle', 'neue Stellen')}"
         title = f"{plural(len(hits), 'neue Stelle', 'neue Stellen')} für dich"
         preheader = f"Wir haben die Karriereseiten von {plural(n_emp, 'Firma', 'Firmen')} für dich geprüft."
@@ -3473,8 +3488,8 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
             unsub = unsubscribe_url(profile)
             send_mail(email, subject, mail_html(
                 title, intro, [(j, n) for j, _sc, n in top], footer,
-                cta=(f"Alle {len(hits)} im Dashboard ansehen" if more else "Im Dashboard ansehen", "/dashboard"),
-                more=more, preheader=preheader, unsubscribe=unsub, note=note), unsub)
+                cta=(f"Alle {len(hits)} im Dashboard ansehen" if more and not lock else "Im Dashboard ansehen", "/dashboard"),
+                more=0 if lock else more, upsell=upsell, preheader=preheader, unsubscribe=unsub, note=note), unsub)
     print(f"  {len(hits)} neu gemeldet, {len(quiet)} still gespeichert; {ai_cost(used0)}")
 
     if not DRY:

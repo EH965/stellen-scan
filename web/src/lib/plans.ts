@@ -38,7 +38,7 @@ export function rhythmFor(frequency: string | null | undefined) {
 }
 
 /**
- * Kostenlos: hat jeder ab der Registrierung, ohne Abschluss. Startscan, alle Stellen und Firmen im Dashboard,
+ * Kostenlos: hat jeder ab der Registrierung, ohne Abschluss. Startscan mit 10 Stellen und 15 Firmen (Rest gesperrt),
  * freitags eine Mail mit neuen Stellen (Rhythmus "weekly").
  */
 export const FREE_PLAN: Plan = {
@@ -50,7 +50,7 @@ export const FREE_PLAN: Plan = {
   minMonths: 0,
   schedule: 'Freitags um 18 Uhr',
   employerLimit: null,
-  features: ['Alle Stellen und Firmen aus deinem Startscan', 'Eine Mail pro Woche', 'Eigene Firmen hinzufügen'],
+  features: ['10 Stellen und 15 Firmen aus deinem Startscan', 'Freitags eine Mail mit den 3 besten neuen Stellen', 'Eigene Firmen hinzufügen'],
   letters: 0,
 };
 

@@ -167,7 +167,7 @@ export default function HomePage() {
           <div className="mx-auto mb-12 max-w-2xl text-center">
             <p className="eyebrow">Preise</p>
             <h2 className="mt-2 text-3xl font-bold sm:text-4xl">Kostenlos starten, jeden Tag informiert mit Abo</h2>
-            <p className="mt-5 text-lg leading-8 text-ink-muted">Startscan und eine Mail pro Woche sind kostenlos, mit allen Stellen und Firmen. Mit dem Abo kommen neue Stellen jeden Tag{lettersPublic() ? `, dazu ${PLANS[0].letters} KI-Anschreiben im Monat` : ''}.</p>
+            <p className="mt-5 text-lg leading-8 text-ink-muted">Kostenlos siehst du die besten Stellen aus deinem Startscan und bekommst freitags die 3 besten neuen per Mail. Mit dem Abo kommen neue Stellen jeden Tag{lettersPublic() ? `, dazu ${PLANS[0].letters} KI-Anschreiben im Monat` : ''}.</p>
           </div>
           <Reveal><PlanCards /></Reveal>
           <p className="mx-auto mt-10 max-w-2xl text-center text-sm text-ink-subtle">

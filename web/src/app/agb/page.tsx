@@ -63,9 +63,9 @@ export default function AgbPage() {
           zugängliche Karriereseiten sowie öffentliche Stellenbörsen aus. Passende Stellen werden im Dashboard angezeigt und per E-Mail gemeldet.
         </p>
         <ul>
-          <li><strong>Startscan:</strong> Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch und zeigen alle Ergebnisse im Dashboard.</li>
-          <li><strong>Kostenlos:</strong> Danach prüfen wir die Firmen einmal pro Woche und schicken freitags neue passende Stellen per E-Mail. Dafür ist kein Abo nötig. Du kannst die Mails jederzeit abbestellen, über den Link in jeder Mail oder im Dashboard unter „Abo“.</li>
-          <li><strong>Abo:</strong> Wir prüfen die Karriereseiten der ausgewählten Firmen häufiger, in der gewählten Frequenz, und schicken neue passende Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.</li>
+          <li><strong>Startscan:</strong> Nach der Registrierung führen wir einmalig und kostenlos einen Scan durch. Ohne Abo zeigen wir dir davon die ersten 10 passenden Stellen und 15 Firmen im Dashboard, mit Abo alle.</li>
+          <li><strong>Kostenlos:</strong> Danach prüfen wir die Firmen einmal pro Woche und schicken dir freitags die drei besten neuen passenden Stellen per E-Mail; weitere neue Stellen siehst du mit Abo. Dafür ist kein Abo nötig. Du kannst die Mails jederzeit abbestellen, über den Link in jeder Mail oder im Dashboard unter „Abo“.</li>
+          <li><strong>Abo:</strong> Wir prüfen die Karriereseiten der ausgewählten Firmen häufiger, im gewählten Rhythmus (täglich, zweimal oder einmal pro Woche), zeigen alle Stellen und Firmen und schicken alle neuen passenden Stellen per E-Mail. Ist nichts Neues dabei, verschicken wir keine Mail.</li>
           {lettersPublic() && (
             <li>
               <strong>KI-Anschreiben:</strong> Im Abo kannst du zu einer gefundenen Stelle mit „Mit KI bewerben“ den Entwurf eines Anschreibens erstellen
