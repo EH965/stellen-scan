@@ -281,6 +281,21 @@ describe('Prüfung der Vorlage', () => {
     expect(checkTemplate(tpl, { pages: 1, fonts: ['Gill Sans'] })[0].text).toContain('Gill Sans');
   });
 
+  it('zählt nur Schriften benutzter Formatvorlagen', async () => {
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const styles = `<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Lato" w:hAnsi="Lato"/></w:rPr></w:rPrDefault></w:docDefaults>`
+      + '<w:style w:type="paragraph" w:default="1" w:styleId="Standard"><w:name w:val="Normal"/></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="Basis"><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/></w:rPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="Titel"><w:basedOn w:val="Basis"/></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="HTMLVorformatiert"><w:rPr><w:rFonts w:ascii="Courier" w:hAnsi="Courier"/></w:rPr></w:style></w:styles>';
+    const doc = `<w:document ${W}><w:body><w:p><w:pPr><w:pStyle w:val="Titel"/></w:pPr><w:r><w:t>Hallo</w:t></w:r></w:p></w:body></w:document>`;
+    const zip = new JSZip();
+    zip.file('word/document.xml', doc);
+    zip.file('word/styles.xml', styles);
+    const fonts = await usedFonts(await Docx.load(await zip.generateAsync({ type: 'uint8array' })));
+    expect(fonts).toEqual(['Georgia', 'Lato']);
+  });
+
   it('warnt bei fehlendem Brieftext, Brieftext im Textfeld, Bild am Brieftext und mehr als zwei Seiten', async () => {
     const src = await makeDocx([textbox([p('Im Kasten')]), pRuns('Mit Bild'), pImage()], { pages: 3 });
     const none = await roles(src, {});

@@ -1,5 +1,6 @@
 /**
- * Erzeugt die Word-Vorlagen unter Bewerbungsunterlagen: 3 Lebensläufe (mit Fotoplatz) und 3 passende Anschreiben.
+ * Erzeugt die Word-Vorlagen "Klassisch" unter Bewerbungsunterlagen: Lebenslauf (mit Fotoplatz) und passendes Anschreiben.
+ * Modern und Kreativ sind von Hand in Word gestaltet und liegen direkt in web/vorlagen.
  * Lesbar für Bewerbersysteme (ATS): einspaltig, echter Text statt Textfelder, Kontaktdaten im Text statt in der
  * Kopfzeile, übliche Überschriften, Standardschriften. Die Anschreiben taugen als "Anschreiben 1" (Layout-Vorlage).
  *
@@ -23,8 +24,6 @@ const A4 = { width: 11906, height: 16838 };
 
 const STYLES = {
   klassisch: { font: 'Cambria', body: 'Calibri', size: 22, accent: '000000', muted: '555555', name: 44, rule: '000000', caps: true },
-  modern: { font: 'Calibri', body: 'Calibri', size: 22, accent: '1F3A68', muted: '5A6475', name: 52, rule: '1F3A68', caps: false },
-  kompakt: { font: 'Arial', body: 'Arial', size: 19, accent: '222222', muted: '666666', name: 36, rule: 'B0B6BF', caps: true },
 };
 
 // ---------------------------------------------------------------- Beispielpersonen
@@ -60,64 +59,6 @@ const PEOPLE = {
     extra: ['Interessen', 'Rennradfahren, Modellbau, Mentor im Deutschlandstipendium'],
     town: 'München',
   },
-  modern: {
-    name: 'Laura Beispiel',
-    role: 'Softwareentwicklerin · Backend und Cloud',
-    street: 'Beispielweg 5', city: '50667 Köln', phone: '+49 160 98765432', mail: 'laura.beispiel@example.de',
-    web: 'github.com/laura-beispiel',
-    profile: 'Backend-Entwicklerin mit drei Jahren Erfahrung in Java und Kotlin. Ich baue skalierbare Schnittstellen und Datenpipelines und bringe sie mit automatisierten Tests und CI/CD zuverlässig in Betrieb.',
-    jobs: [
-      { title: 'Softwareentwicklerin Backend', org: 'Beispiel Software AG, Köln', date: '01/2024 – heute', bullets: [
-        'Entwicklung von REST- und Event-Schnittstellen mit Kotlin, Spring Boot und Kafka für 2 Mio. Nutzer',
-        'Umzug von drei Diensten in Kubernetes (AWS EKS), Antwortzeiten um 40 % gesenkt',
-        'Einführung von Contract-Tests, Fehler in Produktion im ersten Halbjahr halbiert',
-      ] },
-      { title: 'Junior-Entwicklerin', org: 'Muster Digital GmbH, Düsseldorf', date: '09/2022 – 12/2023', bullets: [
-        'Weiterentwicklung eines Buchungssystems in Java 17 und PostgreSQL im Scrum-Team',
-        'Aufbau von Monitoring mit Prometheus und Grafana',
-      ] },
-      { title: 'Werkstudentin Softwareentwicklung', org: 'Muster Digital GmbH, Düsseldorf', date: '04/2021 – 08/2022', bullets: [] },
-    ],
-    edu: [
-      { title: 'B.Sc. Informatik', org: 'Universität zu Köln', date: '10/2018 – 08/2022', bullets: ['Bachelorarbeit: Verteilte Ablaufverfolgung in Microservices (Note 1,7)'] },
-    ],
-    skills: [
-      ['Sprachen und Frameworks', 'Kotlin, Java, Spring Boot, Python, SQL'],
-      ['Cloud und Betrieb', 'AWS, Kubernetes, Docker, Terraform, GitHub Actions, Kafka'],
-      ['Arbeitsweise', 'Scrum, Code Reviews, testgetriebene Entwicklung'],
-      ['Sprachen', 'Deutsch (Muttersprache), Englisch (fließend, C1), Spanisch (B1)'],
-    ],
-    extra: ['Engagement', 'Mitorganisatorin der Kölner Java User Group'],
-    town: 'Köln',
-  },
-  kompakt: {
-    name: 'Jonas Muster',
-    role: 'Elektroingenieur (M.Sc.) · Berufseinstieg Leistungselektronik',
-    street: 'Am Musterpark 3', city: '70173 Stuttgart', phone: '+49 171 1234567', mail: 'jonas.muster@example.de',
-    web: 'linkedin.com/in/jonas-muster',
-    profile: 'Absolvent der Elektrotechnik mit Schwerpunkt Leistungselektronik. Praxis aus Werkstudententätigkeit und Masterarbeit in der Entwicklung von DC/DC-Wandlern für Elektrofahrzeuge.',
-    jobs: [
-      { title: 'Masterand Leistungselektronik', org: 'Beispiel Automotive GmbH, Stuttgart', date: '03/2026 – 09/2026', bullets: [
-        'Entwurf und Aufbau eines 11-kW-DC/DC-Wandlers mit SiC-MOSFETs, Wirkungsgrad 97,8 %',
-        'Simulation in PLECS und LTspice, Layout in Altium Designer, Messungen im Labor',
-      ] },
-      { title: 'Werkstudent Hardwareentwicklung', org: 'Beispiel Automotive GmbH, Stuttgart', date: '10/2024 – 02/2026', bullets: [
-        'Inbetriebnahme und Test von Steuergeräten, Testskripte in Python',
-      ] },
-      { title: 'Praktikum Elektronikentwicklung', org: 'Muster Sensorik GmbH, Karlsruhe', date: '03/2023 – 08/2023', bullets: [] },
-    ],
-    edu: [
-      { title: 'M.Sc. Elektrotechnik und Informationstechnik', org: 'Universität Stuttgart', date: '10/2024 – 09/2026', bullets: ['Schwerpunkt Leistungselektronik und elektrische Antriebe, Note 1,6'] },
-      { title: 'B.Sc. Elektrotechnik', org: 'Karlsruher Institut für Technologie (KIT)', date: '10/2020 – 09/2024', bullets: [] },
-    ],
-    skills: [
-      ['Software', 'Altium Designer, PLECS, LTspice, MATLAB/Simulink, Python'],
-      ['Labor', 'Oszilloskop, Leistungsanalysator, Wärmebildkamera, Löten (SMD)'],
-      ['Sprachen', 'Deutsch (Muttersprache), Englisch (C1)'],
-    ],
-    extra: null,
-    town: 'Stuttgart',
-  },
 };
 
 const LETTERS = {
@@ -131,32 +72,6 @@ const LETTERS = {
       'Besonders wichtig ist mir fertigungsgerechte Konstruktion. Durch Gleichteile und vereinfachte Schweißbaugruppen habe ich die Herstellkosten einer Baureihe um 14 Prozent gesenkt. Diese Erfahrung möchte ich bei der Beispiel Robotik GmbH in die Weiterentwicklung Ihrer Roboterzellen einbringen.',
       'Neben der Technik liegt mir die Abstimmung mit anderen Abteilungen. Ich bespreche Konzepte früh mit Fertigung, Einkauf und Elektrokonstruktion, damit Änderungen nicht erst auf der Baustelle auffallen. Bei Inbetriebnahmen im Ausland habe ich Kunden in Englisch geschult und Probleme vor Ort gelöst.',
       'Ich kann die Stelle mit drei Monaten Kündigungsfrist antreten. Meine Gehaltsvorstellung liegt bei 72.000 Euro im Jahr. Gern stelle ich Ihnen meine Projekte in einem persönlichen Gespräch vor.',
-    ],
-    attachments: 'Anlagen: Lebenslauf, Zeugnisse',
-  },
-  modern: {
-    firm: ['Muster Cloud Solutions GmbH', 'Herrn Thomas Beispiel', 'Rheinallee 20', '40221 Düsseldorf'],
-    subject: 'Bewerbung als Backend Developer (Kotlin)',
-    salutation: 'Sehr geehrter Herr Beispiel,',
-    body: [
-      'Ihre Anzeige für einen Backend Developer mit Kotlin und Kafka beschreibt ziemlich genau meinen Alltag der letzten zwei Jahre. Als Softwareentwicklerin bei der Beispiel Software AG baue ich Schnittstellen und Datenpipelines für eine Plattform mit zwei Millionen Nutzern.',
-      'Zuletzt habe ich drei Dienste nach Kubernetes auf AWS umgezogen und dabei Caching und Datenbankabfragen überarbeitet. Die Antwortzeiten sanken um 40 Prozent. Mit Contract-Tests zwischen den Teams haben wir die Fehler in Produktion im ersten Halbjahr halbiert.',
-      'Mir ist wichtig, dass Software im Betrieb verständlich bleibt. Deshalb schreibe ich zu jedem Dienst Metriken, Alarme und eine kurze Betriebsanleitung. Neue Kolleginnen und Kollegen arbeite ich gern ein, zuletzt zwei Werkstudierende, die heute eigene Features verantworten.',
-      'An Ihrer Stelle reizt mich vor allem der Aufbau der neuen Event-Architektur. Ich arbeite gern eng mit Produkt und Betrieb zusammen und übernehme Verantwortung für einen Dienst von der ersten Zeile bis zum Monitoring.',
-      'Ich bin ab dem 1. April verfügbar und zeige Ihnen gern in einem Gespräch, wie ich an die neue Event-Architektur herangehen würde.',
-    ],
-    attachments: 'Anlagen: Lebenslauf, Arbeitszeugnisse',
-  },
-  kompakt: {
-    firm: ['Beispiel E-Mobility AG', 'Frau Anna Beispiel', 'Hauptstraße 1', '71034 Böblingen'],
-    subject: 'Bewerbung als Entwicklungsingenieur Leistungselektronik (Berufseinstieg)',
-    salutation: 'Sehr geehrte Frau Beispiel,',
-    body: [
-      'im September schließe ich mein Masterstudium der Elektrotechnik an der Universität Stuttgart mit dem Schwerpunkt Leistungselektronik ab. In meiner Masterarbeit bei der Beispiel Automotive GmbH habe ich einen 11-kW-DC/DC-Wandler mit SiC-MOSFETs entworfen, aufgebaut und vermessen.',
-      'Der Wandler erreicht einen Wirkungsgrad von 97,8 Prozent. Dafür habe ich die Schaltung in PLECS und LTspice simuliert, die Leiterplatte in Altium Designer gezeichnet und die Messungen im Labor selbst durchgeführt. Als Werkstudent habe ich zuvor Steuergeräte in Betrieb genommen und Prüfabläufe mit Python automatisiert.',
-      'Im Studium habe ich zusätzlich im Formula-Student-Team die Batterieüberwachung für unser Elektrofahrzeug mitentwickelt. Dort habe ich gelernt, unter Zeitdruck im Team zu arbeiten und Entscheidungen sauber zu dokumentieren.',
-      'Bei der Beispiel E-Mobility AG möchte ich an Ladesystemen für Elektrofahrzeuge mitarbeiten und meine Erfahrung mit Simulation, Layout und Messtechnik von Anfang an in echten Projekten einsetzen.',
-      'Ich stehe ab Oktober zur Verfügung und freue mich auf ein Gespräch.',
     ],
     attachments: 'Anlagen: Lebenslauf, Zeugnisse',
   },
@@ -199,7 +114,7 @@ const numbering = { config: [{ reference: 'punkte', levels: [{ level: 0, format:
 function cv(key) {
   const s = STYLES[key];
   const p = PEOPLE[key];
-  const margin = key === 'kompakt' ? cm(1.8) : cm(2);
+  const margin = cm(2);
   const width = A4.width - 2 * margin;
   const photo = new ImageRun({
     type: 'png',
@@ -216,11 +131,11 @@ function cv(key) {
   const contact = (t) => new TextRun({ text: t, font: s.body, size: s.size - 1, color: s.muted });
   const children = [
     new Paragraph({ spacing: { after: 60 }, children: [photo, new TextRun({ text: p.name, font: s.font, size: s.name, bold: true, color: s.accent })] }),
-    new Paragraph({ spacing: { after: 160 }, children: [new TextRun({ text: p.role, font: s.body, size: s.size + 2, color: key === 'modern' ? '3A64B0' : s.muted })] }),
+    new Paragraph({ spacing: { after: 160 }, children: [new TextRun({ text: p.role, font: s.body, size: s.size + 2, color: s.muted })] }),
     new Paragraph({ spacing: { after: 0 }, children: [contact(`${p.street}, ${p.city}`)] }),
     new Paragraph({ spacing: { after: 0 }, children: [contact(`${p.phone}  ·  ${p.mail}`)] }),
     new Paragraph({ spacing: { after: 0 }, children: [contact(p.web)] }),
-    new Paragraph({ spacing: { after: key === 'kompakt' ? 120 : 360 }, children: [] }),
+    new Paragraph({ spacing: { after: 360 }, children: [] }),
     heading(s, 'Profil'),
     new Paragraph({ spacing: { after: 60 }, children: [new TextRun({ text: p.profile, font: s.body, size: s.size })] }),
     heading(s, 'Berufserfahrung'),
@@ -286,7 +201,7 @@ function letter(key) {
 
 (async () => {
   fs.mkdirSync(outDir, { recursive: true });
-  const names = { klassisch: 'Klassisch', modern: 'Modern', kompakt: 'Kompakt' };
+  const names = { klassisch: 'Klassisch' };
   for (const key of Object.keys(STYLES)) {
     fs.writeFileSync(path.join(outDir, `Lebenslauf-${names[key]}.docx`), await Packer.toBuffer(cv(key)));
     fs.writeFileSync(path.join(outDir, `Anschreiben-${names[key]}.docx`), await Packer.toBuffer(letter(key)));

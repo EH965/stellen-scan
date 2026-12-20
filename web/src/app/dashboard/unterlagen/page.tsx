@@ -68,7 +68,7 @@ export default async function DocumentsPage() {
           <Section
             id="vorlagen"
             title="Vorlagen"
-            text={<>Lebenslauf und Anschreiben in drei Stilen, als Word-Datei. Bewerbersysteme (ATS) können sie lesen: eine Spalte, echter Text, übliche Überschriften. Beispieltext ersetzen, Foto einfügen, fertig. Ein Anschreiben kannst du danach als Anschreiben 1 hochladen.</>}
+            text={<>Lebenslauf und Anschreiben in drei Stilen, als Word-Datei. Bewerbersysteme (ATS) können sie lesen: echter Text statt Textfelder, übliche Überschriften. Beispieltext ersetzen, Foto einfügen, fertig. Ein Anschreiben kannst du danach als Anschreiben 1 hochladen.</>}
           >
             {!subscriber && (
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted p-4 text-sm text-ink-muted">
@@ -85,7 +85,7 @@ export default async function DocumentsPage() {
                     {VORLAGEN.filter((v) => v.style === s.style).map((v) => (
                       <div key={v.file} className="overflow-hidden rounded-lg border border-line bg-surface-raised">
                         <div className="border-b border-line bg-surface-muted px-6 pt-5">
-                          <Image src={preview(v.file)} alt={`Vorschau: ${v.kind} ${v.style}`} width={794} height={1123} className="mx-auto h-auto w-full max-w-[260px] rounded-t-sm shadow-sm" />
+                          <Image src={preview(v.file)} alt={`Vorschau: ${v.kind} ${v.style}`} width={794} height={1123} unoptimized className="mx-auto h-auto w-full max-w-[260px] rounded-t-sm shadow-sm" />
                         </div>
                         <div className="flex items-center justify-between gap-3 p-4">
                           <div className="min-w-0">

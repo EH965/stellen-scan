@@ -1,4 +1,5 @@
 /** Welche Schriften die Vorlage nutzt und ob der PDF-Dienst sie hat. Die Liste muss zu pdf-dienst/Dockerfile passen. */
+import type { Element } from '@xmldom/xmldom';
 import { A, Docx, W, descendants } from './ooxml';
 
 /** Schriften im PDF-Dienst (Gotenberg-Bild plus pdf-dienst/Dockerfile). */
@@ -27,21 +28,47 @@ export const METRIC_TWINS: Record<string, string> = {
 
 const IGNORE = /^(symbol|wingdings|webdings|ms mincho|ms gothic|simsun|mangal|times new roman \(.*\))$/i;
 
-/** Schriften, die im Text wirklich vorkommen: direkte Angaben in Brief, Kopf-/Fußzeilen und Formatvorlagen, dazu die
- *  Design-Schriften (z. B. Aptos, Calibri), wenn eine Angabe auf das Design verweist oder gar keine Schrift gesetzt ist. */
+/** Schriften, die im Text wirklich vorkommen: direkte Angaben in Brief, Kopf-/Fußzeilen und den benutzten
+ *  Formatvorlagen (Standard-Vorlagen, verwendete Vorlagen und deren Basis), dazu die Design-Schriften (z. B. Aptos,
+ *  Calibri), wenn eine Angabe auf das Design verweist oder gar keine Schrift gesetzt ist. Unbenutzte Vorlagen, die Word
+ *  mitschleppt (z. B. "HTML vorformatiert" mit Courier), zählen nicht. */
 export async function usedFonts(docx: Docx): Promise<string[]> {
   const found = new Set<string>();
   let theme = false;
-  const docs = [...docx.parts.values()];
-  const styles = await docx.xml('word/styles.xml');
-  if (styles) docs.push(styles);
-  for (const doc of docs) {
-    for (const f of descendants(doc, W, 'rFonts')) {
+  const take = (el: Element) => {
+    for (const f of descendants(el, W, 'rFonts')) {
       for (const attr of ['ascii', 'hAnsi']) {
         const v = f.getAttributeNS(W, attr);
         if (v) found.add(v);
       }
       if (f.getAttributeNS(W, 'asciiTheme') || f.getAttributeNS(W, 'hAnsiTheme')) theme = true;
+    }
+  };
+  const parts = [...docx.parts.values()];
+  for (const doc of parts) if (doc.documentElement) take(doc.documentElement);
+
+  const styles = await docx.xml('word/styles.xml');
+  if (styles) {
+    for (const d of descendants(styles, W, 'docDefaults')) take(d);
+    const byId = new Map<string, Element>();
+    for (const s of descendants(styles, W, 'style')) byId.set(s.getAttributeNS(W, 'styleId') ?? '', s);
+    const wanted: string[] = [];
+    for (const doc of parts) {
+      for (const tag of ['pStyle', 'rStyle', 'tblStyle', 'numStyle']) {
+        for (const r of descendants(doc, W, tag)) wanted.push(r.getAttributeNS(W, 'val') ?? '');
+      }
+    }
+    for (const [id, s] of byId) if (s.getAttributeNS(W, 'default') === '1' || s.getAttributeNS(W, 'default') === 'true') wanted.push(id);
+    const seen = new Set<string>();
+    while (wanted.length) {
+      const id = wanted.pop()!;
+      const s = byId.get(id);
+      if (!s || seen.has(id)) continue;
+      seen.add(id);
+      take(s);
+      for (const tag of ['basedOn', 'link']) {
+        for (const r of descendants(s, W, tag)) wanted.push(r.getAttributeNS(W, 'val') ?? '');
+      }
     }
   }
   if (theme || !found.size) {

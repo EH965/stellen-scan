@@ -2,14 +2,14 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ACTIVE_STATUSES } from '@/lib/plans';
 
-/** Word-Vorlagen unter Bewerbungsunterlagen (erzeugt mit scripts/vorlagen.cjs). Die Dateien liegen in web/vorlagen
+/** Word-Vorlagen unter Bewerbungsunterlagen (Klassisch erzeugt mit scripts/vorlagen.cjs, Modern und Kreativ von Hand gestaltet). Die Dateien liegen in web/vorlagen
  *  (nicht öffentlich, Download nur mit Abo), die Vorschaubilder in public/vorlagen. */
 export type Vorlage = { file: string; kind: 'Lebenslauf' | 'Anschreiben'; style: string; text: string };
 
 export const STYLES: { style: string; text: string }[] = [
   { style: 'Klassisch', text: 'Seriös und zeitlos, mit Serifen-Überschriften. Passt zu Industrie, Maschinenbau und öffentlichem Dienst.' },
-  { style: 'Modern', text: 'Klar, mit dunkelblauen Akzenten. Passt zu Software, Tech und Start-ups.' },
-  { style: 'Kompakt', text: 'Viel Inhalt auf einer Seite. Passt zum Berufseinstieg und zu Werkstudentenstellen.' },
+  { style: 'Modern', text: 'Dunkler Kopfbereich mit Foto, Zeitleiste für die Stationen. Passt zu Wirtschaft, Tech und Produktmanagement.' },
+  { style: 'Kreativ', text: 'Farbige Seitenleiste mit Foto und Kontaktdaten. Passt zu Design, Marketing und Medien.' },
 ];
 
 export const VORLAGEN: Vorlage[] = STYLES.flatMap(({ style }) => [
