@@ -159,10 +159,10 @@ export async function startApplication(service: SupabaseClient, userId: string, 
     await refreshTemplate(service, docs.template);
     docs = await loadDocs(service, userId);
   }
-  if (!docs.cv) throw new UserError('Lade zuerst deinen Lebenslauf hoch.', '/dashboard/konto#unterlagen');
-  if (!docs.cv.text) throw new UserError('Aus deinem Lebenslauf ließ sich kein Text lesen (eingescannt oder altes Word-Format?). Bitte lade ihn als PDF mit Text oder als .docx hoch.', '/dashboard/konto#unterlagen');
-  if (!docs.template) throw new UserError('Lade zuerst dein Anschreiben 1 als Word-Datei hoch. Es bestimmt das Layout.', '/dashboard/konto#vorlage');
-  if (!docs.template.confirmed_at) throw new UserError('Bei Anschreiben 1 fehlt noch etwas. Bitte prüfe die Zuordnung im Konto.', '/dashboard/konto#vorlage');
+  if (!docs.cv) throw new UserError('Lade zuerst deinen Lebenslauf hoch.', '/dashboard/unterlagen');
+  if (!docs.cv.text) throw new UserError('Aus deinem Lebenslauf ließ sich kein Text lesen (eingescannt oder altes Word-Format?). Bitte lade ihn als PDF mit Text oder als .docx hoch.', '/dashboard/unterlagen');
+  if (!docs.template) throw new UserError('Lade zuerst dein Anschreiben 1 als Word-Datei hoch. Es bestimmt das Layout.', '/dashboard/unterlagen#vorlage');
+  if (!docs.template.confirmed_at) throw new UserError('Bei Anschreiben 1 fehlt noch etwas. Bitte prüfe die Zuordnung unter Bewerbungsunterlagen.', '/dashboard/unterlagen#vorlage');
 
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
@@ -364,7 +364,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
   // Schritt 3: Anschreiben schreiben
   if (row.step === 3) {
     const { cv, letters, template } = await loadDocs(service, row.user_id);
-    if (!cv?.text || !template?.template) throw new UserError('Lebenslauf oder Anschreiben 1 fehlen. Bitte prüfe deine Unterlagen im Konto.', '/dashboard/konto');
+    if (!cv?.text || !template?.template) throw new UserError('Lebenslauf oder Anschreiben 1 fehlen. Bitte prüfe deine Bewerbungsunterlagen.', '/dashboard/unterlagen');
     const tpl = template.template;
     const input = {
       cv: cv.text,
@@ -413,10 +413,10 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
       return { phase: 'rendern', letter: shorter, job: { ...job, rounds: (job.rounds ?? 0) + 1 } };
     }
     const { template } = await loadDocs(service, row.user_id);
-    if (!template?.template) throw new UserError('Dein Anschreiben 1 fehlt. Bitte lade es im Konto hoch.', '/dashboard/konto#vorlage');
+    if (!template?.template) throw new UserError('Dein Anschreiben 1 fehlt. Bitte lade es unter Bewerbungsunterlagen hoch.', '/dashboard/unterlagen#vorlage');
     const store = service.storage.from(BUCKET);
     const { data: blob } = await store.download(template.path);
-    if (!blob) throw new UserError('Dein Anschreiben 1 ließ sich nicht laden. Bitte lade es neu hoch.', '/dashboard/konto#vorlage');
+    if (!blob) throw new UserError('Dein Anschreiben 1 ließ sich nicht laden. Bitte lade es neu hoch.', '/dashboard/unterlagen#vorlage');
     const lang = facts.sprache === 'en' ? 'en' : 'de';
     const captions = job.captions ?? (await captionTranslations(template.template as TemplatePara[], lang, track, row.id));
     const filled = await fillTemplate(new Uint8Array(await blob.arrayBuffer()), template.template as TemplatePara[], {
@@ -429,7 +429,7 @@ async function runStep(service: SupabaseClient, row: AppRow, input: Input | unde
     });
     if (filled.problems.length) {
       console.error(`[bewerben] ${row.id.slice(0, 8)} Prüfung nach dem Einsetzen: ${filled.problems.length} Probleme`);
-      throw new UserError(`Beim Einsetzen in dein Anschreiben 1 stimmte etwas nicht (${filled.problems.join(' ')}). Bitte prüfe dort die Zuordnung.`, '/dashboard/konto#vorlage');
+      throw new UserError(`Beim Einsetzen in dein Anschreiben 1 stimmte etwas nicht (${filled.problems.join(' ')}). Bitte prüfe dort die Zuordnung.`, '/dashboard/unterlagen#vorlage');
     }
     let pages: number | null = null;
     if (pdfServiceUrl()) {

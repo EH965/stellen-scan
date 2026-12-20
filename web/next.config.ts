@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
   // Titel und Beschreibung immer im <head> ausliefern (nicht nachgestreamt), damit jede Suchmaschine und jede Link-Vorschau sie sieht
   htmlLimitedBots: /.*/,
+  // Word-Vorlagen unter Bewerbungsunterlagen: liegen außerhalb von public (Download nur mit Abo)
+  outputFileTracingIncludes: { '/api/vorlagen/[datei]': ['./vorlagen/**/*'] },
 };
 
 export default nextConfig;

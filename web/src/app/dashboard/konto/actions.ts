@@ -89,7 +89,7 @@ export async function uploadDocument(_prev: FormState, formData: FormData): Prom
   if (kind === 'lebenslauf' && existing?.length) await store.remove(existing.map((f) => `${folder}/${f.name}`));
   await syncTexts(user.id);
 
-  revalidatePath('/dashboard/konto');
+  revalidatePath('/dashboard/unterlagen');
   return { ok: kind === 'lebenslauf' ? 'Lebenslauf gespeichert.' : 'Anschreiben gespeichert.' };
 }
 
@@ -100,7 +100,7 @@ export async function deleteDocument(formData: FormData) {
   if (!DOC_KINDS.some((k) => path.startsWith(`${user.id}/${k}/`)) || path.includes('..')) return;
   await createServiceClient().storage.from(BUCKET).remove([path]);
   await syncTexts(user.id);
-  revalidatePath('/dashboard/konto');
+  revalidatePath('/dashboard/unterlagen');
 }
 
 // ---------------------------------------------------------------- Konto löschen

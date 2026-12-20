@@ -7,6 +7,7 @@ const tabs = [
   { href: '/dashboard', label: 'Stellen' },
   { href: '/dashboard/firmen', label: 'Firmen' },
   { href: '/dashboard/profil', label: 'Suchprofil' },
+  { href: '/dashboard/unterlagen', label: 'Bewerbungsunterlagen' },
   { href: '/dashboard/abo', label: 'Abo & Zahlung' },
   { href: '/dashboard/konto', label: 'Konto' },
 ];

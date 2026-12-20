@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { FileUp, Loader2, RefreshCw, Trash2 } from 'lucide-react';
-import { ApplicationPanel, ProblemBox } from './ApplicationPanel';
-import { useApplication, type Problem } from './useApplication';
+import { ProblemBox } from './ApplicationPanel';
+import type { Problem } from './useApplication';
 
 /** Rollen wie in lib/bewerben/docx/template.ts (hier ohne Server-Code). */
 const ROLE_LABELS: Record<string, string> = {
@@ -22,14 +22,13 @@ export type TemplateView = { name: string; paragraphs: TemplatePara[]; checks: {
 
 const CHECK_STYLE = { fehler: 'bg-danger-soft', warnung: 'bg-warning-soft', hinweis: 'border border-line bg-surface-muted' };
 
-/** Anschreiben 1 = Layout-Vorlage im Konto: hochladen, die KI ordnet zu, das Test-Anschreiben (PDF-Vorschau) entsteht sofort.
- *  Die Zuordnung lässt sich jederzeit ansehen und ändern. */
+/** Anschreiben 1 = Layout-Vorlage unter Bewerbungsunterlagen: hochladen, die KI ordnet zu. Die Zuordnung lässt sich
+ *  jederzeit ansehen und ändern. */
 export default function TemplateSetup({ initial }: { initial: TemplateView | null }) {
   const [tpl, setTpl] = useState<TemplateView | null>(initial);
   const [roles, setRoles] = useState<Record<string, string>>(() => Object.fromEntries((initial?.paragraphs ?? []).map((p) => [p.id, p.role])));
   const [problem, setProblem] = useState<Problem | null>(null);
   const [working, setWorking] = useState<null | 'upload' | 'save' | 'delete'>(null);
-  const test = useApplication();
 
   const take = (v: TemplateView) => {
     setTpl(v);
@@ -53,29 +52,21 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
   }
 
   async function upload(file: File) {
-    test.reset();
     const form = new FormData();
     form.append('file', file);
     const v = await request('upload', { method: 'POST', body: form });
-    if (!v) return;
-    take(v);
-    if (v.confirmed) void test.start({ test: true });
+    if (v) take(v);
   }
 
   async function confirm() {
     const v = await request('save', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roles }) });
-    if (!v) return;
-    take(v);
-    if (v.confirmed) void test.start({ test: true });
+    if (v) take(v);
   }
 
   async function remove() {
     if (!window.confirm('Anschreiben 1 wirklich entfernen? Ohne Anschreiben 1 kann die KI keine Anschreiben erstellen.')) return;
     const ok = await request('delete', { method: 'DELETE' });
-    if (ok) {
-      setTpl(null);
-      test.reset();
-    }
+    if (ok) setTpl(null);
   }
 
   const fileInput = (label: string) => (
@@ -93,7 +84,7 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
         {shown.map((p) => (
           <div key={p.id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_220px] sm:items-center">
             <div className="min-w-0">
-              <p className="truncate text-sm">{p.text.trim() || (p.images ? '[Bild, z. B. Unterschrift]' : '[Objekt]')}</p>
+              <p className="truncate text-sm">{p.text.trim() || (p.images ? '[Bild]' : '[Objekt]')}</p>
               <p className="text-xs text-ink-subtle">{p.label}</p>
             </div>
             <select aria-label={`Rolle für: ${p.text.slice(0, 40)}`} className="input h-9 text-sm" value={roles[p.id] ?? 'fix'} onChange={(e) => setRoles({ ...roles, [p.id]: e.target.value })}>
@@ -154,20 +145,15 @@ export default function TemplateSetup({ initial }: { initial: TemplateView | nul
           ) : table}
 
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={confirm} disabled={Boolean(working) || test.busy} className="btn btn-sm btn-primary">
-              {working === 'save' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {changed ? 'Änderungen speichern und testen' : tpl.confirmed ? 'Neues Test-Anschreiben' : 'Zuordnung speichern und testen'}
-            </button>
+            {(changed || !tpl.confirmed) && (
+              <button type="button" onClick={confirm} disabled={Boolean(working)} className="btn btn-sm btn-primary">
+                {working === 'save' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {changed ? 'Änderungen speichern' : 'Zuordnung speichern'}
+              </button>
+            )}
             <span className="text-sm text-ink-muted">Platz für {tpl.budget} Zeichen Brieftext</span>
           </div>
         </>
-      )}
-
-      {(test.app || test.problem) && (
-        <div className="rounded-lg border border-line p-5">
-          <h3 className="mb-4 text-sm font-semibold">Test-Anschreiben zu einer Beispielstelle</h3>
-          <ApplicationPanel app={test.app} problem={test.problem} busy={test.busy} send={test.send} />
-        </div>
       )}
     </div>
   );
