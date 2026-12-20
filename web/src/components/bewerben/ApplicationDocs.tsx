@@ -14,7 +14,7 @@ const STEPS: [string, string][] = [
   ['Anschreiben 1 hochladen.', 'Nimm ein Anschreiben, das du schon geschrieben hast, als Word-Datei (.docx). Es bestimmt das Layout deiner neuen Anschreiben.'],
   ['Zuordnung prüfen.', 'Wir erkennen Datum, Empfänger, Betreff, Anrede und Brieftext und passen sie zu jeder Stelle automatisch an.'],
   ['Bis zu zwei weitere Anschreiben hochladen.', 'Sie zeigen der KI deinen Schreibstil und persönliche Informationen. Lade am besten ein deutsches und ein englisches hoch, denn die KI schreibt in der Sprache der Stellenanzeige.'],
-  ['Bewerben.', 'Klicke bei einer Stelle auf „Mit KI bewerben“. Nach ein bis zwei Minuten ist dein Anschreiben als Word-Datei fertig.'],
+  ['Bewerben.', 'Klicke bei einer Stelle auf „Mit KI bewerben“. Nach etwa 10 Sekunden ist dein Anschreiben als Word-Datei fertig.'],
 ];
 
 /** Bewerbungsunterlagen bei eingeschaltetem "Mit KI bewerben": ein Lebenslauf (PDF oder Word) und drei Felder für

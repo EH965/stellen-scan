@@ -9,18 +9,17 @@ import ScanField from '@/components/dashboard/ScanField';
 import ApplicationDocs from '@/components/bewerben/ApplicationDocs';
 import VorlagenGalerie, { type GalleryStyle } from '@/components/dashboard/VorlagenGalerie';
 import { enabledFor, letterQuota, usedThisMonth } from '@/lib/bewerben/config';
-import { STYLES, VORLAGEN, isSubscriber, preview } from '@/lib/vorlagen';
+import { STYLES, isSubscriber, preview } from '@/lib/vorlagen';
 import { MAX_LETTERS } from '../konto/docs';
 import { listDocs } from '../konto/list';
 
 export const metadata: Metadata = { title: 'Bewerbungsunterlagen' };
 
-/** Beide Bereiche der Seite, umgeschaltet über die Reiter im blauen Kopf (?tab=vorlagen). */
+/** Vorlagen-Galerie: je Stil ein Lebenslauf und ein Anschreiben. */
 const doc = (file: string) => ({ file, preview: preview(file) });
 const GALLERY: GalleryStyle[] = STYLES.map((style) => ({ style, cv: doc(`Lebenslauf-${style}.docx`), letter: doc(`Anschreiben-${style}.docx`) }));
 
-export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const vorlagen = (await searchParams).tab === 'vorlagen';
+export default async function DocumentsPage() {
   const { user } = await getUser();
   if (!user) redirect('/login');
 
@@ -38,7 +37,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   const privacy = <Link href="/datenschutz#konto" className="underline underline-offset-2 hover:text-ink">Datenschutz</Link>;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-6">
       <section className="on-inverse relative overflow-hidden rounded-lg bg-surface-inverse px-6 py-7 sm:px-8" aria-labelledby="unterlagen-titel">
         <ScanField />
         <div className="relative sm:max-w-[60%]">
@@ -49,29 +48,8 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
               : 'Hier liegen dein Lebenslauf, deine Anschreiben und unsere Vorlagen für deine Bewerbung.'}
           </p>
         </div>
-        <nav className="relative -mx-6 mt-7 -mb-7 flex gap-1 overflow-x-auto px-6 sm:-mx-8 sm:px-8" aria-label="Bereiche">
-          {[
-            { href: '/dashboard/unterlagen', label: 'Deine Unterlagen', on: !vorlagen },
-            { href: '/dashboard/unterlagen?tab=vorlagen', label: `Vorlagen · ${VORLAGEN.length}`, on: vorlagen },
-          ].map((tab) => (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              scroll={false}
-              aria-current={tab.on ? 'page' : undefined}
-              className={`whitespace-nowrap rounded-t-lg px-4 py-3 text-sm font-semibold transition-colors ${tab.on ? 'bg-surface-muted text-ink' : 'text-ink-inverse-muted hover:text-ink-inverse'}`}
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </nav>
       </section>
 
-      {vorlagen ? (
-      <section id="vorlagen" className="rounded-lg border border-line bg-surface-raised p-6 sm:p-8" aria-label="Vorlagen">
-        <VorlagenGalerie styles={GALLERY} subscriber={subscriber} />
-      </section>
-      ) : (
       <div className="overflow-hidden rounded-lg border border-line bg-surface-raised">
         <div className="divide-y divide-line">
           <Section
@@ -103,7 +81,11 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
 
         </div>
       </div>
-      )}
+
+      <section id="vorlagen" className="rounded-lg border border-line bg-surface-raised px-6 py-8 sm:px-8" aria-labelledby="vorlagen-titel">
+        <h2 id="vorlagen-titel" className="font-bold">Vorlagen</h2>
+        <VorlagenGalerie styles={GALLERY} subscriber={subscriber} />
+      </section>
     </div>
   );
 }

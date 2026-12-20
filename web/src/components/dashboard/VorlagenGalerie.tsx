@@ -16,7 +16,7 @@ export default function VorlagenGalerie({ styles, subscriber }: { styles: Galler
   const docs: [string, GalleryDoc][] = [['Lebenslauf', cur.cv], ['Anschreiben', cur.letter]];
 
   return (
-    <div className="flex flex-col gap-8 lg:flex-row">
+    <div className="mt-5 flex flex-col gap-8 lg:flex-row">
       <div className="flex flex-col gap-2.5 lg:w-64 lg:flex-shrink-0">
         <p className="mb-1 text-sm font-semibold text-ink-subtle">Stil wählen</p>
         {styles.map((s, i) => {
@@ -52,6 +52,9 @@ export default function VorlagenGalerie({ styles, subscriber }: { styles: Galler
       </div>
 
       <div className="min-w-0 flex-1">
+        <p className="mb-5 text-base text-ink-muted">
+          Lesbar für Bewerbersysteme (ATS): echter Text statt Textfelder, übliche Überschriften. Ein Anschreiben kannst du danach als Anschreiben 1 hochladen.
+        </p>
         <div className="grid gap-5 sm:grid-cols-2">
           {docs.map(([kind, doc]) => (
             <figure key={kind}>
@@ -62,7 +65,7 @@ export default function VorlagenGalerie({ styles, subscriber }: { styles: Galler
                   width={794}
                   height={1123}
                   unoptimized
-                  className="h-auto w-full shadow-[0_8px_28px_rgba(11,12,14,0.16)]"
+                  className="mx-auto h-auto w-full max-w-[380px] shadow-[0_8px_28px_rgba(11,12,14,0.16)]"
                 />
                 {!subscriber && (
                   <span className="absolute right-3.5 top-3.5 inline-flex items-center gap-1.5 rounded-full bg-surface-raised px-3 py-1.5 text-xs font-semibold text-ink-muted shadow-sm">
@@ -81,9 +84,6 @@ export default function VorlagenGalerie({ styles, subscriber }: { styles: Galler
             </figure>
           ))}
         </div>
-        <p className="mt-5 text-sm text-ink-muted">
-          Lesbar für Bewerbersysteme (ATS): echter Text statt Textfelder, übliche Überschriften. Ein Anschreiben kannst du danach als Anschreiben 1 hochladen.
-        </p>
       </div>
     </div>
   );

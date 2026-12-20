@@ -60,7 +60,7 @@ export default function ApplyButton({ postingUrl, existingId, title, company, cl
           </div>
           <div className="max-h-[75vh] overflow-y-auto px-6 py-5">
             <ApplicationPanel app={app} problem={problem} busy={busy} send={send} />
-            {app?.status === 'running' && <p className="mt-5 text-xs text-ink-subtle">Das dauert meist ein bis zwei Minuten. Du kannst das Fenster offen lassen.</p>}
+            {app?.status === 'running' && <p className="mt-5 text-xs text-ink-subtle">Das dauert meist etwa 10 Sekunden. Du kannst das Fenster offen lassen.</p>}
           </div>
         </dialog>
       )}
