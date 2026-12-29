@@ -98,7 +98,7 @@ BROWSER_WORKERS = int(os.environ.get("SCAN_BROWSER_WORKERS", 4))
 FRESH_HOURS = float(os.environ.get("SCAN_FRESH_HOURS", 24))  # so alt darf eine gelesene Karriereseite im Startscan sein
 RUN_FRESH_HOURS = 30      # Abendlauf: Seiten aus dem zentralen Abruf (täglich ab 10 Uhr) aus der Datenbank nehmen,
                           # nicht noch einmal lesen; 30 h, damit auch ein Abruf vom Vortag zählt, wenn heute einer ausfällt
-WEEKLY_SEARCHES = int(os.environ.get("SCAN_WEEKLY_SEARCHES", 1))  # KI-Websuchen je Profil und Woche nach neuen Firmen
+WEEKLY_SEARCHES = int(os.environ.get("SCAN_WEEKLY_SEARCHES", 3))  # KI-Websuchen je Profil und Woche nach neuen Firmen
 WEEKLY_DAYS = 7
 CRAWL_MIN_HOURS = 8       # zentraler Abruf: Seiten, die jünger sind, liest er nicht noch einmal (Wiederanlauf)
 DRY = False
@@ -3318,7 +3318,7 @@ def weekly_research(d: DB, profile: dict) -> int:
     site = sites[0]
     center = site["center"]
     found = {}
-    for e in ai.research_employers(site_profile(profile, site), names[:300], searches=WEEKLY_SEARCHES, limit=15):
+    for e in ai.research_employers(site_profile(profile, site), names[:300], searches=WEEKLY_SEARCHES, limit=25):
         key = norm_name(e["name"])
         if not key or C.AGENCY_PATTERN.search(e["name"]) or name_core(e["name"]) in cores:
             continue
