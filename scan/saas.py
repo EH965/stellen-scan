@@ -87,20 +87,19 @@ AA_PAGES = 3              # Seiten à 100 Treffer je Rolle im Startscan
 MAX_AGE_MAIL_DAYS = 14    # ältere Stellen (mit Datum) werden nicht mehr gemailt; sources.EARLY_AGE_DAYS muss größer sein
 NEW_DAYS = 30             # nur Stellen, die höchstens so alt sind, gelten im Dashboard als "neu"
 MAX_EMPLOYERS = int(os.environ.get("SCAN_MAX_EMPLOYERS", 300))      # Firmen je Startscan
-MAX_AI_LOOKUPS = int(os.environ.get("SCAN_MAX_AI_LOOKUPS", 80))     # Karriereseiten-Suchen mit KI je Startscan
-RESEARCH_SEARCHES = int(os.environ.get("SCAN_AI_RESEARCH_SEARCHES", 30))  # Websuchen der KI-Recherche je Startscan
-ROLE_SEARCHES = 12        # Websuchen der Recherche nach Arbeitgeberarten, wenn zusätzlich Branchen recherchiert werden
+START_SEARCHES = int(os.environ.get("SCAN_START_SEARCHES", 5))  # KI-Websuchen je Startscan, zusammen (je 1 Cent)
+ROLE_SEARCHES = 2         # davon für die Suche vom Beruf aus, wenn auch Branchen recherchiert werden; je Zusatzort 1
+RECHECK_MAX = 50          # so viele noch ungelesene Anzeigen liest die KI nach dem Startscan (oberste Treffer zuerst)
 STORED_MAX = 150          # Firmen mit passenden gespeicherten Stellen je Startscan
 STORED_DAYS = 3           # gespeicherte Stellen zählen, wenn der zentrale Abruf sie so kürzlich noch gesehen hat
-CATALOG_DAYS = 120        # so lange gilt die Recherche einer Branche in einer Region als aktuell
-NICHE = " · Nischen"      # Kennung im Katalog: zweite Recherche je Branche nach kleinen Firmen und Start-ups
-ATS = " · Bewerbersysteme"  # dritte Recherche je Branche: Stellenseiten von Ashby, Personio, JOIN usw. nach Ort
+CATALOG_DAYS = 30         # so lange gilt die Recherche einer Branche in einer Region als aktuell
 TOP_FILE = Path(__file__).resolve().parent / "top_arbeitgeber.csv"
 BROWSER_WORKERS = int(os.environ.get("SCAN_BROWSER_WORKERS", 4))
 FRESH_HOURS = float(os.environ.get("SCAN_FRESH_HOURS", 24))  # so alt darf eine gelesene Karriereseite im Startscan sein
 RUN_FRESH_HOURS = 30      # Abendlauf: Seiten aus dem zentralen Abruf (täglich ab 10 Uhr) aus der Datenbank nehmen,
                           # nicht noch einmal lesen; 30 h, damit auch ein Abruf vom Vortag zählt, wenn heute einer ausfällt
-EVENING_SEARCHES = int(os.environ.get("SCAN_EVENING_SEARCHES", 2))  # KI-Websuchen je Nutzer und Abendlauf nach Firmen
+WEEKLY_SEARCHES = int(os.environ.get("SCAN_WEEKLY_SEARCHES", 1))  # KI-Websuchen je Profil und Woche nach neuen Firmen
+WEEKLY_DAYS = 7
 CRAWL_MIN_HOURS = 8       # zentraler Abruf: Seiten, die jünger sind, liest er nicht noch einmal (Wiederanlauf)
 DRY = False
 
@@ -495,7 +494,7 @@ def ensure_fields(d: DB, uid: str, profile: dict):
         d.patch("search_profiles", f"user_id=eq.{uid}", {"fields": profile["fields"]})
 
 
-def read_details(d: DB, jobs: list, fetch: bool = True) -> dict[str, dict]:
+def read_details(d: DB, jobs: list, fetch: bool = True, max_new: int | None = None) -> dict[str, dict]:
     """Anzeigentext der Kandidaten lesen und daraus verlangte Jahre und einen Satz zur Tätigkeit ziehen. Einmal je
     Stelle für alle Nutzer, gespeichert in postings; unlesbare Seiten werden auch vermerkt und nicht erneut
     versucht. Gibt url -> {years, summary} zurück (nur für Stellen mit Ergebnis)."""
@@ -503,7 +502,7 @@ def read_details(d: DB, jobs: list, fetch: bool = True) -> dict[str, dict]:
     known: dict[str, dict] = {}
     for r in get_in(d, "postings", "url", [j.url for j in jobs], "url,req_years,summary", "&details_at=not.is.null"):
         known[r["url"]] = {"years": r["req_years"], "summary": r["summary"]}
-    todo = [j for j in jobs if j.url not in known]
+    todo = [j for j in jobs if j.url not in known][:max_new]  # max_new: höchstens so viele neu lesen
     if not todo or not ai.enabled() or not fetch:  # fetch=False: Startscan, nichts live lesen
         return known
 
@@ -1615,27 +1614,18 @@ def role_research(profile: dict, center: tuple, radius: int, searches: int) -> d
     return out
 
 
-def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple, radius: int, known: list[str],
-                     niche: list[str] | None = None, ats: list[str] | None = None,
-                     searches: int = RESEARCH_SEARCHES) -> dict:
-    """Branchen, die in dieser Region noch nicht recherchiert sind, mit der KI recherchieren und in den Katalog legen.
-    niche: Branchen, für die zusätzlich nach kleinen Firmen, Start-ups und Ingenieurbüros gesucht wird."""
-    jobs = [(i, "") for i in industries] + [(i, NICHE) for i in (niche or [])] + [(i, ATS) for i in (ats or [])]
-    if not jobs:
-        return {}
-    per = max(4, searches // len(jobs))
+def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple, radius: int) -> dict:
+    """Branchen, die in dieser Region noch nicht recherchiert sind, mit je einer Websuche recherchieren und in den
+    Katalog legen. Firmen, die der Katalog dort schon hat, nennt die KI nicht noch einmal: jede Suche bringt Neues."""
     place = profile["location"]
-    towns = [p["ort"].title() for p in sorted(profile.get("places") or [], key=lambda p: p.get("km") or 999)
-             if p.get("ort") and not str(p["ort"]).isdigit() and 2 <= (p.get("km") or 0) <= radius][:15]
 
-    def one(job):
-        industry, mode = job
+    def one(industry):
         try:
-            found = ai.research_industry(industry, place, max(radius, 25), known, searches=per, niche=mode == NICHE,
-                                         towns=towns, ats=mode == ATS)
+            known = [f["name"] for f in catalog_employers(d, [industry], center, radius).values()]
+            found = ai.research_industry(industry, place, max(radius, 25), known, searches=1)
         except Exception as e:  # noqa: BLE001
             print(f"  Recherche {industry} übersprungen: {e}")
-            return job, {}
+            return industry, None
         out = {}
         for e in found:
             key = norm_name(e["name"])
@@ -1649,12 +1639,14 @@ def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple,
                         "careers_url": D.board_root(e.get("careers_url")) or None, "size": e.get("size") or None, "km": km,
                         "lat": pos[0] if pos else None, "lon": pos[1] if pos else None, "industries": [industry],
                         "source": "katalog", "info": industry}
-        return job, out
+        return industry, out
 
     result: dict = {}
     with ThreadPoolExecutor(max_workers=3) as ex:
-        for (industry, mode), out in ex.map(one, jobs):
-            print(f"  Katalog {industry}{mode}: {len(out)} Firmen")
+        for industry, out in ex.map(one, industries):
+            if out is None:
+                continue  # KI nicht erreichbar: die Branche gilt nicht als recherchiert
+            print(f"  Katalog {industry}: {len(out)} Firmen")
             if DRY:
                 result |= out
                 continue
@@ -1672,7 +1664,7 @@ def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple,
                     upd["size"] = f["size"]
                 if upd:
                     d.patch("employers", f"id=eq.{e['id']}", upd)
-            d.insert_ignore("catalog_runs", [{"industry": industry + mode, "lat": center[0], "lon": center[1],
+            d.insert_ignore("catalog_runs", [{"industry": industry, "lat": center[0], "lon": center[1],
                                               "radius_km": max(radius, 25), "employers": len(out)}], "id")
             result |= {k: f for k, f in out.items() if f["km"] is None or f["km"] <= radius}
     return result
@@ -1768,10 +1760,11 @@ def merge_same_careers(d: DB, uid: str, live: "LiveList") -> int:
 
 
 def recheck_hits(d: DB, uid: str, profile: dict, hits: list):
-    """Teil 2 des Startscans: Anzeigentexte der Treffer lesen, die noch niemand gelesen hat (einmal je Stelle für alle).
+    """Teil 2 des Startscans: Anzeigentexte der obersten RECHECK_MAX Treffer lesen, die noch niemand gelesen hat (einmal
+    je Stelle für alle); schon gelesene Anzeigen zählen nicht mit und werden alle geprüft.
     Verlangt eine Stelle mehr Berufsjahre, als die Person gewählt hat, verschwindet sie wieder aus der Liste, wie es
     die Prüfung mit Anzeigentext gleich getan hätte."""
-    info = read_details(d, [h[0] for h in hits])
+    info = read_details(d, [h[0] for h in hits], max_new=RECHECK_MAX)
     levels = profile.get("experience_levels")
     drop = [h[0] for h in hits if not years_ok((info.get(h[0].url) or {}).get("years"), levels)]
     if drop and not DRY:
@@ -1787,7 +1780,8 @@ def recheck_hits(d: DB, uid: str, profile: dict, hits: list):
 
 def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, later: list, max_emp: int):
     """Teil 2 des Startscans, nachdem die Person ihr Ergebnis hat: Firmen der KI-Recherche übernehmen und für Firmen
-    ohne bekannte Karriereseite die Seite suchen. Stellen werden hier nicht gelesen: was gefunden wird, steht danach im
+    ohne bekannte Karriereseite die Seite über ihre Webseite suchen (ohne KI, kostenlos). Was dann noch fehlt, sucht
+    der zentrale Abruf in den nächsten Tagen mit KI (repair_missing). Stellen werden hier nicht gelesen: was gefunden wird, steht danach im
     Bestand, der nächste tägliche Abruf liest es und der nächste regelmäßige Lauf schickt neue passende Stellen."""
     t0 = time.time()
     for job in jobs:
@@ -1799,7 +1793,6 @@ def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, lat
         except Exception as ex:  # noqa: BLE001
             print(f"  KI-Recherche übersprungen: {ex}")
     print(f"  Hintergrund: {len(later)} Firmen ohne bekannte Karriereseite ({time.time() - t0:.0f}s)")
-    need_ai, lock = [], threading.Lock()
     queued = "Wird beim nächsten täglichen Abruf gelesen"
 
     def handle(key):
@@ -1811,16 +1804,14 @@ def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, lat
         r["res"] = res
         r["url"], r["ok"] = res["careers_url"], res["ok"]
         emp_update = {k: v for k, v in (("website", res["website"]), ("logo_url", res["logo_url"])) if v and not e.get(k)}
-        if res["need_ai"] and ai.enabled():
-            with lock:
-                need_ai.append(key)
-        else:
-            status = "ok" if res["ok"] else ("error" if res["careers_url"] else "missing")
-            live.set(key, careers_status=status, careers_url=res["careers_url"],
-                     careers_note=queued if res["ok"] else
-                     (res["note"] or ("Keine Karriereseite gefunden" if status == "missing" else None)))
-            if res["ok"] and not is_real_careers(e.get("careers_url")):
-                emp_update["careers_url"] = res["careers_url"]
+        status = "ok" if res["ok"] else ("error" if res["careers_url"] else "missing")
+        live.set(key, careers_status=status, careers_url=res["careers_url"],
+                 careers_note=queued if res["ok"] else
+                 (res["note"] or ("Karriereseite noch nicht gefunden, wir suchen weiter" if status == "missing" else None)))
+        if res["ok"] and not is_real_careers(e.get("careers_url")):
+            emp_update["careers_url"] = res["careers_url"]
+        if not res["ok"]:
+            emp_update["careers_site_checked_at"] = now().isoformat()  # nächster Schritt: KI im zentralen Abruf
         if emp_update and not DRY:
             d.patch("employers", f"id=eq.{e['id']}", emp_update)
 
@@ -1834,38 +1825,6 @@ def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, lat
     with ThreadPoolExecutor(max_workers=8) as ex:
         list(ex.map(safe_handle, later))
 
-    lookup, rest = need_ai[:MAX_AI_LOOKUPS], need_ai[MAX_AI_LOOKUPS:]
-
-    def ai_batch(batch):
-        try:
-            found_pages = ai.find_career_pages(
-                [{"key": k, "name": live.rows[k]["employer"]["name"], "city": live.rows[k]["employer"].get("city"),
-                  "website": live.rows[k]["res"]["website"]} for k in batch], profile["location"])
-        except Exception as ex:  # noqa: BLE001
-            print(f"  KI-Suche fehlgeschlagen: {ex}")
-            found_pages = {}
-        for k in batch:
-            hit = found_pages.get(k) or {}
-            url, e = D.board_root(hit.get("careers_url")), live.rows[k]["employer"]
-            if url and D.not_careers(url):
-                url = None
-            if not url:
-                live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
-                continue
-            ok, note = D.check_careers(url)
-            live.rows[k]["url"], live.rows[k]["ok"] = url, ok
-            live.set(k, careers_status="ok" if ok else "error", careers_url=url,
-                     careers_note=queued if ok else (note or None))
-            if ok and not DRY:
-                upd = {"careers_url": url}
-                if hit.get("website") and not e.get("website"):
-                    upd["website"] = hit["website"]
-                d.patch("employers", f"id=eq.{e['id']}", upd)
-
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        list(ex.map(ai_batch, [lookup[i:i + 4] for i in range(0, len(lookup), 4)]))
-    for k in rest:
-        live.set(k, careers_status="missing", careers_note="Keine Karriereseite gefunden")
     found = sum(1 for k in later if live.rows[k].get("ok"))
     print(f"  Hintergrund: {found} von {len(later)} Karriereseiten gefunden, im Bestand für den täglichen Abruf "
           f"({time.time() - t0:.0f}s)")
@@ -1983,28 +1942,31 @@ def start_scan(d: DB, scan: dict):
                 print(f"  Suchplan übersprungen: {ex}")
         ensure_fields(d, uid, profile)
 
-        # Suchorte: Hauptort und bis zu 2 weitere, gleicher Umkreis. Jobbörse und Recherche laufen je Ort; für weitere
-        # Orte mit halb so vielen Websuchen, damit ein Startscan mit 3 Orten höchstens etwa doppelt so viel kostet.
+        # Suchorte: Hauptort und bis zu 2 weitere, gleicher Umkreis. Die Jobbörse läuft je Ort. Die KI-Websuchen sind
+        # auf START_SEARCHES je Startscan begrenzt, egal wie viele Orte und Branchen: Ein Startscan soll 5 bis 10 Cent
+        # kosten. Mehr Firmen bringen danach die wöchentliche Suche und der zentrale Abruf (central_search).
         sites = [x for x in profile_sites(profile) if x["center"]]
         if len(sites) > 1:
             print(f"  Suchorte: {len(sites)}")
         max_emp = MAX_EMPLOYERS + 100 * (len(sites) - 1) if sites else MAX_EMPLOYERS
         bg = ThreadPoolExecutor(max_workers=2)
         research_jobs, role_jobs = [], []
-        for n, site in enumerate(sites if ai.enabled() else []):
-            sp, c, share = site_profile(profile, site), site["center"], 1 if n == 0 else 0.5
-            if industries:
-                todo = [i for i in industries if DRY or not catalog_covered(d, i, c, radius)]
-                small = [i for i in industries if DRY or not catalog_covered(d, i + NICHE, c, radius)]
-                boards = [i for i in industries if DRY or not catalog_covered(d, i + ATS, c, radius)]
-                if todo or small or boards:
-                    print(f"  Neue Recherche (Suchort {n + 1}) für: "
-                          f"{', '.join(todo + [i + NICHE for i in small] + [i + ATS for i in boards])}")
-                    research_jobs.append(bg.submit(research_catalog, d, todo, sp, c, radius, [], small, boards,
-                                                   int(RESEARCH_SEARCHES * share)))
-            # immer auch vom Beruf aus: Arbeitgeberarten statt Branchen (Arbeitsmedizin -> arbeitsmedizinische Dienste)
-            role_jobs.append(bg.submit(role_research, sp, c, radius,
-                                       int((ROLE_SEARCHES if industries else RESEARCH_SEARCHES) * share)))
+        searching = sites if ai.enabled() else []
+        # vom Beruf aus: Arbeitgeberarten statt Branchen (Arbeitsmedizin -> arbeitsmedizinische Dienste)
+        extra_sites = max(0, len(searching) - 1)
+        first = ROLE_SEARCHES if industries else START_SEARCHES - extra_sites
+        for n, site in enumerate(searching):
+            role_jobs.append(bg.submit(role_research, site_profile(profile, site), site["center"], radius,
+                                       max(1, first) if n == 0 else 1))
+        # Branchen, die in dieser Region noch nicht recherchiert sind, je eine Suche, Hauptort zuerst
+        left = START_SEARCHES - ROLE_SEARCHES - extra_sites
+        for n, site in enumerate(searching if industries else []):
+            c = site["center"]
+            todo = [i for i in industries if DRY or not catalog_covered(d, i, c, radius)][:max(0, left)]
+            if todo:
+                left -= len(todo)
+                print(f"  Neue Recherche (Suchort {n + 1}) für: {', '.join(todo)}")
+                research_jobs.append(bg.submit(research_catalog, d, todo, site_profile(profile, site), c, radius))
         reserve = 80 if (research_jobs or role_jobs) else 0
 
         wish = {norm_name(n): {"name": n.strip(), "source": "user"} for n in (profile.get("wish_companies") or [])
@@ -2223,6 +2185,7 @@ def ai_cost(before: dict) -> str:
     t_in = ai.USAGE["in"] - before.get("in", 0)
     t_out = ai.USAGE["out"] - before.get("out", 0)
     text = f"KI-Verbrauch: {t_in:,} Tokens rein, {t_out:,} raus".replace(",", ".")
+    text += f", {ai.USAGE['web'] - before.get('web', 0)} Websuchen"
     try:
         p_in, p_out = float(os.environ["AI_PRICE_IN"]), float(os.environ["AI_PRICE_OUT"])
         text += f", etwa {(t_in * p_in + t_out * p_out) / 1e6:.2f} $"
@@ -2472,13 +2435,18 @@ def auth_email(d: DB, uid: str) -> str | None:
 
 # ---------------------------------------------------------------- Regelmäßiger Lauf
 
+def active_subs(d: DB) -> dict[str, dict]:
+    """Nutzer mit laufendem Abo oder Freizugang: user_id -> Abo."""
+    return {s["user_id"]: s for s in d.get("subscriptions", "select=user_id,status,frequency,comp")
+            if s.get("comp") or s["status"] in ACTIVE}
+
+
 def due_users(d: DB):
     """Fällige Profile: mit Abo (oder Freizugang) im Rhythmus des Abos, alle anderen kostenlos freitags. Der Rhythmus
     steht danach in profile["frequency"]. Fällt ein Termin ohne Abo nicht auf einen Freitag (z. B. nach dem Ende
     eines Abos), wird er still auf den nächsten Freitag verschoben. Ohne Abo und mit abbestellten Mails ist niemand
     fällig; mit Abo läuft die Suche weiter (das Dashboard füllt sich), nur ohne Mail."""
-    paid = {s["user_id"]: s for s in d.get("subscriptions", "select=user_id,status,frequency,comp")
-            if s.get("comp") or s["status"] in ACTIVE}
+    paid = active_subs(d)
     horizon = (now() + timedelta(minutes=20)).isoformat()  # der Lauf startet um 18 Uhr, Termine liegen auf 18 Uhr
     rows = d.get("search_profiles", f"select=*&next_scan_at=lte.{quote(horizon)}")
     out = []
@@ -2512,8 +2480,10 @@ def link_url(link: dict, e: dict) -> str | None:
     return aa_search_url(e["name"], e.get("city"))
 
 
-REPAIR_MAX = int(os.environ.get("SCAN_REPAIR_MAX", 40))   # Firmen ohne Karriereseite, die je Lauf neu gesucht werden
-REPAIR_DAYS = 14                                            # dieselbe Firma frühestens nach so vielen Tagen erneut
+REPAIR_MAX = int(os.environ.get("SCAN_REPAIR_MAX", 10))   # Firmen ohne Karriereseite, die die KI je Tag sucht (kostet)
+REPAIR_TRIES = 3    # nach so vielen vergeblichen KI-Suchen ist Schluss, bis die Seite wieder fehlerfrei gelesen wird
+REPAIR_DAYS = 14    # dieselbe Firma frühestens nach so vielen Tagen erneut
+SITE_CHECK_MAX = 40  # Firmen je Tag, deren Karriereseite ohne KI über ihre Webseite gesucht wird (kostenlos)
 HARD_FAIL = re.compile(r"HTTP 404|HTTP 410|ERR_NAME_NOT_RESOLVED|ERR_CERT|nicht erreichbar", re.I)
 
 
@@ -2526,8 +2496,11 @@ def settle_stuck(d: DB, links: list, employers: dict):
         e = employers.get(l["employer_id"])
         if not e:
             continue
-        if l.get("careers_status") == "missing" and is_real_careers(e.get("careers_url")):
-            # Karriereseite inzwischen bekannt (nachgetragen, repariert, von einem anderen Nutzer gefunden)
+        if is_real_careers(e.get("careers_url")) and (
+                l.get("careers_status") == "missing"
+                or (l.get("careers_status") == "error" and e.get("crawler_status") == "ok")):
+            # Karriereseite inzwischen bekannt (nachgetragen, repariert, von einem anderen Nutzer gefunden) oder der
+            # zentrale Abruf liest sie fehlerfrei
             values = {"careers_status": "ok", "careers_url": e["careers_url"], "careers_note": None}
             l.update(values)
             if not DRY:
@@ -2545,76 +2518,121 @@ def settle_stuck(d: DB, links: list, employers: dict):
 
 def repair_missing(d: DB, links: list, employers: dict):
     """Firmen, deren Karriereseite fehlt oder nicht erreichbar ist (umgezogen, Domain weg, falsch geraten), werden
-    erneut gesucht: erst ohne KI über die Webseite, dann per KI-Websuche in kleinen Gruppen. Gefundene Seiten
-    gelten sofort für alle Nutzer dieser Firma. Ohne diesen Schritt blieben solche Firmen für immer blind."""
+    erneut gesucht: erst kostenlos über die Webseite (SITE_CHECK_MAX je Tag), was dann noch fehlt per KI-Websuche
+    (REPAIR_MAX je Tag, je Firma höchstens REPAIR_TRIES-mal). Gefundene Seiten gelten sofort für alle Nutzer dieser
+    Firma. Läuft im zentralen Abruf vor dem Lesen, gefundene Seiten werden also noch am selben Tag gelesen."""
     cutoff = now() - timedelta(days=REPAIR_DAYS)
-    broken = {}
+    broken, own, users = {}, set(), {}
     for l in links:
         e = employers.get(l["employer_id"])
-        if not e or e["id"] in broken:
+        if not e:
             continue
         st = e.get("crawler_status") or ""
         if st.startswith("Einbruch"):
             continue  # einmal gestört: erst der nächste Lauf entscheidet (save_pages), nicht gleich neu suchen
-        bad = (l.get("careers_status") in ("missing", "error") or not is_real_careers(e.get("careers_url"))
-               or st == "0 Stellen erkannt" or bool(HARD_FAIL.search(st)))
-        tried = e.get("careers_repair_at")
-        if bad and (not tried or datetime.fromisoformat(tried) < cutoff):
+        if (l.get("careers_status") in ("missing", "error") or not is_real_careers(e.get("careers_url"))
+                or st == "0 Stellen erkannt" or HARD_FAIL.search(st)):
             broken[e["id"]] = e
-    todo = list(broken.values())[:REPAIR_MAX]
-    if not todo:
-        return
-    print(f"Karriereseiten neu suchen: {len(todo)} Firmen")
-    found: dict[str, dict] = {}
+            users[e["id"]] = users.get(e["id"], 0) + 1
+            if l.get("origin") == "manual":
+                own.add(e["id"])
+
+    def due(field: str) -> list:
+        """Noch nie oder vor mehr als REPAIR_DAYS gesucht. Zuerst selbst eingetragene Firmen, dann noch nie gesuchte,
+        dann Firmen, die bei mehreren Nutzern auf der Liste stehen."""
+        rows = [e for e in broken.values() if not (_ts(e.get(field)) and _ts(e[field]) > cutoff)]
+        return sorted(rows, key=lambda e: (e["id"] not in own, e.get(field) is not None, -users[e["id"]]))
+
+    def save(e: dict, hit: dict | None, values: dict):
+        """Ergebnis einer Suche festhalten; ein Fund gilt für alle Nutzer der Firma."""
+        if hit:
+            values = {**values, "careers_url": hit["careers_url"], "crawler_status": None}
+            if hit.get("website") and not e.get("website"):
+                values["website"] = hit["website"]
+        e.update(values)
+        if DRY:
+            return
+        d.patch("employers", f"id=eq.{e['id']}", values)
+        if hit:
+            d.patch("user_employers", f"employer_id=eq.{e['id']}", {
+                "careers_url": hit["careers_url"], "careers_status": "ok", "careers_note": None,
+                "updated_at": now().isoformat()})
 
     def plain(e):
         try:
             res = resolve_careers({"name": e["name"], "website": e.get("website"), "logo_url": e.get("logo_url")})
             if res["careers_url"] and res["ok"]:
-                return e["id"], {"careers_url": res["careers_url"], "website": res["website"]}
+                return e, {"careers_url": res["careers_url"], "website": res["website"]}
         except Exception:  # noqa: BLE001
             pass
-        return e["id"], None
+        return e, None
 
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for eid, hit in ex.map(plain, todo):
-            if hit:
-                found[eid] = hit
-    rest = [e for e in todo if e["id"] not in found]
-    if rest and ai.enabled():
-        for i in range(0, len(rest), 4):  # kleine Gruppen: in großen sucht die KI zu oberflächlich
-            batch = rest[i:i + 4]
+    names = []
+    sites = due("careers_site_checked_at")[:SITE_CHECK_MAX]
+    if sites:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for e, hit in ex.map(plain, sites):
+                save(e, hit, {"careers_site_checked_at": now().isoformat()})
+                if hit:
+                    broken.pop(e["id"], None)
+                    names.append(e["name"])
+        print(f"Karriereseiten ohne KI gesucht: {len(names)} von {len(sites)} gefunden")
+
+    # KI nur für Firmen, bei denen die kostenlose Suche schon erfolglos war
+    todo = [e for e in due("careers_repair_at")
+            if e.get("careers_site_checked_at") and (e.get("careers_repair_tries") or 0) < REPAIR_TRIES][:REPAIR_MAX]
+    asked = by_ai = 0
+    for i in range(0, len(todo) if ai.enabled() else 0, 4):  # kleine Gruppen: in großen sucht die KI zu oberflächlich
+        batch = todo[i:i + 4]
+        try:
+            pages = ai.find_career_pages([{"key": e["id"], "name": e["name"], "city": e.get("city"),
+                                           "website": e.get("website")} for e in batch], batch[0].get("city") or "Deutschland")
+        except Exception as ex:  # noqa: BLE001
+            print(f"  KI-Suche fehlgeschlagen: {ex}")
+            continue  # KI nicht erreichbar (z. B. Guthaben leer): zählt nicht als Versuch, morgen wieder
+        for e in batch:
+            hit = pages.get(e["id"]) or {}
+            url = D.board_root(hit.get("careers_url"))
+            ok = bool(url and not D.not_careers(url) and D.check_careers(url)[0])
+            save(e, {"careers_url": url, "website": hit.get("website")} if ok else None,
+                 {"careers_repair_at": now().isoformat(), "careers_repair_tries": (e.get("careers_repair_tries") or 0) + 1})
+            asked += 1
+            if ok:
+                by_ai += 1
+                names.append(e["name"])
+    if todo:
+        print(f"Karriereseiten mit KI gesucht: {by_ai} von {asked} gefunden ({len(todo)} Firmen an der Reihe)")
+    if names:
+        print("  Gefunden: " + ", ".join(names[:12]))
+
+
+def central_search(d: DB):
+    """Alles, was die KI im Internet nach Firmen und Karriereseiten sucht, einmal am Tag für alle Nutzer, vor dem Lesen
+    der Seiten: je Profil einmal pro Woche neue Firmen im Umkreis, danach fehlende Karriereseiten. Der Abendlauf sucht
+    nichts mehr, er liest nur die Datenbank."""
+    paid = active_subs(d)
+    profiles = [p for p in d.get("search_profiles", "select=*&last_scan_at=not.is.null")
+                if p["user_id"] in paid or not p.get("mail_off")]
+    if not profiles:
+        return
+    cutoff = now() - timedelta(days=WEEKLY_DAYS, hours=-6)  # Spielraum: der Abruf startet nicht auf die Minute genau
+    due = [p for p in profiles if not (_ts(p.get("research_at")) and _ts(p["research_at"]) > cutoff)]
+    if ai.enabled() and WEEKLY_SEARCHES > 0 and not DRY and due:
+        new = 0
+        for p in due:
             try:
-                pages = ai.find_career_pages([{"key": e["id"], "name": e["name"], "city": e.get("city"),
-                                               "website": e.get("website")} for e in batch], batch[0].get("city") or "Deutschland")
+                new += weekly_research(d, p)
+                d.patch("search_profiles", f"user_id=eq.{p['user_id']}", {"research_at": now().isoformat()})
             except Exception as ex:  # noqa: BLE001
-                print(f"  KI-Suche fehlgeschlagen: {ex}")
-                continue
-            for e in batch:
-                hit = pages.get(e["id"]) or {}
-                url = D.board_root(hit.get("careers_url"))
-                if url and not D.not_careers(url) and D.check_careers(url)[0]:
-                    found[e["id"]] = {"careers_url": url, "website": hit.get("website")}
-    stamp = now().isoformat()
-    for e in todo:
-        hit = found.get(e["id"])
-        if DRY:
-            continue
-        if hit:
-            upd = {"careers_url": hit["careers_url"], "careers_repair_at": stamp, "crawler_status": None}
-            if hit.get("website") and not e.get("website"):
-                upd["website"] = hit["website"]
-            d.patch("employers", f"id=eq.{e['id']}", upd)
-            d.patch("user_employers", f"employer_id=eq.{e['id']}",
-                    {"careers_url": hit["careers_url"], "careers_status": "ok", "careers_note": None, "updated_at": stamp})
-            e["careers_url"] = hit["careers_url"]
-        else:
-            d.patch("employers", f"id=eq.{e['id']}", {"careers_repair_at": stamp})
-    for l in links:
-        if l["employer_id"] in found:
-            l["careers_url"], l["careers_status"] = found[l["employer_id"]]["careers_url"], "ok"
-    print(f"  {len(found)} von {len(todo)} Karriereseiten gefunden: "
-          + ", ".join(employers[eid]["name"] for eid in list(found)[:12]))
+                print(f"  KI-Suche nach Firmen übersprungen: {ex}")  # ohne Zeitstempel: morgen wieder
+        print(f"Wöchentliche KI-Suche nach Firmen: {len(due)} Profile, {new} neue Firmen")
+    links = get_in(d, "user_employers", "user_id", [p["user_id"] for p in profiles],
+                   "user_id,employer_id,created_at,active,origin,careers_url,careers_status", "&active=eq.true")
+    employers = {e["id"]: e for e in get_in(d, "employers", "id", {l["employer_id"] for l in links},
+                                            "id,name,careers_url,website,logo_url,city,crawler_status,careers_repair_at,"
+                                            "careers_repair_tries,careers_site_checked_at")}
+    settle_stuck(d, links, employers)
+    repair_missing(d, links, employers)
 
 
 FULL_READ_WEEKDAY = 4  # freitags lesen wir alle Listen ganz (an dem Tag laufen alle Abos)
@@ -2679,6 +2697,8 @@ def save_pages(d: DB, pages: dict, url_to_eid: dict, employers: dict, early: set
             del values["crawler_checked_at"]
         if not problem and not e.get("baseline_at"):
             values["baseline_at"] = now().isoformat()
+        if not problem and e.get("careers_repair_tries"):
+            values["careers_repair_tries"] = 0  # Seite wird wieder gelesen: Suchversuche zählen von vorn
         patches += [(x, values) for x in eids if x]  # alle Zeilen der Seite gelten als gelesen
     with ThreadPoolExecutor(max_workers=8) as ex:  # viele Firmen je Lauf: Anfragen parallel
         list(ex.map(lambda p: d.patch("employers", f"id=eq.{p[0]}", p[1]), patches))
@@ -2696,8 +2716,15 @@ def central_crawl(d: DB, limit: int | None = None):
     Seiten, die in den letzten CRAWL_MIN_HOURS Stunden gelesen wurden, bleiben liegen (Wiederanlauf nach Abbruch).
     Listen werden ganz gelesen (kein früher Abbruch), damit der Seitenspeicher vollständig ist."""
     t0 = time.time()
+    used0 = dict(ai.USAGE)
+    if not limit:  # Testlauf mit wenigen Seiten: ohne Suche
+        try:
+            central_search(d)
+        except Exception as ex:  # noqa: BLE001
+            print(f"Suche nach Firmen und Karriereseiten übersprungen: {ex}")
     rows = d.get("employers", "select=id,name,careers_url,website,logo_url,city,baseline_at,crawler_count,size,source,"
-                              "crawler_status,crawler_checked_at,careers_repair_at&careers_url=not.is.null")
+                              "crawler_status,crawler_checked_at,careers_repair_at,careers_repair_tries"
+                              "&careers_url=not.is.null")
     cutoff = now() - timedelta(hours=CRAWL_MIN_HOURS)
     due = [e for e in rows if is_real_careers(e.get("careers_url")) and not D.not_careers(e["careers_url"])
            and not ((_ts(e.get("crawler_checked_at")) or cutoff) > cutoff)]
@@ -2737,7 +2764,7 @@ def central_crawl(d: DB, limit: int | None = None):
         print(f"Alte Stellen nicht gelöscht: {ex}")
     ok = sum(1 for _j, _k, errs in pages.values() if not [x for x in errs if not x.startswith("INFO")])
     print(f"Zentraler Abruf fertig: {ok} von {len(due)} Seiten fehlerfrei, "
-          f"{sum(len(j) for j, _k, _e in pages.values())} Stellen ({time.time() - t0:.0f}s)")
+          f"{sum(len(j) for j, _k, _e in pages.values())} Stellen ({time.time() - t0:.0f}s); {ai_cost(used0)}")
 
 
 THIN_JOBS = 20       # weniger Stellen bei einem Konzern oder Top-Arbeitgeber: vermutlich nur eine Übersichtsseite
@@ -2768,6 +2795,7 @@ def repair_thin(d: DB, due: list, pages: dict):
         return
     print(f"Stellenlisten großer Firmen nachsuchen: {len(todo)}")
     found: dict[str, str] = {}
+    asked = []
     for i in range(0, len(todo), 4):
         batch = todo[i:i + 4]
         try:
@@ -2777,6 +2805,7 @@ def repair_thin(d: DB, due: list, pages: dict):
         except Exception as ex:  # noqa: BLE001
             print(f"  KI-Suche fehlgeschlagen: {ex}")
             continue
+        asked += batch
         for e in batch:
             url = (res.get(e["id"]) or {}).get("careers_url")
             if url and url.split("#")[0].rstrip("/") != e["careers_url"].split("#")[0].rstrip("/") \
@@ -2802,7 +2831,7 @@ def repair_thin(d: DB, due: list, pages: dict):
                 better += 1
             else:
                 print(f"  {e['name']}: Fund {found[e['id']]} bringt {new} statt {old} Stellen, alter Link bleibt")
-    for e in todo:  # mit und ohne Fund: erst nach REPAIR_DAYS wieder suchen
+    for e in asked:  # mit und ohne Fund: erst nach REPAIR_DAYS wieder suchen
         d.patch("employers", f"id=eq.{e['id']}", {"careers_repair_at": stamp})
     print(f"  {better} von {len(todo)} Firmen mit besserer Stellenliste")
 
@@ -3162,9 +3191,8 @@ def regular_run(d: DB):
                    "user_id,employer_id,created_at,updated_at,active,careers_url,careers_status", "&active=eq.true")
     employers = {e["id"]: e for e in get_in(d, "employers", "id", {l["employer_id"] for l in links},
                                             "id,name,careers_url,website,logo_url,city,baseline_at,crawler_count,size,"
-                                            "crawler_status,crawler_checked_at,careers_repair_at")}
-    settle_stuck(d, links, employers)
-    repair_missing(d, links, employers)
+                                            "crawler_status,crawler_checked_at")}
+    settle_stuck(d, links, employers)  # nur Abgleich mit der Datenbank; gesucht wird im zentralen Abruf (central_search)
     targets = {}
     for l in links:
         e = employers.get(l["employer_id"])
@@ -3275,12 +3303,10 @@ def catalog_news(d: DB, profile: dict) -> int:
     return len(new)
 
 
-def evening_research(d: DB, profile: dict) -> int:
-    """Im Abendlauf sucht die KI mit wenigen Websuchen weitere Arbeitgeber im Umkreis, die die Person noch nicht hat.
-    Neue Firmen kommen in ihre Liste und in den gemeinsamen Katalog; ihre Karriereseiten liest der zentrale Abruf am
-    nächsten Tag (fehlt die Seite, sucht sie repair_missing). So wächst die Liste auch nach dem Startscan."""
-    if DRY or not ai.enabled() or EVENING_SEARCHES <= 0:
-        return 0
+def weekly_research(d: DB, profile: dict) -> int:
+    """Einmal pro Woche sucht die KI weitere Arbeitgeber im Umkreis, die die Person noch nicht hat (central_search).
+    Neue Firmen kommen in ihre Liste und in den gemeinsamen Katalog; ihre Karriereseiten liest der zentrale Abruf
+    gleich danach (fehlt die Seite, sucht sie repair_missing). So wächst die Liste auch nach dem Startscan."""
     uid = profile["user_id"]
     radius = profile.get("radius_km") or 25
     sites = [x for x in profile_sites(profile) if x["center"]]
@@ -3292,7 +3318,7 @@ def evening_research(d: DB, profile: dict) -> int:
     site = sites[0]
     center = site["center"]
     found = {}
-    for e in ai.research_employers(site_profile(profile, site), names[:300], searches=EVENING_SEARCHES, limit=15):
+    for e in ai.research_employers(site_profile(profile, site), names[:300], searches=WEEKLY_SEARCHES, limit=15):
         key = norm_name(e["name"])
         if not key or C.AGENCY_PATTERN.search(e["name"]) or name_core(e["name"]) in cores:
             continue
@@ -3344,10 +3370,6 @@ def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     if fresh_links and not DRY:
         d.insert_ignore("user_employers", fresh_links, "user_id,employer_id")
     catalog_news(d, profile)
-    try:
-        evening_research(d, profile)
-    except Exception as ex:  # noqa: BLE001
-        print(f"  KI-Suche nach Firmen übersprungen: {ex}")
     mine = {norm_name(employers[l["employer_id"]]["name"]): employers[l["employer_id"]]
             for l in links if l["employer_id"] in employers}
     store_postings(d, [posting_row(j, (e or {}).get("id"), e) for j in aa_jobs

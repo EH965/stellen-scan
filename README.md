@@ -10,8 +10,8 @@ Läuft auf GitHub Actions, alles in [`scan/saas.py`](scan/saas.py):
 | Workflow | Wann | Was |
 |---|---|---|
 | `start-scan.yml` | beim Klick auf „Stellenscan starten“ | Startscan eines Nutzers: Firmen finden, Karriereseiten lesen (aus dem Speicher, sonst live), Stellen prüfen |
-| `crawl.yml` | täglich 15 Uhr UTC | zentraler Abruf aller Karriereseiten im Katalog, einmal für alle Nutzer |
-| `saas-run.yml` | täglich 18 Uhr deutscher Zeit | regelmäßige Prüfung und Mail für Abonnenten (nutzt den Abruf vom Nachmittag) |
+| `crawl.yml` | täglich 9 Uhr UTC | zentraler Abruf: KI sucht neue Firmen (je Profil einmal pro Woche) und fehlende Karriereseiten (10 pro Tag), danach alle Karriereseiten im Katalog lesen, einmal für alle Nutzer |
+| `saas-run.yml` | täglich 18 Uhr deutscher Zeit | regelmäßige Prüfung und Mail: Stellen aus dem zentralen Abruf und der Jobbörse, KI prüft nur, ob sie passen (keine Websuche) |
 | `katalog.yml` | nachts 2 Uhr UTC | Katalog ausbauen: Stellenübersichten von Bewerbersystemen aus Common Crawl ([`ats_catalog.py`](scan/ats_catalog.py)) |
 
 Module: `sources.py` (Karriereseiten lesen: Bewerbersysteme, SuccessFactors, Workday, Browser),

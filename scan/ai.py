@@ -22,7 +22,7 @@ import re
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")
 CLAUDE_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
 _clients: dict = {}
-USAGE = {"in": 0, "out": 0}  # verbrauchte Tokens dieses Prozesses, für die Kostenanzeige im Protokoll
+USAGE = {"in": 0, "out": 0, "web": 0}  # Tokens und Websuchen dieses Prozesses, für die Kostenanzeige im Protokoll
 
 EXPERIENCE = {"0-3": "0 bis 3 Jahre", "3-5": "3 bis 5 Jahre", "5-10": "5 bis 10 Jahre", "10+": "mehr als 10 Jahre"}
 
@@ -129,6 +129,9 @@ def _ask_openai(system, prompt, schema, name, max_searches, location, effort, we
         kw["max_tool_calls"] = max_searches
     resp = _client("openai").responses.create(**kw)
     _count(getattr(resp, "usage", None), "input_tokens", "output_tokens")
+    # nur ausgeführte Suchen kosten; was max_tool_calls ablehnt, steht mit einem anderen Status in der Antwort
+    USAGE["web"] += sum(1 for x in getattr(resp, "output", None) or []
+                        if getattr(x, "type", "") == "web_search_call" and getattr(x, "status", "") == "completed")
     if getattr(resp, "status", "completed") not in ("completed", "incomplete"):
         return None
     return _parse_json(resp.output_text)
@@ -201,41 +204,15 @@ INDUSTRY_SCOPE = {
 }
 
 
-# Öffentliche Stellenseiten der Bewerbersysteme, die kleine Firmen und Start-ups nutzen. Dort stehen Firmen, die auf
-# keiner Jobbörse und in keiner Rangliste auftauchen (z. B. Robotik-Start-ups mit Ashby oder Personio).
-ATS_SITES = ["jobs.ashbyhq.com", "jobs.personio.de", "jobs.personio.com", "join.com/companies", "jobs.lever.co",
-             "boards.greenhouse.io", "job-boards.greenhouse.io", "recruitee.com", "softgarden.io",
-             "jobs.smartrecruiters.com", "teamtailor.com"]
-
-
-def research_industry(industry: str, place: str, radius: int, known: list[str], searches: int, limit: int = 40,
-                      niche: bool = False, towns: list[str] | None = None, ats: bool = False) -> list[dict]:
+def research_industry(industry: str, place: str, radius: int, known: list[str], searches: int, limit: int = 40) -> list[dict]:
     """Arbeitgeber einer Branche im Umkreis, unabhängig von einzelnen Rollen. Das Ergebnis kommt in den gemeinsamen
-    Firmenkatalog und wird für alle Nutzer in der Region wiederverwendet.
-    niche: zweite Suche nach kleinen Firmen. ats: dritte Suche über die Stellenseiten der Bewerbersysteme."""
+    Firmenkatalog und wird für alle Nutzer in der Region wiederverwendet."""
     schema = _obj({"employers": {"type": "array", "items": _EMP_ITEM}})
     scope = f" ({INDUSTRY_SCOPE[industry]})" if industry in INDUSTRY_SCOPE else ""
-    if ats:
-        places = ", ".join([place] + [t for t in (towns or []) if t.lower() != place.lower()][:12])
-        task = (f"Finde bis zu {limit} Arbeitgeber dieser Branche, deren Stellen auf den öffentlichen Seiten von "
-                f"Bewerbersystemen stehen und die einen Standort in der Region haben. Suche mit site:-Anfragen auf "
-                f"diesen Seiten: {', '.join(ATS_SITES)}, kombiniert mit Orten der Region ({places}) und Begriffen der "
-                f"Branche, zum Beispiel: site:jobs.ashbyhq.com Garching Robotik. Nimm nur Firmen auf, deren "
-                f"Stellenanzeige oder Firmenseite dort einen Ort in der Region nennt. careers_url ist die Übersicht "
-                f"aller Stellen der Firma in diesem Bewerbersystem (z. B. https://jobs.ashbyhq.com/firma), nicht eine "
-                f"einzelne Anzeige.\n")
-    elif niche:  # zweite Suche: was breite Suchen übersehen
-        where = f" Suche auch gezielt in diesen Orten: {', '.join(towns)}." if towns else ""
-        task = (f"Finde bis zu {limit} kleinere Arbeitgeber dieser Branche mit Standort in der Region, die man über "
-                f"Ranglisten nicht findet: Start-ups, junge Technologiefirmen, Ingenieur- und Konstruktionsbüros, "
-                f"Zulieferer und Mittelständler unter 500 Beschäftigten, auch in kleineren Orten und Gewerbegebieten."
-                f"{where} Suche zum Beispiel nach Gründerzentren, Start-up-Listen und -Datenbanken, Inkubatoren, "
-                f"Gewerbegebieten und Branchenclustern der Region.\n")
-    else:
-        task = (f"Finde bis zu {limit} Arbeitgeber dieser Branche mit Standort in der Region: Konzerne und ihre "
-                f"Standorte, Mittelständler, Hidden Champions, Startups, Forschungseinrichtungen und Zulieferer. "
-                f"Suche breit, zum Beispiel nach Branchenverbänden, Clustern, Ranglisten und Firmenverzeichnissen der Region.\n")
-    prompt = (f"Branche: {industry}{scope}\nRegion: Umkreis von {radius} km um {place}\n\n" + task +
+    prompt = (f"Branche: {industry}{scope}\nRegion: Umkreis von {radius} km um {place}\n\n"
+              f"Finde bis zu {limit} Arbeitgeber dieser Branche mit Standort in der Region: Konzerne und ihre "
+              f"Standorte, Mittelständler, Hidden Champions, Startups, Forschungseinrichtungen und Zulieferer. "
+              f"Suche breit, zum Beispiel nach Branchenverbänden, Clustern, Ranglisten und Firmenverzeichnissen der Region.\n"
               f"Diese Firmen kennen wir schon, nenne sie nicht noch einmal: {', '.join(known[:200]) or '-'}.\n"
               f"Gib je Firma Name, Ort, Webseite, Größe und, falls gefunden, die Karriereseite mit der Stellenliste an.")
     res = _ask(_EMP_SYSTEM, prompt, schema, "employers", max_searches=searches, location=place, effort="medium")
@@ -351,7 +328,7 @@ def find_career_pages(companies: list[dict], region: str) -> dict[str, dict]:
               "Keine Jobbörsen wie StepStone, Indeed oder LinkedIn. Findest du nichts Sicheres, lässt du das Feld leer.")
     prompt = (f"Finde für jede dieser Firmen die Webseite und die Karriereseite mit der Stellenliste:\n{lines}\n\n"
               f"Gib für jeden key genau ein Ergebnis zurück.")
-    res = _ask(system, prompt, schema, "career_pages", max_searches=min(len(companies) + 2, 12), location=region,
+    res = _ask(system, prompt, schema, "career_pages", max_searches=len(companies), location=region,
                effort="low")
     out = {}
     for r in (res or {}).get("results", []):
@@ -485,7 +462,8 @@ def embed(texts: list[str]) -> list[list[float]]:
     todo = list(dict.fromkeys(t for t in texts if t not in _vec_cache))
     for i in range(0, len(todo), 1000):
         chunk = todo[i:i + 1000]
-        res = _client("openai").embeddings.create(model=EMBED_MODEL, input=chunk, dimensions=EMBED_DIMS)
+        texts_in = [t.strip() or "-" for t in chunk]  # ein leerer Titel ließe sonst den ganzen Stapel scheitern
+        res = _client("openai").embeddings.create(model=EMBED_MODEL, input=texts_in, dimensions=EMBED_DIMS)
         for t, d in zip(chunk, res.data):
             v = d.embedding
             n = sum(x * x for x in v) ** 0.5 or 1.0

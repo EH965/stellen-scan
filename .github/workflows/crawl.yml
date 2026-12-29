@@ -1,8 +1,9 @@
 name: Zentraler Abruf (Karriereseiten)
 
-# Jeden Nachmittag um 16 Uhr (Winter) bzw. 17 Uhr (Sommer) deutscher Zeit: liest die Karriereseiten aller Firmen im
-# Katalog, einmal für alle Nutzer. Der Abendlauf um 18 Uhr nimmt diese Seiten aus der Datenbank (bis 4 Stunden alt)
-# und liest nur, was hier fehlt; so wird keine Seite zweimal am Tag gelesen und die Mails sind trotzdem aktuell.
+# Jeden Vormittag um 10 Uhr (Winter) bzw. 11 Uhr (Sommer) deutscher Zeit: sucht zuerst mit KI neue Firmen (je Profil
+# einmal pro Woche) und fehlende Karriereseiten (10 pro Tag), dann liest er die Karriereseiten aller Firmen im
+# Katalog, einmal für alle Nutzer. Der Abendlauf um 18 Uhr nimmt diese Seiten aus der Datenbank
+# und sucht oder liest selbst nichts im Netz außer der kostenlosen Jobbörse.
 # Startscans nehmen bis zu 24 Stunden alte Seiten (SCAN_FRESH_HOURS) und sind in bekannten Regionen schnell fertig.
 on:
   schedule:

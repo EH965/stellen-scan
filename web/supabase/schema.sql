@@ -377,6 +377,11 @@ alter table public.page_checks enable row level security;
 
 -- Wann zuletzt versucht wurde, eine fehlende oder kaputte Karriereseite neu zu finden
 alter table public.employers add column if not exists careers_repair_at timestamptz;
+-- Vergebliche KI-Suchen danach (nach 3 ist Schluss) und letzte kostenlose Suche über die Webseite der Firma
+alter table public.employers add column if not exists careers_repair_tries smallint not null default 0;
+alter table public.employers add column if not exists careers_site_checked_at timestamptz;
+-- Letzte wöchentliche KI-Suche nach neuen Firmen für dieses Profil
+alter table public.search_profiles add column if not exists research_at timestamptz;
 -- Bis wann neue Firmen im gemeinsamen Katalog für diesen Nutzer schon geprüft sind
 alter table public.search_profiles add column if not exists catalog_seen_at timestamptz;
 -- "Neu" im Dashboard = seit dem vorigen Besuch dazugekommen; nur der Server schreibt (Service-Rolle)
