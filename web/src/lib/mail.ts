@@ -26,8 +26,9 @@ export async function sendMail({ to, subject, text, replyTo }: Mail): Promise<bo
   }
 }
 
-/** Mail an den Betreiber (Adresse aus dem Impressum). */
+/** Mail an den Betreiber: an OPERATOR_EMAIL (private Adresse, nirgends sichtbar), sonst an die Adresse im Impressum. */
 export function notifyOperator(subject: string, text: string, replyTo?: string) {
-  if (!LEGAL.email) return Promise.resolve(false);
-  return sendMail({ to: LEGAL.email, subject, text, replyTo });
+  const to = process.env.OPERATOR_EMAIL || LEGAL.email;
+  if (!to) return Promise.resolve(false);
+  return sendMail({ to, subject, text, replyTo });
 }

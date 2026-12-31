@@ -12,7 +12,8 @@ export const LEGAL = {
   street: 'Max-Löw-Str. 13',
   zip: '85579',
   city: 'Neubiberg',
-  email: 'eh@selfsupport.de',
+  /** Öffentliche Adresse, dieselbe wie der Absender der Mails; Hinweise an den Betreiber: OPERATOR_EMAIL (mail.ts) */
+  email: 'info@stellen-scan.site',
   /** Telefon ist freiwillig; der zweite schnelle Kontaktweg neben der E-Mail (§ 5 DDG) ist das Kontaktformular */
   phone: '',
   /** Nur wenn eingetragen, z. B. "Amtsgericht München, HRB 123456" (Einzelunternehmen ohne Eintragung: leer) */

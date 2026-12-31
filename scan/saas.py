@@ -74,7 +74,7 @@ from sources import (Job, arbeitsagentur_company, arbeitsagentur_search, detect,
 from mail import SITE, mail_html  # noqa: E402
 
 SITE = os.environ.get("SITE_URL", "https://stellen-scan.site").rstrip("/")
-MAIL_FROM = os.environ.get("SAAS_MAIL_FROM", "Stellen-Scan <scan@stellen-scan.site>")
+MAIL_FROM = os.environ.get("SAAS_MAIL_FROM", "Stellen-Scan <info@stellen-scan.site>")
 MAIL_MAX = 15  # so viele Stellen stehen höchstens in einer regelmäßigen Mail, der Rest im Dashboard
 SCHEDULE_TEXT = {"daily": "montags bis freitags", "every3": "dienstags und freitags", "weekly": "freitags"}
 SCAN_HOUR = 18            # Prüfungen um 18 Uhr deutscher Zeit
