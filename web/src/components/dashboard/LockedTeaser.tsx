@@ -34,7 +34,7 @@ export default function LockedTeaser({ count, kind, compact }: { count: number; 
           </h3>
           <p className="mt-1 text-sm text-ink-muted">
             {jobs
-              ? 'Mit dem Abo siehst du alle Stellen aus deinem Startscan und bekommst neue, sobald sie erscheinen.'
+              ? 'Mit dem Abo siehst du alle Stellen aus deinem Startscan und bekommst neue direkt per E-Mail, sobald sie erscheinen.'
               : 'Mit dem Abo siehst du alle Firmen aus deinem Startscan und wir prüfen ihre Karriereseiten regelmäßig.'}
           </p>
           <Link href="/dashboard/abo" className="btn btn-md btn-primary mt-4">

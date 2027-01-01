@@ -51,7 +51,7 @@ export default function ScanStatus({ scan, nextScanAt }: { scan: Scan | null; ne
       <p className="mt-1 text-sm text-ink-muted">{when}</p>
       {background && <p className="mt-2 text-sm text-ink-muted">Weitere Karriereseiten werden im Hintergrund geprüft. Neue Treffer erscheinen automatisch.</p>}
 
-      <dl className="mt-5 divide-y divide-line border-y border-line text-sm">
+      {(scan.kind !== 'start' || scan.status !== 'done') && <dl className="mt-5 divide-y divide-line border-y border-line text-sm">
         <div className="flex items-baseline justify-between py-3">
           <dt className="text-ink-muted">Firmen geprüft</dt>
           <dd className="font-semibold tabular-nums">{scan.employers_found}</dd>
@@ -60,7 +60,7 @@ export default function ScanStatus({ scan, nextScanAt }: { scan: Scan | null; ne
           <dt className="text-ink-muted">{scan.kind === 'start' ? 'Passende Stellen' : 'Neue Stellen'}</dt>
           <dd className="font-semibold tabular-nums">{scan.postings_found}</dd>
         </div>
-      </dl>
+      </dl>}
 
       {live && (
         <div className="mt-5 h-1 overflow-hidden rounded-full bg-silver-soft" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Fortschritt des Scans">

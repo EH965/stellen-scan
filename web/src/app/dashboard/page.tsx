@@ -83,7 +83,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // Nicht mehr ausgeschriebene Stellen verschwinden; gemerkte bleiben sichtbar, mit Hinweis
   if (filter !== 'gemerkt') query = query.is('postings.gone_at', null);
 
-  const [{ data: scans }, { data: sub }, { data: postings, count: visibleJobs }, { count: visibleEmployers }, { count: newCount }, companyCounts, { data: locked }] = await Promise.all([
+  const [{ data: scans }, { data: sub }, { data: postings, count: visibleJobs }, { count: visibleEmployers }, { count: newCount }, companyCounts, { data: locked }, unfilteredJobs] = await Promise.all([
     supabase.from('scans').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(1),
     supabase.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle<Subscription>(),
     query,
@@ -91,6 +91,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     (() => { const q = supabase.from('user_postings').select('posting_url, postings!inner(gone_at)', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'neu').is('postings.gone_at', null); return since ? q.gt('found_at', since) : q; })(),
     companyStatusCounts(user.id),
     supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),
+    filter === 'alle' ? null : supabase.from('user_postings').select('posting_url, postings!inner(gone_at)', { count: 'exact', head: true }).eq('user_id', user.id).neq('status', 'ausgeblendet').is('postings.gone_at', null),
   ]);
   const { ok: okCount, missing: missingCount } = companyCounts;
   // Mit KI bewerben (nur bei eingeschaltetem Schalter): je Stelle ein schon erstelltes Anschreiben
@@ -99,6 +100,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const lockedJobs = Number(locked?.postings ?? 0);
   const lockedEmployers = Number(locked?.employers ?? 0);
   const employerCount = (visibleEmployers ?? 0) + lockedEmployers;
+  const jobCount = ((filter === 'alle' ? visibleJobs : unfilteredJobs?.count) ?? 0) + lockedJobs;
 
   const scan = (scans?.[0] as Scan) ?? null;
   const active = sub && ACTIVE_STATUSES.includes(sub.status);
@@ -110,11 +112,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const pill = (on: boolean) => `inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors ${on ? 'border-primary bg-primary text-primary-on' : 'border-line-control bg-surface-raised text-ink-muted hover:border-ink hover:text-ink'}`;
   const filterBar = (
     <div className="mb-4">
-    {filter === 'alle' && visibleJobs !== null && locked && (
-      <p className="mb-3 text-sm text-ink-muted" aria-live="polite">
-        {visibleJobs + lockedJobs} passende {visibleJobs + lockedJobs === 1 ? 'Stelle' : 'Stellen'} · {visibleJobs} sichtbar{lockedJobs > 0 ? ` · ${lockedJobs} mit Abo freischaltbar` : ' · keine gesperrt'}
-      </p>
-    )}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
@@ -158,8 +155,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         )}
         {!hasAccess && scan?.status === 'done' && (
           <MonitorCta
+            jobs={jobCount}
             employers={employerCount}
-            pages={okCount ?? 0}
             lockedJobs={lockedJobs}
             lockedEmployers={lockedEmployers}
             planName={wishedPlan?.name}
@@ -206,7 +203,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </section>
 
         <aside className="space-y-6">
-          <CompanySummary total={employerCount} withPage={okCount ?? 0} without={missingCount ?? 0} locked={lockedEmployers} />
+          <CompanySummary total={employerCount} withPage={okCount ?? 0} without={missingCount ?? 0} />
           <ScanStatus scan={scan} nextScanAt={profile.next_scan_at} />
         </aside>
       </div>

@@ -5,11 +5,10 @@ import { ArrowRight } from 'lucide-react';
  * Seitenkarte "Deine Firmen": zwei Zahlen, ein Link. Firmen ohne Karriereseite prüfen wir über die Jobbörse der
  * Arbeitsagentur mit; deshalb steht dort kein Warnsymbol, sondern was tatsächlich passiert.
  */
-export default function CompanySummary({ total, withPage, without, locked }: {
+export default function CompanySummary({ total, withPage, without }: {
   total: number;
   withPage: number;
   without: number;
-  locked?: number;
 }) {
   return (
     <article className="card">
@@ -20,7 +19,7 @@ export default function CompanySummary({ total, withPage, without, locked }: {
         </Link>
       </div>
       <p className="mt-1 text-sm text-ink-muted">
-        {total} Firmen{locked ? `, ${locked} davon mit dem Abo sichtbar` : ''}
+        {total} Firmen gefunden
       </p>
 
       <dl className="mt-5 divide-y divide-line border-y border-line text-sm">

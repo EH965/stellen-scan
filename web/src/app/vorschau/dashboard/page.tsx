@@ -17,7 +17,7 @@ export default function DashboardCardsPreview() {
   return (
     <main className="mx-auto max-w-5xl space-y-8 px-4 py-10">
       <MonitorActive employers={213} pages={173} schedule="Unter der Woche um 18 Uhr" nextScanAt={next} running={false} newCount={3} />
-      <MonitorCta employers={213} pages={173} href="/dashboard/abo" />
+      <MonitorCta jobs={24} employers={213} href="/dashboard/abo" />
       <div className="grid gap-6 sm:grid-cols-3">
         <CompanySummary total={213} withPage={173} without={38} />
         <ScanStatus scan={base} nextScanAt={next} />
