@@ -14,12 +14,21 @@ const STEPS = ['Profil ausgewertet', 'Firmen in der Region gefunden', 'Karrieres
 export default function ScanStatus({ scan, nextScanAt }: { scan: Scan | null; nextScanAt?: string | null }) {
   const router = useRouter();
   const live = scan?.status === 'queued' || scan?.status === 'running';
+  const background = scan?.kind === 'start' && scan.status === 'done' && scan.phase === 'Hintergrundprüfung';
+  const finishedAt = scan?.finished_at;
 
   useEffect(() => {
-    if (!live) return;
-    const t = setInterval(() => router.refresh(), 4000);
+    if (!live && !background) return;
+    const t = setInterval(() => {
+      // Nach einem abgebrochenen Hintergrundlauf nicht unbegrenzt pollen.
+      if (background && finishedAt && Date.now() - Date.parse(finishedAt) > 30 * 60 * 1000) {
+        clearInterval(t);
+        return;
+      }
+      router.refresh();
+    }, live ? 4000 : 15000);
     return () => clearInterval(t);
-  }, [live, router]);
+  }, [live, background, finishedAt, router]);
 
   if (!scan) {
     return (
@@ -40,6 +49,7 @@ export default function ScanStatus({ scan, nextScanAt }: { scan: Scan | null; ne
     <article className="card">
       <h2 className="text-lg font-bold">{title}</h2>
       <p className="mt-1 text-sm text-ink-muted">{when}</p>
+      {background && <p className="mt-2 text-sm text-ink-muted">Weitere Karriereseiten werden im Hintergrund geprüft. Neue Treffer erscheinen automatisch.</p>}
 
       <dl className="mt-5 divide-y divide-line border-y border-line text-sm">
         <div className="flex items-baseline justify-between py-3">

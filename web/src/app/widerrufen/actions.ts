@@ -5,10 +5,11 @@ import { getStripe } from '@/lib/stripe';
 import { syncSubscription } from '@/lib/subscriptions';
 import { sendMail, notifyOperator } from '@/lib/mail';
 import { clean, EMAIL_RE, ipHash } from '@/lib/form-guard';
-import { ACTIVE_STATUSES } from '@/lib/plans';
+import { BILLING_STATUSES } from '@/lib/plans';
+import { getUser } from '@/lib/supabase/server';
 import { LEGAL } from '@/lib/legal';
 
-export type WithdrawResult = { name: string; email: string; contract: string; orderedAt: string; receivedAt: string; outcome: string };
+export type WithdrawResult = { name: string; email: string; contract: string; orderedAt: string; receivedAt: string; outcome: string; mailSent: boolean };
 export type WithdrawState = { error?: string; done?: WithdrawResult };
 
 const fmt = (d: Date, withTime = true) =>
@@ -63,18 +64,19 @@ export async function withdrawContract(_prev: WithdrawState, form: FormData): Pr
   }
 
   // Abo suchen und beenden
-  let outcome = 'Zu dieser Adresse haben wir kein laufendes Abo gefunden. Wir prüfen deinen Widerruf und melden uns, falls wir weitere Angaben brauchen.';
-  let status = 'kein Abo gefunden';
+  let outcome = 'Dein Widerruf ist eingegangen. Wir prüfen die Vertragszuordnung und melden uns bei dir.';
+  let status = 'manuelle Vertragsprüfung';
   try {
-    const { data: uid } = await service.rpc('user_id_by_email', { p_email: email });
-    const userId = (uid as string | null) ?? null;
+    const { user } = await getUser();
+    const userId = user?.email?.toLowerCase() === email ? user.id : null;
     if (userId) {
-      const { data: sub } = await service
+      const { data: sub, error: subError } = await service
         .from('subscriptions')
-        .select('status, stripe_subscription_id, created_at, current_period_end')
+        .select('status, stripe_subscription_id, current_period_end')
         .eq('user_id', userId)
         .maybeSingle();
-      if (sub && ACTIVE_STATUSES.includes(sub.status) && sub.stripe_subscription_id && process.env.STRIPE_SECRET_KEY) {
+      if (subError) throw subError;
+      if (sub && BILLING_STATUSES.includes(sub.status) && sub.stripe_subscription_id && process.env.STRIPE_SECRET_KEY) {
         const stripe = getStripe();
         const current = await stripe.subscriptions.retrieve(sub.stripe_subscription_id);
         const ageDays = (Date.now() - current.start_date * 1000) / 86_400_000;
@@ -85,11 +87,8 @@ export async function withdrawContract(_prev: WithdrawState, form: FormData): Pr
             'Dein Abo ist beendet. Den bezahlten Betrag erstatten wir dir innerhalb von 14 Tagen über dasselbe Zahlungsmittel, abzüglich des Anteils für die Tage, an denen das Abo schon lief.';
           status = 'Abo sofort beendet, Erstattung anteilig von Hand';
         } else {
-          const updated = await stripe.subscriptions.update(current.id, { cancel_at_period_end: true });
-          await syncSubscription(updated, userId);
-          const end = updated.current_period_end ? fmt(new Date(updated.current_period_end * 1000), false) : 'Ende des bezahlten Monats';
-          outcome = `Dein Abo läuft schon länger als 14 Tage, die Widerrufsfrist ist daher wahrscheinlich abgelaufen. Wir haben es vorsorglich zum ${end} gekündigt und prüfen deinen Widerruf; wir melden uns bei dir.`;
-          status = `Frist wohl abgelaufen (${Math.round(ageDays)} Tage), zum Periodenende gekündigt, prüfen`;
+          outcome = 'Wir prüfen deinen Widerruf und melden uns bei dir. Es wurde noch keine automatische Vertragsänderung vorgenommen.';
+          status = `Frist prüfen (${Math.round(ageDays)} Tage), keine automatische Änderung`;
         }
       }
     }
@@ -99,7 +98,7 @@ export async function withdrawContract(_prev: WithdrawState, form: FormData): Pr
     status = 'Fehler bei der automatischen Umsetzung, von Hand umsetzen';
   }
 
-  await sendMail({
+  const mailSent = await sendMail({
     to: email,
     subject: 'Eingangsbestätigung deines Widerrufs bei Stellen-Scan',
     replyTo: LEGAL.email || undefined,
@@ -107,5 +106,5 @@ export async function withdrawContract(_prev: WithdrawState, form: FormData): Pr
   });
   await notifyOperator(`Widerruf eingegangen: ${status}`, `${statement}\n\nStatus: ${status}`, email);
 
-  return { done: { name, email, contract, orderedAt: orderedAt ? fmt(new Date(orderedAt), false) : '', receivedAt: fmt(received), outcome } };
+  return { done: { name, email, contract, orderedAt: orderedAt ? fmt(new Date(orderedAt), false) : '', receivedAt: fmt(received), outcome, mailSent } };
 }

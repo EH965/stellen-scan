@@ -108,8 +108,8 @@ vielen Dank für dein Abo bei Stellen-Scan. Hiermit bestätigen wir den Vertrag.
 Vertrag: ${planLine}
 Vertragsnummer: ${subscriptionId}
 Beginn: ${date(start)}
-Laufzeit: jeweils ein Monat, verlängert sich automatisch um einen Monat
-Kündigung: jederzeit zum Ende des bezahlten Monats, z. B. über ${SITE}/kuendigen
+Laufzeit: ${plan && plan.minMonths > 1 ? 'Mindestlaufzeit drei Monate, danach monatliche Verlängerung' : 'jeweils ein Monat, verlängert sich automatisch um einen Monat'}
+Kündigung: ${plan && plan.minMonths > 1 ? 'frühestens zum Ende der Mindestlaufzeit, danach zum Ende des bezahlten Monats' : 'jederzeit zum Ende des bezahlten Monats'}, z. B. über ${SITE}/kuendigen
 ${VAT_NOTE}
 
 ${consent}

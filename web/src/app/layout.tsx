@@ -27,6 +27,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         {/* Markiert, dass JavaScript läuft: erst dann blendet die Startseite Abschnitte beim Scrollen ein */}
         <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
+        {process.env.VERCEL_ENV === 'production' && <>
+          <script dangerouslySetInnerHTML={{ __html: `window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};window.va('beforeSend',function(event){var url=new URL(event.url,location.origin);if(/^\\/(dashboard|onboarding|auth)(\\/|$)/.test(url.pathname))return null;url.hash='';for(var key of Array.from(url.searchParams.keys()))if(!/^utm_(source|medium|campaign|content|term)$/.test(key))url.searchParams.delete(key);return {...event,url:url.toString()}});` }} />
+          <script defer src="/_vercel/insights/script.js" />
+        </>}
       </head>
       <body className={`${inter.variable} flex min-h-screen flex-col font-sans`}>
         <Header />

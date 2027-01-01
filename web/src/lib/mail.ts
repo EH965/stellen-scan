@@ -1,10 +1,10 @@
 import 'server-only';
 import { LEGAL } from '@/lib/legal';
 
-type Mail = { to: string; subject: string; text: string; replyTo?: string };
+type Mail = { to: string; subject: string; text: string; replyTo?: string; idempotencyKey?: string };
 
 /** Mail über Resend verschicken. Gibt false zurück, wenn kein Schlüssel da ist oder der Versand scheitert. */
-export async function sendMail({ to, subject, text, replyTo }: Mail): Promise<boolean> {
+export async function sendMail({ to, subject, text, replyTo, idempotencyKey }: Mail): Promise<boolean> {
   const key = process.env.RESEND_API_KEY;
   const from = process.env.SAAS_MAIL_FROM;
   if (!key || !from) {
@@ -14,7 +14,7 @@ export async function sendMail({ to, subject, text, replyTo }: Mail): Promise<bo
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
       body: JSON.stringify({ from, to: [to], subject, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
       signal: AbortSignal.timeout(10_000),
     });

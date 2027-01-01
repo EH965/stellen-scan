@@ -15,7 +15,7 @@ export default function CancelForm({ defaultEmail = '' }: { defaultEmail?: strin
     return (
       <div className="space-y-6">
         <Alert tone="positive" title="Deine Kündigung ist eingegangen">
-          Eingang am {d.receivedAt} Uhr. Eine Bestätigung mit diesem Inhalt und dem Vertragsende schicken wir sofort an {d.email}.
+          Eingang am {d.receivedAt} Uhr. {d.mailSent ? `Eine Bestätigung wurde an ${d.email} versandt.` : 'Der Mailversand ist fehlgeschlagen. Bitte speichere diese Bestätigung und kontaktiere uns.'}
         </Alert>
         <div className="card">
           <h2 className="text-lg font-bold">Deine Kündigungserklärung</h2>
@@ -29,6 +29,7 @@ export default function CancelForm({ defaultEmail = '' }: { defaultEmail?: strin
             {d.details && <><dt className="text-ink-subtle">Weitere Angaben</dt><dd className="whitespace-pre-line">{d.details}</dd></>}
             <dt className="text-ink-subtle">Vertrag</dt><dd>Stellen-Scan Abo</dd>
           </dl>
+          <p className="mt-4 text-sm text-ink-muted">{d.outcome}</p>
           <button type="button" onClick={() => window.print()} className="btn btn-md btn-secondary mt-6 print:hidden">
             <Printer className="h-4 w-4" aria-hidden="true" /> Drucken oder als PDF speichern
           </button>

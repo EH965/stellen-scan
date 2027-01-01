@@ -13,7 +13,7 @@ export default function WithdrawForm({ defaultEmail = '' }: { defaultEmail?: str
     return (
       <div className="space-y-6">
         <Alert tone="positive" title="Dein Widerruf ist eingegangen">
-          Eingang am {d.receivedAt} Uhr. Eine Bestätigung mit diesem Inhalt schicken wir sofort an {d.email}.
+          Eingang am {d.receivedAt} Uhr. {d.mailSent ? `Eine Bestätigung wurde an ${d.email} versandt.` : 'Der Mailversand ist fehlgeschlagen. Bitte speichere diese Bestätigung und kontaktiere uns.'}
         </Alert>
         <div className="card">
           <h2 className="text-lg font-bold">Deine Widerrufserklärung</h2>

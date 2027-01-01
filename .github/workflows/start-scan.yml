@@ -27,6 +27,9 @@ jobs:
       SAAS_SUPABASE_URL: ${{ secrets.SAAS_SUPABASE_URL }}
       SAAS_SUPABASE_SERVICE_KEY: ${{ secrets.SAAS_SUPABASE_SERVICE_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+      SCAN_EXA_TEST_USER_ID: ${{ vars.SCAN_EXA_TEST_USER_ID }}
+      SCAN_EXA_PUBLIC: ${{ vars.SCAN_EXA_PUBLIC }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       SAAS_MAIL_FROM: ${{ vars.SAAS_MAIL_FROM }}
       SITE_URL: ${{ vars.SITE_URL }}

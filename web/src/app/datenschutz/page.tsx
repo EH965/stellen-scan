@@ -131,7 +131,8 @@ export default function DatenschutzPage() {
         </p>
         <p>
           Die Auswahl der Stellen ist eine Empfehlung. Es findet keine automatisierte Entscheidung statt, die dir gegenüber rechtliche Wirkung entfaltet oder
-          dich ähnlich erheblich beeinträchtigt (Art. 22 DSGVO). Alle Stellen bleiben für dich im Dashboard sichtbar.
+          dich ähnlich erheblich beeinträchtigt (Art. 22 DSGVO). Im kostenlosen Startscan sind bis zu zehn passende Stellen und 15 automatisch
+          gefundene Firmen sichtbar; weitere gefundene Ergebnisse können mit einem Abo freigeschaltet werden.
         </p>
       </Section>
 
@@ -193,8 +194,11 @@ export default function DatenschutzPage() {
           DSGVO. Das Cookie wird beim Abmelden gelöscht bzw. läuft nach einiger Zeit ab.
         </p>
         <p>
-          Wir nutzen keine Analyse- oder Werbe-Cookies, keine Tracking-Pixel und keine Dienste wie Google Analytics. Deshalb gibt es auch keinen
-          Cookie-Banner. Die Schriftart ist auf unserem Server gespeichert, beim Aufruf der Seite wird keine Verbindung zu Google Fonts hergestellt.
+          Wir nutzen keine Analyse- oder Werbe-Cookies und kein Google Analytics. Für allgemeine Besuchsstatistiken verwenden wir Vercel Web Analytics
+          (Vercel Inc., USA). Der Dienst erfasst aggregierte Angaben zu Seitenaufrufen, Herkunft, Gerät und Browser ohne Cookies; private Konto- und
+          Authentifizierungsseiten sind von der Messung ausgeschlossen. Informationen zur Verarbeitung findest du in den{' '}
+          <a href="https://vercel.com/docs/analytics/privacy-policy" target="_blank" rel="noopener noreferrer">Datenschutzhinweisen von Vercel</a>.
+          Die Schriftart ist auf unserem Server gespeichert, beim Aufruf der Seite wird keine Verbindung zu Google Fonts hergestellt.
         </p>
         <p>Beim Bezahlen leiten wir dich zu Stripe weiter. Auf den Seiten von Stripe gelten dessen Cookie-Regeln.</p>
       </Section>
@@ -210,6 +214,12 @@ export default function DatenschutzPage() {
         <p>
           Diese Abfragen stellt unser Server, nicht dein Browser. Übermittelt werden nur Suchbegriffe wie Rolle, Ort und Umkreis, nie dein Name oder deine
           E-Mail-Adresse.
+        </p>
+        <p>
+          <strong>Exa (exa.ai):</strong> Für die zusätzliche Recherche nach Arbeitgeberseiten testen wir die Such-API von Exa zunächst nur mit einem
+          eigenen Testkonto. Dabei werden Berufsbegriffe, Suchorte (keine genauen Koordinaten) und der Suchradius übermittelt, keine Konto-ID, keine Unterlagen
+          oder Kontaktinformationen. Suchergebnisse werden vor der Anzeige durch unseren Stellenscanner geprüft. Vor einer Freigabe für weitere Nutzer prüfen
+          wir den Datenschutzrahmen des Dienstes.
         </p>
         <p>
           Firmenlogos laden wir ebenfalls über unseren Server, entweder von der Webseite der Firma oder über den Favicon-Dienst von Google. Dabei wird nur die

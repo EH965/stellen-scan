@@ -35,6 +35,7 @@ export default async function EmployersPage({ searchParams }: { searchParams: Pr
       text="Bei diesen Firmen lesen wir die Karriereseite. Fehlt eine Karriereseite, trag sie mit „Eintragen“ ein."
       stats={[
         { label: 'In deiner Liste', value: `${activeCount + lockedCount} Firmen` },
+        ...(locked ? [{ label: 'Sichtbar', value: `${activeCount} Firmen` }, { label: 'Mit Abo freischaltbar', value: `${lockedCount} Firmen` }] : []),
         { label: 'Karriereseite geprüft', value: `${okCount} Firmen` },
       ]}
     />

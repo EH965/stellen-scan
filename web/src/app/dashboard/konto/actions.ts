@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { getUser } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getStripe } from '@/lib/stripe';
-import { ACTIVE_STATUSES } from '@/lib/plans';
+import { BILLING_STATUSES } from '@/lib/plans';
 import { BUCKET, DOC_KINDS, MAX_BYTES, MAX_LETTERS, type DocKind } from './docs';
 import { enabledFor, featureOn } from '@/lib/bewerben/config';
 import { removeFolder, syncDocTexts } from '@/lib/bewerben/store';
@@ -113,10 +113,17 @@ export async function deleteAccount(_prev: FormState, formData: FormData): Promi
   const service = createServiceClient();
 
   // Laufendes Abo in Stripe sofort beenden, damit nichts mehr abgebucht wird
-  const { data: sub } = await service.from('subscriptions').select('stripe_subscription_id, status').eq('user_id', user.id).maybeSingle();
-  if (sub?.stripe_subscription_id && ACTIVE_STATUSES.includes(sub.status)) {
+  const { data: sub, error: subError } = await service.from('subscriptions').select('stripe_customer_id, stripe_subscription_id, status').eq('user_id', user.id).maybeSingle();
+  if (subError) return { error: 'Dein Abo konnte gerade nicht geprüft werden. Bitte versuch es gleich noch einmal.' };
+  if (sub?.stripe_customer_id || (sub?.stripe_subscription_id && BILLING_STATUSES.includes(sub.status))) {
     try {
-      await getStripe().subscriptions.cancel(sub.stripe_subscription_id);
+      const stripe = getStripe();
+      if (sub.stripe_customer_id) {
+        const sessions = await stripe.checkout.sessions.list({ customer: sub.stripe_customer_id, status: 'open', limit: 100 });
+        for (const session of sessions.data) if (session.mode === 'subscription') await stripe.checkout.sessions.expire(session.id);
+        const subscriptions = await stripe.subscriptions.list({ customer: sub.stripe_customer_id, status: 'all', limit: 100 });
+        for (const current of subscriptions.data) if (BILLING_STATUSES.includes(current.status)) await stripe.subscriptions.cancel(current.id);
+      } else if (sub.stripe_subscription_id) await stripe.subscriptions.cancel(sub.stripe_subscription_id);
     } catch {
       return { error: 'Dein Abo ließ sich gerade nicht beenden. Bitte versuch es gleich noch einmal oder schreib uns.' };
     }

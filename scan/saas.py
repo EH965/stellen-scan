@@ -66,6 +66,7 @@ load_env()
 import ai  # noqa: E402
 import config as C  # noqa: E402
 import discover as D  # noqa: E402
+import exa_search as exa  # noqa: E402
 import orte  # noqa: E402
 from db import DB, _send, norm_title  # noqa: E402
 import sources  # noqa: E402
@@ -81,7 +82,7 @@ SCAN_HOUR = 18            # Prüfungen um 18 Uhr deutscher Zeit
 SCAN_DAYS = {"daily": {0, 1, 2, 3, 4},   # unter der Woche
              "every3": {1, 4},           # zweimal pro Woche: dienstags und freitags (Schlüssel aus alter Zeit)
              "weekly": {4}}              # freitags
-ACTIVE = {"active", "trialing", "past_due"}
+ACTIVE = {"active", "trialing"}
 MAX_ROLES = 16            # Rollen (mit ähnlichen Jobtiteln) je Profil, die bei der Arbeitsagentur gesucht werden
 AA_PAGES = 3              # Seiten à 100 Treffer je Rolle im Startscan
 MAX_AGE_MAIL_DAYS = 14    # ältere Stellen (mit Datum) werden nicht mehr gemailt; sources.EARLY_AGE_DAYS muss größer sein
@@ -186,6 +187,53 @@ def role_terms(role: str) -> list[str]:
     return [_stem(w) for w in norm_title(role).split() if len(w) >= 3 and w not in STOP]
 
 
+# Ein unspezifischer Beruf wird durch die anderen ausdrücklich gewählten Rollen konkretisiert.
+# Nicht aus KI-Varianten ableiten: diese können selbst zu breit geraten sein.
+SPORT_ROLE = re.compile(r"sportwissenschaft|sportanalys|sporttherap|bewegungstherap|sports? scien|sports? analy|sports? therap")
+GENERIC_THERAPY = re.compile(r"(?:therapeut(?:in)?|therapeuten|therapist|therapie)")
+OTHER_THERAPY = tuple(re.compile(p) for p in (
+    r"ergotherap|occupational therap", r"physiotherap|physical therap", r"logopäd|logopaed|sprachtherap|speech therap",
+    r"psychotherap", r"podolog", r"atemtherap",
+))
+
+
+def sports_profile(roles: list[str]) -> bool:
+    return any(SPORT_ROLE.search(norm_title(r)) for r in roles)
+
+
+def role_context(roles: list[str]) -> list[str]:
+    if not sports_profile(roles):
+        return roles
+    return list(dict.fromkeys("Sporttherapeut" if GENERIC_THERAPY.fullmatch(norm_title(r)) else r for r in roles))
+
+
+def unrelated_therapy(title: str, roles: list[str]) -> bool:
+    """Bei Sportprofilen keine anderen therapeutischen Berufe, außer ausdrücklich gesucht oder als Alternative genannt."""
+    t = norm_title(title)
+    if not sports_profile(roles) or SPORT_ROLE.search(t) or re.search(r"sport und gymnastik|sport gymnastik", t):
+        return False
+    explicit = " ".join(norm_title(r) for r in roles)
+    return any(p.search(t) and not p.search(explicit) for p in OTHER_THERAPY)
+
+
+def role_variants(profile: dict, key: str = "role_variants") -> list[str]:
+    roles = profile.get("roles") or []
+    variants = [r for r in profile.get(key) or [] if not (
+        unrelated_therapy(r, roles) or (sports_profile(roles) and GENERIC_THERAPY.fullmatch(norm_title(r))))]
+    # Häufige, fachlich benachbarte Ausschreibungstitel auch bei alten/gecachten Suchplänen abdecken.
+    if key == "role_variants" and any("sportwissenschaft" in norm_title(r) or "sport science" in norm_title(r)
+                                      for r in roles):
+        variants = ["Sporttherapeut", "Bewegungstherapeut", "Trainingswissenschaft", "Leistungsdiagnostik",
+                    "Sport- und Gymnastiklehrer"] + variants
+    requested = {norm_title(r) for r in role_context(roles)}
+    return list(dict.fromkeys(r for r in variants if norm_title(r) not in requested))
+
+
+def matching_profile(profile: dict) -> dict:
+    return {**profile, "roles": role_context(profile.get("roles") or []),
+            "role_variants": role_variants(profile), "search_terms": role_variants(profile, "search_terms")}
+
+
 LEVELS = ["0-3", "3-5", "5-10", "10+"]
 
 
@@ -217,6 +265,8 @@ def title_blocked(title: str, profile: dict) -> bool:
     """Schließt der Titel die Stelle aus (Einstieg/Praktikum, falsche Erfahrungsstufe, Ausschlusswörter)?"""
     t = norm_title(title)
     roles = profile.get("roles") or []
+    if unrelated_therapy(title, roles):
+        return True
     kinds, kind = entry_kinds(profile), entry_kind(title)
     if any(ENTRY_LEVEL.search(r) for r in roles):
         pass  # die Rolle selbst ist eine Einstiegsstelle ("Werkstudent Konstruktion"): danach nicht filtern
@@ -235,17 +285,22 @@ def title_blocked(title: str, profile: dict) -> bool:
 
 
 def title_score(title: str, profile: dict) -> int:
-    """Wie gut ein Titel zum Profil passt; 0 = kein Suchwort im Titel (oder ausgeschlossen)."""
+    """3 = exakter Titel, 2 = ausdrückliche Rolle, 1 = verwandter Titel; 0 = semantisch prüfen."""
     if title_blocked(title, profile):
         return 0
     t = norm_title(title)
-    roles = profile.get("roles") or []
-    score = 0
-    for role in roles + (profile.get("role_variants") or []):
+    roles = role_context(profile.get("roles") or [])
+    def matches(role):
+        # Einzelne allgemeine Berufsbezeichnungen nicht als Teil fremder zusammengesetzter Berufe werten.
+        if GENERIC_THERAPY.fullmatch(norm_title(role)):
+            return bool(re.search(r"\btherapeut(?:in|en)?\b|\btherapist\b|\btherapie\b", t))
         terms = role_terms(role)
-        if terms and all(term in t for term in terms):
-            score += len(terms)
-    return score
+        return bool(terms) and all(term in t for term in terms)
+    if any(norm_title(r) == t for r in roles):
+        return 3
+    if any(matches(r) for r in roles):
+        return 2
+    return int(any(matches(r) for r in role_variants(profile)))
 
 
 REMOTE_PLACE = re.compile(r"remote|homeoffice|home office|home-office|mobiles arbeiten|deutschlandweit|bundesweit",
@@ -428,7 +483,7 @@ AI_CHUNK = 25             # Stellen je KI-Prüfung; in größeren Paketen urteil
 
 def closeness(profile: dict, cands: list) -> list[float]:
     """Wie nah jeder Titel nach Bedeutung an einer der Rollen liegt (0..1). Ohne Embeddings: 1 für alle."""
-    roles = list(dict.fromkeys((profile.get("roles") or []) + (profile.get("role_variants") or [])))
+    roles = list(dict.fromkeys(role_context(profile.get("roles") or []) + role_variants(profile)))
     if not cands or not roles or not ai.can_embed():
         return [1.0] * len(cands)
     try:
@@ -485,7 +540,7 @@ def ensure_fields(d: DB, uid: str, profile: dict):
     if profile.get("fields") or not ai.enabled():
         return
     try:
-        profile["fields"] = ai.fields_for_roles(profile)
+        profile["fields"] = ai.fields_for_roles(matching_profile(profile))
     except Exception as e:  # noqa: BLE001
         print(f"  Berufsfelder übersprungen: {e}")
         return
@@ -814,7 +869,7 @@ def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, s
         keep_near = []
         for h in near:
             f = field_of.get(h[0].url)
-            if h[1] > 0 and f in wanted:
+            if h[1] >= 3 and f in wanted:
                 sure.append(h)
             elif h[1] > 0 or f is None or f in wanted:
                 keep_near.append(h)
@@ -855,7 +910,7 @@ def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, s
                  for i, (j, _s, _n) in enumerate(chunk)]
         for _ in range(2):
             try:
-                return ai.check_postings(profile, items, same_field=bool(wanted))
+                return ai.check_postings(matching_profile(profile), items, same_field=bool(wanted))
             except Exception as e:  # noqa: BLE001
                 err = e
         print(f"  KI-Prüfung übersprungen: {err}")
@@ -1117,8 +1172,8 @@ def aa_for_profile(profile: dict, days=None, pages=1):
     jobs, errors = [], []
     # kurze Fachbegriffe vor den Jobtiteln: die Jobbörse sucht wörtlich, "Arbeitsmedizin" findet ein Vielfaches
     # von "Arzt in Weiterbildung (Assistenzarzt) für Arbeitsmedizin"
-    roles = ((profile.get("roles") or [])[:4] + (profile.get("search_terms") or []) + (profile.get("roles") or [])[4:]
-             + (profile.get("role_variants") or []))
+    requested = role_context(profile.get("roles") or [])
+    roles = requested[:4] + role_variants(profile, "search_terms") + requested[4:] + role_variants(profile)
     where = [s["name"] for s in profile_sites(profile)] or [profile["location"]]
     # Option im Profil: auch Zeitarbeit und private Vermittler (ohne die Filter liefert die Jobbörse alles)
     agencies = {"zeitarbeit": None, "pav": None} if profile.get("include_agencies") else {}
@@ -1137,7 +1192,7 @@ def aa_for_profile(profile: dict, days=None, pages=1):
     # Einstiegsstellen: Praktika, Trainee-Stellen und Abschlussarbeiten führt die Jobbörse als eigene Angebotsart,
     # Werkstudentenjobs als Arbeit mit "Werkstudent" im Titel
     kinds = entry_kinds(profile)
-    for loc, role in [(w, r) for w in where for r in (profile.get("roles") or [])[:3]]:
+    for loc, role in [(w, r) for w in where for r in requested[:3]]:
         queries = []
         if set(kinds) & {"praktikum", "trainee", "abschlussarbeit"}:
             queries.append((role, {"angebotsart": 34, **agencies}))
@@ -1495,7 +1550,7 @@ def screen(profile: dict, found: dict) -> dict:
 
     def rate(batch):
         try:
-            return ai.rate_employers(profile, batch)
+            return ai.rate_employers(matching_profile(profile), batch)
         except Exception as e:  # noqa: BLE001
             print(f"  KI-Auswahl übersprungen: {e}")
             return {b["key"] for b in batch}
@@ -1561,7 +1616,7 @@ def top_employers(center: tuple, radius: int) -> dict:
 def search_patterns(profile: dict) -> list[str]:
     """ILIKE-Muster für Stellentitel: Rollen, ähnliche Jobtitel und Suchbegriffe, je als Teilwort."""
     out = []
-    for t in (profile.get("roles") or []) + (profile.get("role_variants") or []) + (profile.get("search_terms") or []):
+    for t in role_context(profile.get("roles") or []) + role_variants(profile) + role_variants(profile, "search_terms"):
         t = re.sub(r"\s*\([^)]*\)", "", t or "").replace("%", "").replace("_", " ").strip()
         if len(t) >= 4:
             out.append(f"%{t}%")
@@ -1599,7 +1654,7 @@ def role_research(profile: dict, center: tuple, radius: int, searches: int) -> d
     """KI-Recherche nach den Arbeitgeberarten des Berufs, mit Lage und Entfernung wie im Katalog."""
     place = profile["location"]
     out = {}
-    for e in ai.research_employers(profile, [], searches=searches):
+    for e in ai.research_employers(matching_profile(profile), [], searches=searches):
         key = norm_name(e["name"])
         if not key or C.AGENCY_PATTERN.search(e["name"]):
             continue
@@ -1612,6 +1667,44 @@ def role_research(profile: dict, center: tuple, radius: int, searches: int) -> d
                     "km": km, "lat": pos[0] if pos else None, "lon": pos[1] if pos else None, "source": "ki",
                     "info": "; ".join(profile.get("employer_types") or [])[:120]}
     return out
+
+
+def exa_research(d: DB, uid: str, profile: dict, sites: list[dict], radius: int) -> dict:
+    """Ergänzende Arbeitgeberhinweise aus Exa; nur der bestehende Leser darf Stellen bestätigen."""
+    if DRY or not sites or not ai.enabled() or not exa.enabled_for(uid):
+        return {}
+    p = matching_profile(profile)
+    results = exa.search(d, uid, p, [s["name"] for s in sites])
+    found = {}
+    for row in ai.employers_from_exa(p, results):
+        i = row.get("i")
+        if type(i) is not int or not 0 <= i < len(results):
+            continue
+        name, city = ai.clean_name(row.get("name")), str(row.get("city") or "").strip()
+        key = norm_name(name)
+        if not key or not city or len(city) > 100 or C.AGENCY_PATTERN.search(name):
+            continue
+        pos = D.geocode_cached(f"{city}, Deutschland")
+        if not pos:
+            continue
+        km = round(min(D.km_between(s["center"], pos) for s in sites), 1)
+        if km > radius:
+            continue
+        url = results[i]["url"]
+        if not D.public_url(url) or D.not_careers(url):
+            continue
+        parsed = urlparse(url)
+        root = D.board_root(url)
+        # Einzelanzeigen nie als dauerhafte Stellenübersicht speichern. ATS-Boards können
+        # dagegen aus dem Original-Link deterministisch abgeleitet werden.
+        careers = root if root != url or row.get("kind") == "listing" else None
+        website = None if D.ATS_HOSTS.search(parsed.netloc) else f"{parsed.scheme}://{parsed.netloc}"
+        entry = {"name": name, "city": city, "km": km, "lat": pos[0], "lon": pos[1],
+                 "website": website, "careers_url": careers, "source": "exa", "info": results[i]["title"][:120]}
+        if key not in found or (careers and not found[key].get("careers_url")):
+            found[key] = entry
+    print(f"  Exa: {len(found)} belegte Arbeitgeber in der Region; Stellen werden vom bestehenden Leser geprüft")
+    return found
 
 
 def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple, radius: int) -> dict:
@@ -1759,7 +1852,7 @@ def merge_same_careers(d: DB, uid: str, live: "LiveList") -> int:
     return len(drop)
 
 
-def recheck_hits(d: DB, uid: str, profile: dict, hits: list):
+def recheck_hits(d: DB, uid: str, profile: dict, hits: list) -> set[str]:
     """Teil 2 des Startscans: Anzeigentexte der obersten RECHECK_MAX Treffer lesen, die noch niemand gelesen hat (einmal
     je Stelle für alle); schon gelesene Anzeigen zählen nicht mit und werden alle geprüft.
     Verlangt eine Stelle mehr Berufsjahre, als die Person gewählt hat, verschwindet sie wieder aus der Liste, wie es
@@ -1776,9 +1869,10 @@ def recheck_hits(d: DB, uid: str, profile: dict, hits: list):
             d.delete("user_postings", f"user_id=eq.{uid}&posting_url=eq.{quote(j.url, safe='')}"
                                       f"&origin=eq.startscan&status=in.(neu,gesehen)")
     print(f"  Hintergrund: {len(drop)} Treffer verlangen laut Anzeige mehr Erfahrung, entfernt")
+    return {j.url for j in drop}
 
 
-def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, later: list, max_emp: int):
+def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, later: list, max_emp: int, exa_job=None):
     """Teil 2 des Startscans, nachdem die Person ihr Ergebnis hat: Firmen der KI-Recherche übernehmen und für Firmen
     ohne bekannte Karriereseite die Seite über ihre Webseite suchen (ohne KI, kostenlos). Was dann noch fehlt, sucht
     der zentrale Abruf in den nächsten Tagen mit KI (repair_missing). Stellen werden hier nicht gelesen: was gefunden wird, steht danach im
@@ -1788,7 +1882,10 @@ def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, lat
         try:
             extra = screen(profile, job.result(timeout=600))
             before = set(live.rows)
-            live.add(extra, "ki", limit=max_emp - len(live.rows))
+            via = "exa" if job is exa_job else "ki"
+            added = live.add(extra, via, limit=max_emp - len(live.rows))
+            if via == "exa":
+                print(f"  Exa: {added} zusätzliche Firmen nach Abgleich mit den anderen Quellen")
             later += [k for k in live.rows if k not in before and not live.rows[k].get("ok")]
         except Exception as ex:  # noqa: BLE001
             print(f"  KI-Recherche übersprungen: {ex}")
@@ -1854,7 +1951,7 @@ def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict
     Gespeichert werden nur Lesungen ohne Fehler und mit Stellen; alles andere bleibt für den täglichen Abruf liegen."""
     t0 = time.time()
     browser = browser_ready()
-    mine = d.get("user_employers", "select=employer_id,careers_url,careers_status,employers(id,name,careers_url,"
+    mine = d.get("user_employers", "select=employer_id,careers_url,careers_status,found_via,employers(id,name,careers_url,"
                                    "website,logo_url,city,baseline_at,crawler_count,size,source,crawler_status,"
                                    f"crawler_checked_at)&user_id=eq.{uid}&active=eq.true&careers_status=eq.ok")
     todo = [m for m in mine if m["employers"] and m.get("careers_url") == m["employers"].get("careers_url")
@@ -1862,6 +1959,8 @@ def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict
             and not D.not_careers(m["careers_url"])
             and (browser or not any(detect(p.strip()) in ("workday", "browser")
                                     for p in m["careers_url"].split("|") if p.strip()))]
+    # Neu entdeckte Exa-Arbeitgeber nach dem ersten Ergebnis bevorzugt live bestätigen.
+    todo.sort(key=lambda m: m.get("found_via") != "exa")
     todo = todo[:NEW_PAGES_MAX]
     if not todo:
         return
@@ -1885,8 +1984,14 @@ def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict
                 if c:
                     cands.append((j, *c))
     before = len(feed.hits)
+    before_urls = {h[0].url for h in feed.hits}
     feed.add([], cands)
     hits = feed.finish()
+    exa_pages = {m["careers_url"] for m in todo if m.get("found_via") == "exa"}
+    if exa_pages:
+        exa_urls = {j.url for u, r in good.items() if u in exa_pages for j in r[0]}
+        count = sum(j.url in exa_urls and j.url not in before_urls for j, _sc, _n in hits)
+        print(f"  Exa: {count} neue bestätigte Originaltreffer aus Exa-Firmen nach Orts-, Rollen- und Dublettenprüfung")
     if not DRY:
         t = now().isoformat()
         d.upsert("user_employers", [
@@ -1898,6 +2003,7 @@ def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict
             lock_employers(d, uid)
     print(f"  Hintergrund: {len(good)} von {len(todo)} neuen Karriereseiten gelesen, "
           f"{len(hits) - before} weitere Treffer ({time.time() - t0:.0f}s)")
+    return hits
 
 
 def start_scan(d: DB, scan: dict):
@@ -1928,7 +2034,7 @@ def start_scan(d: DB, scan: dict):
         if ai.enabled() and not (profile.get("role_variants") and profile.get("search_terms")
                                  and profile.get("employer_types")):
             try:
-                plan = ai.role_plan(profile.get("roles") or [])
+                plan = ai.role_plan(role_context(profile.get("roles") or []))
                 profile |= {"role_variants": plan["titles"], "search_terms": plan["terms"],
                             "employer_types": plan["employer_types"]}
                 print(f"  Ähnliche Jobtitel: {', '.join(plan['titles'])}")
@@ -1949,8 +2055,10 @@ def start_scan(d: DB, scan: dict):
         if len(sites) > 1:
             print(f"  Suchorte: {len(sites)}")
         max_emp = MAX_EMPLOYERS + 100 * (len(sites) - 1) if sites else MAX_EMPLOYERS
-        bg = ThreadPoolExecutor(max_workers=2)
+        use_exa = not DRY and bool(sites) and ai.enabled() and exa.enabled_for(uid)
+        bg = ThreadPoolExecutor(max_workers=3 if use_exa else 2)
         research_jobs, role_jobs = [], []
+        exa_job = bg.submit(exa_research, d, uid, profile, sites, radius) if use_exa else None
         searching = sites if ai.enabled() else []
         # vom Beruf aus: Arbeitgeberarten statt Branchen (Arbeitsmedizin -> arbeitsmedizinische Dienste)
         extra_sites = max(0, len(searching) - 1)
@@ -1967,7 +2075,7 @@ def start_scan(d: DB, scan: dict):
                 left -= len(todo)
                 print(f"  Neue Recherche (Suchort {n + 1}) für: {', '.join(todo)}")
                 research_jobs.append(bg.submit(research_catalog, d, todo, site_profile(profile, site), c, radius))
-        reserve = 80 if (research_jobs or role_jobs) else 0
+        reserve = 80 if (research_jobs or role_jobs or exa_job) else 0
 
         wish = {norm_name(n): {"name": n.strip(), "source": "user"} for n in (profile.get("wish_companies") or [])
                 if norm_name(n)}
@@ -2010,7 +2118,7 @@ def start_scan(d: DB, scan: dict):
 
         # KI-Recherche (Websuche): ihre Firmen gehören zum Ergebnis, sonst sieht die Person nur einen Bruchteil.
         #   Gewartet wird höchstens RESEARCH_WAIT ab Start; was dann noch fehlt, übernimmt Teil 2 im Hintergrund.
-        pending = research_jobs + role_jobs
+        pending = research_jobs + role_jobs + ([exa_job] if exa_job is not None else [])
         if pending:
             update_scan(d, sid, step=1, phase="KI-Agenten suchen im Web nach Firmen in deiner Nähe")
         for job in list(pending):
@@ -2026,7 +2134,10 @@ def start_scan(d: DB, scan: dict):
                 pending.remove(job)
                 continue
             pending.remove(job)
-            live.add(extra, "ki", limit=max_emp - len(live.rows))
+            via = "exa" if job is exa_job else "ki"
+            added = live.add(extra, via, limit=max_emp - len(live.rows))
+            if via == "exa":
+                print(f"  Exa: {added} zusätzliche Firmen nach Abgleich mit den anderen Quellen")
         if pending:
             print(f"  KI-Recherche nach {RESEARCH_WAIT}s noch nicht fertig: Rest im Hintergrund")
         print(f"  {len(live.rows)} Firmen ({time.time() - t0:.0f}s)")
@@ -2156,21 +2267,30 @@ def start_scan(d: DB, scan: dict):
             d.patch("search_profiles", f"user_id=eq.{uid}",
                     {"places": [{"ort": k, "km": v} for k, v in sorted(places.items(), key=lambda x: x[1])[:400]],
                      "last_scan_at": now().isoformat(), "next_scan_at": nxt.isoformat()})
-        update_scan(d, sid, status="done", phase="Fertig", finished_at=now().isoformat())
+        update_scan(d, sid, status="done", phase="Hintergrundprüfung", finished_at=now().isoformat())
         print(f"  Fertig: {len(mine)} Firmen, {n_ok} Karriereseiten, {len(hits)} Treffer ({time.time() - t0:.0f}s)")
         try:  # Teil 2: das Ergebnis steht, die Person wartet nicht mehr
-            recheck_hits(d, uid, profile, hits)
+            dropped = recheck_hits(d, uid, profile, hits)
+            if dropped:
+                feed.hits = [h for h in feed.hits if h[0].url not in dropped]
+                hits = feed.finish()
+                update_scan(d, sid, postings_found=len(hits))
         except Exception as ex:  # noqa: BLE001
             print(f"  Hintergrund: Anzeigen nicht nachgeprüft: {ex}")
         try:
-            background_employers(d, profile, live, pending, later, max_emp)
+            background_employers(d, profile, live, pending, later, max_emp, exa_job=exa_job)
         except Exception as ex:  # noqa: BLE001
             print(f"  Hintergrund: Fehler {ex}")
         try:  # Teil 3: Karriereseiten, die noch nie gelesen wurden, gleich lesen statt erst im täglichen Abruf
-            read_new_pages(d, uid, profile, feed, places, free)
+            new_hits = read_new_pages(d, uid, profile, feed, places, free)
+            if new_hits is not None:
+                update_scan(d, sid, postings_found=len(new_hits))
+            if free and LOCK_FREE:
+                lock_employers(d, uid)
         except Exception as ex:  # noqa: BLE001
             print(f"  Hintergrund: neue Karriereseiten nicht gelesen: {ex}")
         bg.shutdown(wait=False)
+        update_scan(d, sid, phase="Fertig")
         print(f"  Hintergrund fertig ({time.time() - t0:.0f}s)")
     except Exception as e:  # noqa: BLE001
         print(f"  Fehler: {e}")
@@ -2194,7 +2314,7 @@ def ai_cost(before: dict) -> str:
     return text
 
 
-# Kostenlos (ohne Abo), seit 2026-12-20 wieder mit Sperre (LOCK_FREE): Vom Startscan sind die ersten FREE_JOBS Stellen
+# Kostenlos (ohne Abo), seit 2026-12-20 wieder mit Sperre (LOCK_FREE): Vom Startscan sind die besten FREE_JOBS Stellen
 # und FREE_EMPLOYERS Firmen sichtbar, der Rest gesperrt. Freitags kommt eine Mail mit den FREE_MAIL_JOBS besten neuen
 # Stellen; weitere neue Stellen dieses Laufs werden gesperrt gespeichert (mit Abo sofort sichtbar).
 # Gesperrte Zeilen gibt die Datenbank nur mit Abo heraus (RLS mit is_premium). LOCK_FREE = False: alles sichtbar.
@@ -2214,11 +2334,11 @@ def premium(d: DB, uid: str) -> bool:
 
 
 def rank_hits(hits: list) -> list:
-    """Reihenfolge im Dashboard und in der Mail: frische Stellen zuerst, dann Treffer über den Titel, dann die
-    neuesten. Ohne Abo sind die ersten FREE_JOBS sichtbar."""
+    """Fachliche Passung zuerst; bei gleicher Passung Aktualität und Originalquelle bevorzugen."""
     def key(h):
         j, sc, _n = h
-        return (not is_fresh(j), sc <= 0, -(j.posted.toordinal() if j.posted else date.today().toordinal()))
+        return (-sc, not is_fresh(j), j.source == "Arbeitsagentur",
+                -(j.posted.toordinal() if j.posted else date.today().toordinal()), j.url)
     return sorted(hits, key=key)
 
 
@@ -2249,8 +2369,8 @@ def next_scan_at(frequency: str | None, after: datetime | None = None) -> dateti
 
 class HitFeed:
     """Treffer des Startscans schubweise auswählen und eintragen, damit das Dashboard sie schon während des Lesens
-    zeigt. Ohne Abo sind die ersten FREE_JOBS eingetragenen frei, der Rest gesperrt; daran ändert sich am Ende nichts,
-    damit keine Stelle verschwindet, die schon zu sehen war."""
+    zeigt. Die erste Auswahl ist vorläufig; beim Abschluss werden die besten FREE_JOBS freigeschaltet.
+    Gemerkte und ausgeblendete Stellen sowie Treffer früherer regulärer Scans werden nicht umgesperrt."""
 
     def __init__(self, d: DB, uid: str, profile: dict, free: bool):
         self.d, self.uid, self.profile, self.free = d, uid, profile, free
@@ -2269,15 +2389,17 @@ class HitFeed:
         # Startscan: Anzeigentexte nur, soweit schon gelesen; der Rest wird nach dem Ergebnis nachgeprüft
         passed = judge(self.d, self.uid, self.profile, new, self.budget, stats, fetch=False)
         self.budget = max(0, self.budget - stats.get("checked", 0))
+        # Erst den Standort bestätigen: eine unpassende Originalanzeige darf keinen gültigen Treffer verdrängen.
+        passed = drop_far(self.d, self.uid, self.profile, passed, locate(self.d, [h[0].url for h in passed]))
         # Dieselbe Anzeige von der Karriereseite ersetzt die aus der Jobbörse
         keep = {id(h) for h in dedupe(self.hits + passed)}
         gone = [h for h in self.hits if id(h) not in keep]
         added = rank_hits([h for h in passed if id(h) in keep])
-        added = drop_far(self.d, self.uid, self.profile, added, locate(self.d, [h[0].url for h in added]))
         visible = sum(1 for h in self.hits if id(h) in keep and not self.locked[h[0].url])
         if not DRY:
             for h in gone:
-                self.d.delete("user_postings", f"user_id=eq.{self.uid}&posting_url=eq.{quote(h[0].url, safe='')}")
+                self.d.delete("user_postings", f"user_id=eq.{self.uid}&posting_url=eq.{quote(h[0].url, safe='')}"
+                              "&origin=eq.startscan&status=in.(neu,gesehen)")
         rows, t = [], now()
         for i, (j, sc, note) in enumerate(added):
             lk = LOCK_FREE and self.free and visible >= FREE_JOBS
@@ -2291,14 +2413,40 @@ class HitFeed:
         self.hits = [h for h in self.hits if id(h) in keep] + added
 
     def finish(self) -> list:
-        """Endgültige Reihenfolge (freie zuerst, dann nach Passung) über found_at, nach der das Dashboard sortiert."""
+        """Quellenübergreifende Auswahl; auch später gefundene Originalanzeigen können in die Top 10 wechseln."""
         hits = rank_hits(self.hits)
-        hits = [h for h in hits if not self.locked[h[0].url]] + [h for h in hits if self.locked[h[0].url]]
+        if not hits:
+            return []
+        existing = {} if DRY else {r["posting_url"]: r for r in get_in(
+            self.d, "user_postings", "posting_url", [h[0].url for h in hits],
+            "posting_url,locked,status,origin", f"&user_id=eq.{self.uid}")}
+        if not DRY:
+            # Keine ausgeblendete/gelöschte Stelle wieder sichtbar machen. Frühere reguläre Treffer unangetastet lassen.
+            hits = [h for h in hits if h[0].url in existing and existing[h[0].url]["status"] != "ausgeblendet"]
+        mutable = [h for h in hits if DRY or (existing[h[0].url]["origin"] == "startscan"
+                   and existing[h[0].url]["status"] in ("neu", "gesehen"))]
+        saved = sum(existing.get(h[0].url, {}).get("status") == "gemerkt"
+                    and existing[h[0].url]["origin"] == "startscan" and not existing[h[0].url]["locked"] for h in hits)
+        chosen = {h[0].url for h in mutable[:max(0, FREE_JOBS - saved)]}
+        for j, _sc, _n in hits:
+            self.locked[j.url] = existing.get(j.url, {}).get("locked", False)
+        for j, _sc, _n in mutable:
+            self.locked[j.url] = LOCK_FREE and self.free and j.url not in chosen
+        hits = sorted(hits, key=lambda h: self.locked[h[0].url])  # stabile Sortierung: sichtbare zuerst
         if hits and not DRY:
+            # Erst sperren, dann freischalten; gespeicherte Nutzerentscheidungen bleiben auch bei einem laufenden Scan erhalten.
+            for lock in (True, False):
+                urls = [h[0].url for h in mutable if self.locked[h[0].url] == lock
+                        and existing[h[0].url]["locked"] != lock]
+                for chunk in in_chunks(urls):
+                    self.d.patch("user_postings", f"user_id=eq.{self.uid}&origin=eq.startscan&status=in.(neu,gesehen)"
+                                 f"&posting_url=in.{quote(in_list(chunk))}", {"locked": lock})
             t = now()
             self.d.upsert("user_postings", [{"user_id": self.uid, "posting_url": j.url,
                                              "found_at": (t - timedelta(milliseconds=i)).isoformat()}
-                                            for i, (j, _sc, _n) in enumerate(hits)], "user_id,posting_url")
+                                            for i, (j, _sc, _n) in enumerate(hits)
+                                            if existing[j.url]["origin"] == "startscan"
+                                            and existing[j.url]["status"] in ("neu", "gesehen")], "user_id,posting_url")
         return hits
 
 

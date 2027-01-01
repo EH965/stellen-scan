@@ -29,11 +29,12 @@ function Elapsed({ from, until }: { from: string; until: string | null }) {
   );
 }
 
-export default function LiveScan({ initialScan, initialRows, initialJobs = [], initialLocked = 0 }: {
+export default function LiveScan({ initialScan, initialRows, initialJobs = [], initialLocked = 0, initialLockedEmployers = 0 }: {
   initialScan: Scan;
   initialRows: CompanyRow[];
   initialJobs?: UserPosting[];
   initialLocked?: number;
+  initialLockedEmployers?: number;
 }) {
   const router = useRouter();
   const [scan, setScan] = useState(initialScan);
@@ -45,6 +46,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
   const live = scan.status === 'queued' || scan.status === 'running';
   const [jobs, setJobs] = useState(initialJobs);
   const [lockedJobs, setLockedJobs] = useState(initialLocked);
+  const [lockedEmployers, setLockedEmployers] = useState(initialLockedEmployers);
   const [picked, setPicked] = useState<'jobs' | 'firms' | null>(null);
   const step = useRef(initialScan.step);
   const jobPhase = scan.step >= 3;
@@ -60,11 +62,14 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
         supabase.from('scans').select('*').eq('id', initialScan.id).single(),
         supabase.from('user_employers').select(COMPANY_SELECT).eq('origin', 'scan').order('created_at', { ascending: true }).limit(1000),
         withJobs ? supabase.from('user_postings').select(POSTING_SELECT).eq('origin', 'startscan').order('found_at', { ascending: false }).limit(200) : null,
-        withJobs ? supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>() : null,
+        supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),
       ]);
       if (stop) return;
       if (p?.data) setJobs(p.data as unknown as UserPosting[]);
-      if (l?.data) setLockedJobs(Number(l.data.postings ?? 0));
+      if (l.data) {
+        setLockedJobs(Number(l.data.postings ?? 0));
+        setLockedEmployers(Number(l.data.employers ?? 0));
+      }
       if (r.data) {
         const next = r.data as unknown as CompanyRow[];
         let n = 0;
@@ -114,7 +119,7 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
   }, [rows]);
 
   // ohne Abo gesperrte Firmen: gezählt im Scan, aber nicht ausgeliefert
-  const hidden = Math.max((scan.employers_found ?? 0) - rows.length, 0);
+  const hidden = lockedEmployers;
   const stepPct = scan.pages_total ? Math.min(scan.pages_read / scan.pages_total, 1) : 0;
   const pct = scan.status === 'done' ? 100 : Math.round(((scan.step + (scan.step >= 2 && scan.step <= 3 ? stepPct : 0.3)) / SCAN_STEPS.length) * 100);
 
@@ -195,6 +200,9 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
 
       {view === 'jobs' ? (
         <div className="max-h-[62vh] overflow-y-auto p-3 sm:p-4" aria-live="polite">
+          {live && (jobs.length > 0 || lockedJobs > 0) && (
+            <p className="px-2 pb-3 text-sm text-ink-muted">Vorläufige Ergebnisse. Wir vergleichen noch die Treffer aller Quellen und sortieren nach Passung.</p>
+          )}
           {jobs.length || lockedJobs ? (
             <JobList items={jobs} locked={lockedJobs} empty="" />
           ) : (

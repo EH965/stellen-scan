@@ -55,14 +55,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     const [{ data: rows }, jobs, locked] = await Promise.all([
       supabase.from('user_employers').select(COMPANY_SELECT).eq('user_id', user.id).eq('origin', 'scan').order('created_at', { ascending: true }).limit(1000),
       jobPhase ? supabase.from('user_postings').select(POSTING_SELECT).eq('user_id', user.id).eq('origin', 'startscan').order('found_at', { ascending: false }).limit(200) : null,
-      jobPhase ? supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>() : null,
+      supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),
     ]);
     return (
       <LiveScan
         initialScan={startScan}
         initialRows={(rows ?? []) as unknown as CompanyRow[]}
         initialJobs={(jobs?.data ?? []) as unknown as UserPosting[]}
-        initialLocked={Number(locked?.data?.postings ?? 0)}
+        initialLocked={Number(locked.data?.postings ?? 0)}
+        initialLockedEmployers={Number(locked.data?.employers ?? 0)}
       />
     );
   }
@@ -71,7 +72,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const since = newSince(profile.last_visit_at, profile.prev_visit_at);
   let query = supabase
     .from('user_postings')
-    .select(POSTING_SELECT_INNER)
+    .select(POSTING_SELECT_INNER, { count: 'exact' })
     .eq('user_id', user.id)
     .order('found_at', { ascending: false })
     .limit(200);
@@ -82,7 +83,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (filter !== 'gemerkt') query = query.is('postings.gone_at', null);
 
   const companies = supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true);
-  const [{ data: scans }, { data: sub }, { data: postings }, { count: visibleEmployers }, { count: newCount }, { count: okCount }, { count: missingCount }, { data: locked }] = await Promise.all([
+  const [{ data: scans }, { data: sub }, { data: postings, count: visibleJobs }, { count: visibleEmployers }, { count: newCount }, { count: okCount }, { count: missingCount }, { data: locked }] = await Promise.all([
     supabase.from('scans').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(1),
     supabase.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle<Subscription>(),
     query,
@@ -101,13 +102,20 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const scan = (scans?.[0] as Scan) ?? null;
   const active = sub && ACTIVE_STATUSES.includes(sub.status);
+  const hasAccess = Boolean(active || sub?.comp);
   const currentPlan = active ? planOf(sub) : undefined;
   const wishedPlan = planFor(plan);
   const items = (postings ?? []) as unknown as UserPosting[];
   const view = (v: string) => `/dashboard?filter=${filter}${v === 'karte' ? '&ansicht=karte' : ''}`;
   const pill = (on: boolean) => `inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors ${on ? 'border-primary bg-primary text-primary-on' : 'border-line-control bg-surface-raised text-ink-muted hover:border-ink hover:text-ink'}`;
   const filterBar = (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="mb-4">
+    {filter === 'alle' && visibleJobs !== null && locked && (
+      <p className="mb-3 text-sm text-ink-muted" aria-live="polite">
+        {visibleJobs + lockedJobs} passende {visibleJobs + lockedJobs === 1 ? 'Stelle' : 'Stellen'} · {visibleJobs} sichtbar{lockedJobs > 0 ? ` · ${lockedJobs} mit Abo freischaltbar` : ' · keine gesperrt'}
+      </p>
+    )}
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
           <Link
@@ -125,6 +133,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Link href={view('liste')} aria-current={!onMap ? 'page' : undefined} className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${!onMap ? 'bg-primary text-primary-on' : 'text-ink-muted hover:text-ink'}`}><List className="h-4 w-4" aria-hidden="true" />Liste</Link>
         <Link href={view('karte')} aria-current={onMap ? 'page' : undefined} className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${onMap ? 'bg-primary text-primary-on' : 'text-ink-muted hover:text-ink'}`}><MapIcon className="h-4 w-4" aria-hidden="true" />Karte</Link>
       </div>
+    </div>
     </div>
   );
 
@@ -147,10 +156,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             Bitte aktualisiere deine Zahlungsmethode, sonst pausiert die Überwachung.
           </Alert>
         )}
-        {!active && scan?.status === 'done' && (
+        {!hasAccess && scan?.status === 'done' && (
           <MonitorCta
             employers={employerCount}
             pages={okCount ?? 0}
+            lockedJobs={lockedJobs}
+            lockedEmployers={lockedEmployers}
             planName={wishedPlan?.name}
             href={`/dashboard/abo${wishedPlan ? `?plan=${wishedPlan.key}` : ''}`}
           />

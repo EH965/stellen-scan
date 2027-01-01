@@ -270,11 +270,12 @@ alter table public.subscriptions add column if not exists plan text check (plan 
 -- Paywall: gesperrte Zeilen liefert die Datenbank nur an Abonnenten aus
 alter table public.user_postings add column if not exists locked boolean not null default false;
 alter table public.user_employers add column if not exists locked boolean not null default false;
+alter table public.postings add column if not exists gone_at timestamptz;
 
 create or replace function public.is_premium(uid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.subscriptions s
-                 where s.user_id = uid and (s.comp or s.status in ('active', 'trialing', 'past_due')));
+                 where s.user_id = uid and (s.comp or s.status in ('active', 'trialing')));
 $$;
 revoke all on function public.is_premium(uuid) from public, anon;
 grant execute on function public.is_premium(uuid) to authenticated;
@@ -282,8 +283,9 @@ grant execute on function public.is_premium(uuid) to authenticated;
 -- Wie viele Stellen und Firmen für die eigene Person gesperrt sind (für "X weitere im Abo")
 create or replace function public.locked_counts() returns table (postings bigint, employers bigint)
 language sql stable security definer set search_path = '' as $$
-  select (select count(*) from public.user_postings p where p.user_id = auth.uid() and p.locked
-            and p.status <> 'ausgeblendet' and not public.is_premium(auth.uid())),
+  select (select count(*) from public.user_postings p join public.postings j on j.url = p.posting_url
+            where p.user_id = auth.uid() and p.locked and p.status <> 'ausgeblendet'
+            and j.gone_at is null and not public.is_premium(auth.uid())),
          (select count(*) from public.user_employers e where e.user_id = auth.uid() and e.locked and e.active
             and not public.is_premium(auth.uid()));
 $$;
@@ -297,11 +299,45 @@ drop policy if exists "eigene Firmen lesen" on public.user_employers;
 create policy "eigene Firmen lesen" on public.user_employers for select to authenticated
   using ((select auth.uid()) = user_id and (not locked or public.is_premium((select auth.uid()))));
 
+-- Nur freigegebene eigene Treffer bzw. zugehörige Firmen über die Browser-API lesen.
+drop policy if exists "Stellen lesen" on public.postings;
+create policy "Stellen lesen" on public.postings for select to authenticated
+  using (exists (select 1 from public.user_postings p
+                 where p.user_id = (select auth.uid()) and p.posting_url = postings.url));
+drop policy if exists "Firmen lesen" on public.employers;
+create policy "Firmen lesen" on public.employers for select to authenticated
+  using (exists (select 1 from public.user_employers e
+                 where e.user_id = (select auth.uid()) and e.employer_id = employers.id)
+      or exists (select 1 from public.postings j join public.user_postings p on p.posting_url = j.url
+                 where p.user_id = (select auth.uid()) and j.employer_id = employers.id));
+
 -- Nutzer dürfen nur Status bzw. aktiv ändern, nicht die Sperre
 revoke update on public.user_postings from authenticated, anon;
 grant update (status) on public.user_postings to authenticated;
 revoke update on public.user_employers from authenticated, anon;
 grant update (active) on public.user_employers to authenticated;
+
+-- Exa: atomarer, globaler Monatszähler (identisch zur Migration 20270101_exa_free_budget.sql).
+create table if not exists public.exa_monthly_usage (
+  month_start date primary key,
+  attempts integer not null check (attempts between 0 and 2000)
+);
+alter table public.exa_monthly_usage enable row level security;
+revoke all on table public.exa_monthly_usage from public, anon, authenticated;
+create or replace function public.reserve_exa_search() returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare reserved integer;
+begin
+  insert into public.exa_monthly_usage as quota (month_start, attempts)
+    values (date_trunc('month', timezone('UTC', now()))::date, 1)
+  on conflict (month_start) do update set attempts = quota.attempts + 1
+    where quota.attempts < 2000
+  returning attempts into reserved;
+  return reserved is not null;
+end;
+$$;
+revoke all on function public.reserve_exa_search() from public, anon, authenticated;
+grant execute on function public.reserve_exa_search() to service_role;
 
 -- ---------------------------------------------------------------- Kontakt und Kündigung (§ 312k BGB)
 create table if not exists public.contact_messages (

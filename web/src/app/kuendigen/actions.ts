@@ -5,7 +5,8 @@ import { getStripe } from '@/lib/stripe';
 import { syncSubscription } from '@/lib/subscriptions';
 import { sendMail, notifyOperator } from '@/lib/mail';
 import { clean, EMAIL_RE, ipHash } from '@/lib/form-guard';
-import { ACTIVE_STATUSES } from '@/lib/plans';
+import { BILLING_STATUSES } from '@/lib/plans';
+import { getUser } from '@/lib/supabase/server';
 import { LEGAL } from '@/lib/legal';
 
 export type CancelResult = {
@@ -16,6 +17,8 @@ export type CancelResult = {
   when: string;
   details: string;
   receivedAt: string;
+  outcome: string;
+  mailSent: boolean;
 };
 export type CancelState = { error?: string; done?: CancelResult };
 
@@ -66,48 +69,53 @@ export async function cancelContract(_prev: CancelState, form: FormData): Promis
   }
 
   // Vertrag suchen und, wenn möglich, zum Ende des bezahlten Zeitraums beenden
-  let status: 'applied' | 'no_contract' | 'manual' | 'error' = 'no_contract';
+  let status: 'applied' | 'no_contract' | 'manual' | 'error' = 'manual';
   let effectiveAt: string | null = null;
   let userId: string | null = null;
   try {
-    const { data: uid } = await service.rpc('user_id_by_email', { p_email: email });
-    userId = (uid as string | null) ?? null;
+    const { user } = await getUser();
+    // Öffentliche Kündigungen bleiben möglich und werden gespeichert. Nur ein verifiziertes eigenes Konto
+    // darf automatisch den zugehörigen Vertrag verändern; andere Eingänge prüft der Betreiber.
+    userId = user?.email?.toLowerCase() === email ? user.id : null;
     if (userId) {
-      const { data: sub } = await service
+      const { data: sub, error: subError } = await service
         .from('subscriptions')
         .select('status, comp, stripe_subscription_id, current_period_end')
         .eq('user_id', userId)
         .maybeSingle();
-      if (sub && ACTIVE_STATUSES.includes(sub.status)) {
+      if (subError) throw subError;
+      if (sub && BILLING_STATUSES.includes(sub.status) && kind === 'ordentlich' && !wantedDate) {
         if (sub.stripe_subscription_id && process.env.STRIPE_SECRET_KEY) {
           const updated = await getStripe().subscriptions.update(sub.stripe_subscription_id, { cancel_at_period_end: true });
-          await syncSubscription(updated, userId);
+          const result = await syncSubscription(updated, userId);
+          if (!result) throw new Error('Stripe-Kündigung konnte nicht abgeglichen werden');
           // Beim 3-Monats-Abo kann das Ende hinter dem Monatsende liegen (Mindestlaufzeit): Ende aus der Datenbank
-          const { data: after } = await service.from('subscriptions').select('current_period_end').eq('user_id', userId).maybeSingle();
-          effectiveAt = after?.current_period_end ?? (updated.current_period_end ? new Date(updated.current_period_end * 1000).toISOString() : null);
+          const end = result.subscription.cancel_at ?? result.subscription.current_period_end;
+          effectiveAt = end ? new Date(end * 1000).toISOString() : null;
         } else {
-          await service.from('subscriptions').update({ cancel_at_period_end: true, updated_at: new Date().toISOString() }).eq('user_id', userId);
+          if (!sub.comp) throw new Error('Stripe-Kündigung nicht verfügbar');
+          const { error: updateError } = await service.from('subscriptions').update({ cancel_at_period_end: true, updated_at: new Date().toISOString() }).eq('user_id', userId);
+          if (updateError) throw updateError;
           effectiveAt = sub.current_period_end;
         }
         status = 'applied';
-        // Außerordentlich oder Wunschdatum nach dem Laufzeitende: von Hand prüfen
-        if (kind === 'ausserordentlich' || (wantedDate && effectiveAt && wantedDate > effectiveAt.slice(0, 10))) status = 'manual';
-      }
+      } else if (!sub) status = 'no_contract';
     }
   } catch (err) {
     console.error('Kündigung nicht automatisch umgesetzt', err);
     status = 'error';
   }
-  await service.from('cancellations').update({ status, user_id: userId, effective_at: effectiveAt }).eq('id', row.id);
+  const { error: statusError } = await service.from('cancellations').update({ status, user_id: userId, effective_at: effectiveAt }).eq('id', row.id);
+  if (statusError) console.error('Kündigungsstatus nicht gespeichert', statusError.message);
 
   const receivedAt = row.received_at as string;
   const whenText = wantedDate ? `zum ${fmt(wantedDate, false)}` : 'zum nächstmöglichen Zeitpunkt';
   const endText =
     status === 'applied' && effectiveAt
-      ? `Dein Abo endet am ${fmt(effectiveAt, false)}. Bis dahin bekommst du weiter deine Mails, danach wird nichts mehr abgebucht.`
+      ? `Dein Abo endet am ${fmt(effectiveAt, false)}. Danach verlängert es sich nicht mehr automatisch.`
       : status === 'manual' && effectiveAt
         ? `Dein Abo endet spätestens am ${fmt(effectiveAt, false)}. Wir prüfen deine Angaben und melden uns, falls es früher oder später endet.`
-        : 'Zu dieser Adresse haben wir kein laufendes Abo gefunden. Wir prüfen deine Kündigung und melden uns bei dir, falls wir weitere Angaben brauchen.';
+        : 'Deine Kündigung ist eingegangen. Wir prüfen die Vertragszuordnung und das gewünschte Vertragsende und melden uns bei dir.';
 
   const summary = [
     `Eingang: ${fmt(receivedAt)} Uhr`,
@@ -119,7 +127,7 @@ export async function cancelContract(_prev: CancelState, form: FormData): Promis
     ...(details ? [`Weitere Angaben: ${details}`] : []),
   ].join('\n');
 
-  await sendMail({
+  const mailSent = await sendMail({
     to: email,
     subject: 'Bestätigung deiner Kündigung bei Stellen-Scan',
     replyTo: LEGAL.email || undefined,
@@ -131,5 +139,5 @@ export async function cancelContract(_prev: CancelState, form: FormData): Promis
     email,
   );
 
-  return { done: { name, email, kind, reason, when: whenText, details, receivedAt: fmt(receivedAt) } };
+  return { done: { name, email, kind, reason, when: whenText, details, receivedAt: fmt(receivedAt), outcome: endText, mailSent } };
 }

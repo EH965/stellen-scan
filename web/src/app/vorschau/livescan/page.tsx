@@ -18,9 +18,9 @@ export default async function LiveScanPreview({ searchParams }: { searchParams: 
     employers: { name, city, website: null, logo_url: null },
   }));
   const sample: [string, string, string, string | null][] = [
-    ['UAV Systems Engineer - Propulsion & Actuation (m/f/d)', 'TYTAN Technologies GmbH', 'München', new Date(Date.now() - 86400e3).toISOString().slice(0, 10)],
+    ['UAV Systems Engineer - Propulsion & Actuation (m/f/d)', 'TYTAN Technologies GmbH', 'München', new Date(Date.parse(now) - 86400e3).toISOString().slice(0, 10)],
     ['Composite Winding & Curing Engineer', 'Blackwave GmbH', 'Ottobrunn', null],
-    ['Entwicklungsingenieur (m/w/d) Berechnung & Konstruktion', 'ACENTISS GmbH', 'Ottobrunn', new Date(Date.now() - 4 * 86400e3).toISOString().slice(0, 10)],
+    ['Entwicklungsingenieur (m/w/d) Berechnung & Konstruktion', 'ACENTISS GmbH', 'Ottobrunn', new Date(Date.parse(now) - 4 * 86400e3).toISOString().slice(0, 10)],
     ['Konstruktionsingenieur (m/w/d)', 'Spinner GmbH', 'Feldkirchen-Westerham', '2026-10-20'],
   ];
   const jobs: UserPosting[] = sample.map(([title, company, location, posted], i) => ({
@@ -29,7 +29,7 @@ export default async function LiveScanPreview({ searchParams }: { searchParams: 
   }));
   return (
     <main className="mx-auto max-w-5xl px-4 py-10">
-      <LiveScan initialScan={scan} initialRows={rows} initialJobs={jobs} initialLocked={27} />
+      <LiveScan initialScan={scan} initialRows={rows} initialJobs={jobs} initialLocked={27} initialLockedEmployers={138} />
     </main>
   );
 }

@@ -122,4 +122,6 @@ export function planForPrice(priceId: string | null | undefined): PlanKey | unde
   return undefined;
 }
 
-export const ACTIVE_STATUSES = ['active', 'trialing', 'past_due'];
+// Leistungszugang und laufende (auch zahlungsgestörte) Verträge getrennt behandeln.
+export const ACTIVE_STATUSES = ['active', 'trialing'];
+export const BILLING_STATUSES = [...ACTIVE_STATUSES, 'past_due', 'unpaid', 'incomplete', 'paused'];
