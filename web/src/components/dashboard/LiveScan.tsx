@@ -157,8 +157,8 @@ export default function LiveScan({ initialScan, initialRows, initialJobs = [], i
           </div>
           <dl className="flex gap-6 text-sm">
             <div><dt className="text-ink-subtle">Firmen</dt><dd className="text-2xl font-bold tabular-nums">{rows.length + hidden}</dd></div>
-            <div><dt className="text-ink-subtle">Karriereseite</dt><dd className="flex items-center gap-1 text-2xl font-bold tabular-nums text-positive">{counts.ok}<Check className="h-4 w-4" strokeWidth={3} aria-label="gefunden" /></dd></div>
-            <div><dt className="text-ink-subtle">Fehlt</dt><dd className="text-2xl font-bold tabular-nums text-danger">{counts.bad}</dd></div>
+            <div><dt className="text-ink-subtle">Karriereseite{hidden > 0 ? ' (sichtbar)' : ''}</dt><dd className="flex items-center gap-1 text-2xl font-bold tabular-nums text-positive">{counts.ok}<Check className="h-4 w-4" strokeWidth={3} aria-label="gefunden" /></dd></div>
+            <div><dt className="text-ink-subtle">Fehlt{hidden > 0 ? ' (sichtbar)' : ''}</dt><dd className="text-2xl font-bold tabular-nums text-danger">{counts.bad}</dd></div>
             <div><dt className="text-ink-subtle">Treffer</dt><dd className="text-2xl font-bold tabular-nums">{scan.postings_found}</dd></div>
           </dl>
         </div>

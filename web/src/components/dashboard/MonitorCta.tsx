@@ -26,11 +26,6 @@ export default function MonitorCta({ employers, pages, href, lockedJobs = 0, loc
             {pages ? <> mit <strong className="font-semibold text-ink-inverse">{pages} Karriereseiten</strong></> : null}{' '}
             jede Woche und schicken dir freitags nur neue, passende Stellen. Mit dem Abo kommt die Mail jeden Tag unter der Woche, so erfährst du als Erster von neuen Stellen.
           </p>
-          <p className="mt-3 text-sm text-ink-inverse-muted">
-            Im kostenlosen Startscan siehst du bis zu 10 passende Stellen und 15 automatisch gefundene Firmen.
-            Falls wir weitere passende Ergebnisse finden, kannst du sie mit dem Abo freischalten.
-            Neue Karriereseiten prüfen wir auch nach dem Startscan im Hintergrund.
-          </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link href={href} className="btn btn-md btn-inverse">
               {locked ? 'Alle freischalten' : 'Abo ansehen'} <ArrowRight className="h-4 w-4" aria-hidden="true" />

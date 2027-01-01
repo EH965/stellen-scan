@@ -19,6 +19,7 @@ import { ACTIVE_STATUSES, planFor, planOf, rhythmFor } from '@/lib/plans';
 import { enabledFor } from '@/lib/bewerben/config';
 import { doneByPosting } from '@/lib/bewerben/jobs';
 import { createServiceClient } from '@/lib/supabase/service';
+import { companyStatusCounts } from '@/lib/company-counts';
 import { dateTime } from '@/lib/format';
 import { COMPANY_SELECT, POSTING_SELECT, POSTING_SELECT_INNER, type CompanyRow, type Scan, type SearchProfile, type Subscription, type UserPosting } from '@/lib/types';
 
@@ -82,17 +83,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // Nicht mehr ausgeschriebene Stellen verschwinden; gemerkte bleiben sichtbar, mit Hinweis
   if (filter !== 'gemerkt') query = query.is('postings.gone_at', null);
 
-  const companies = supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true);
-  const [{ data: scans }, { data: sub }, { data: postings, count: visibleJobs }, { count: visibleEmployers }, { count: newCount }, { count: okCount }, { count: missingCount }, { data: locked }] = await Promise.all([
+  const [{ data: scans }, { data: sub }, { data: postings, count: visibleJobs }, { count: visibleEmployers }, { count: newCount }, companyCounts, { data: locked }] = await Promise.all([
     supabase.from('scans').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(1),
     supabase.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle<Subscription>(),
     query,
     supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true),
     (() => { const q = supabase.from('user_postings').select('posting_url, postings!inner(gone_at)', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'neu').is('postings.gone_at', null); return since ? q.gt('found_at', since) : q; })(),
-    companies.eq('careers_status', 'ok'),
-    supabase.from('user_employers').select('employer_id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true).in('careers_status', ['missing', 'error']),
+    companyStatusCounts(user.id),
     supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),
   ]);
+  const { ok: okCount, missing: missingCount } = companyCounts;
   // Mit KI bewerben (nur bei eingeschaltetem Schalter): je Stelle ein schon erstelltes Anschreiben
   const apply = enabledFor(user.id) ? await doneByPosting(createServiceClient(), user.id).catch(() => ({})) : null;
   // Ohne Abo gesperrte Stellen und Firmen: die Datenbank zählt sie, liefert sie aber nicht aus

@@ -6,6 +6,7 @@ import CompanyList from '@/components/dashboard/CompanyList';
 import LockedTeaser from '@/components/dashboard/LockedTeaser';
 import PageHero from '@/components/dashboard/PageHero';
 import { COMPANY_SELECT, type CompanyRow } from '@/lib/types';
+import { companyStatusCounts } from '@/lib/company-counts';
 
 export const metadata: Metadata = { title: 'Firmen' };
 
@@ -13,7 +14,7 @@ export default async function EmployersPage({ searchParams }: { searchParams: Pr
   const { filter } = await searchParams;
   const { supabase, user } = await getUser();
   if (!user) redirect('/login');
-  const [{ data }, { data: locked }] = await Promise.all([
+  const [{ data }, { data: locked }, counts] = await Promise.all([
     supabase
       .from('user_employers')
       .select(COMPANY_SELECT)
@@ -22,11 +23,11 @@ export default async function EmployersPage({ searchParams }: { searchParams: Pr
       .order('distance_km', { ascending: true, nullsFirst: false })
       .limit(1000),
     supabase.rpc('locked_counts').maybeSingle<{ postings: number; employers: number }>(),
+    companyStatusCounts(user.id),
   ]);
   const lockedCount = Number(locked?.employers ?? 0);
   const rows = (data ?? []) as unknown as CompanyRow[];
   const activeCount = rows.filter((r) => r.active).length;
-  const okCount = rows.filter((r) => r.active && r.careers_status === 'ok').length;
 
   return (
     <div className="space-y-6">
@@ -36,7 +37,7 @@ export default async function EmployersPage({ searchParams }: { searchParams: Pr
       stats={[
         { label: 'In deiner Liste', value: `${activeCount + lockedCount} Firmen` },
         ...(locked ? [{ label: 'Sichtbar', value: `${activeCount} Firmen` }, { label: 'Mit Abo freischaltbar', value: `${lockedCount} Firmen` }] : []),
-        { label: 'Karriereseite geprüft', value: `${okCount} Firmen` },
+        { label: 'Mit Karriereseite', value: counts.ok === null ? '–' : `${counts.ok} Firmen` },
       ]}
     />
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(300px,0.7fr)]">
