@@ -28,7 +28,7 @@ jobs:
       SAAS_SUPABASE_SERVICE_KEY: ${{ secrets.SAAS_SUPABASE_SERVICE_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
-      SCAN_EXA_TEST_USER_ID: ${{ vars.SCAN_EXA_TEST_USER_ID }}
+      SCAN_EXA_TEST_USER_ID: ${{ secrets.SCAN_EXA_TEST_USER_ID }}
       SCAN_EXA_PUBLIC: ${{ vars.SCAN_EXA_PUBLIC }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       SAAS_MAIL_FROM: ${{ vars.SAAS_MAIL_FROM }}
@@ -51,8 +51,11 @@ jobs:
         run: |
           # Browser parallel zum Scan installieren: erst Teil 3 (neue Karriereseiten lesen, nach dem Ergebnis) braucht ihn
           (python -m playwright install --with-deps chromium > /tmp/browser-install.log 2>&1 && touch /tmp/browser-ready) &
-          if [ -n "${{ inputs.scan_id }}" ]; then
-            python scan/saas.py start --scan-id "${{ inputs.scan_id }}"
+          # Read the dispatch input from the event payload instead of interpolating it into the public shell log.
+          scan_id="$(python -c 'import json, os; print((json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("inputs") or {}).get("scan_id") or "")')"
+          if [ -n "$scan_id" ]; then
+            echo "::add-mask::$scan_id"
+            python scan/saas.py start --scan-id "$scan_id"
           else
             python scan/saas.py start
           fi
