@@ -490,7 +490,7 @@ def closeness(profile: dict, cands: list) -> list[float]:
         rv = ai.embed(roles)
         tv = ai.embed([j.title for j, _s, _n in cands])
     except Exception as e:  # noqa: BLE001
-        print(f"  Abgleich nach Bedeutung übersprungen: {e}")
+        print(f"  Abgleich nach Bedeutung übersprungen: {type(e).__name__}")
         return [1.0] * len(cands)
     return [max(ai.similarity(v, r) for r in rv) for v in tv]
 
@@ -517,7 +517,7 @@ def classify_postings(d: DB, jobs: list) -> dict[str, str]:
                 return ai.classify_fields(items)
             except Exception as e:  # noqa: BLE001
                 err = e
-        print(f"  Einordnen in Felder übersprungen: {err}")
+        print(f"  Einordnen in Felder übersprungen: {type(err).__name__}")
         return {}
 
     with ThreadPoolExecutor(max_workers=10) as ex:
@@ -542,7 +542,7 @@ def ensure_fields(d: DB, uid: str, profile: dict):
     try:
         profile["fields"] = ai.fields_for_roles(matching_profile(profile))
     except Exception as e:  # noqa: BLE001
-        print(f"  Berufsfelder übersprungen: {e}")
+        print(f"  Berufsfelder übersprungen: {type(e).__name__}")
         return
     print(f"  Berufsfelder: {len(profile['fields'])}")  # Protokolle sind öffentlich: keine Profilangaben
     if profile["fields"] and not DRY:
@@ -578,7 +578,7 @@ def read_details(d: DB, jobs: list, fetch: bool = True, max_new: int | None = No
                 return ai.read_posting(j.title, txt)
             except Exception as e:  # noqa: BLE001
                 err = e
-        print(f"  Anzeige nicht gelesen: {err}")
+        print(f"  Anzeige nicht gelesen: {type(err).__name__}")
         return None
 
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -913,7 +913,7 @@ def judge(d: DB, uid: str, profile: dict, cands: list, limit: int = JUDGE_MAX, s
                 return ai.check_postings(matching_profile(profile), items, same_field=bool(wanted))
             except Exception as e:  # noqa: BLE001
                 err = e
-        print(f"  KI-Prüfung übersprungen: {err}")
+        print(f"  KI-Prüfung übersprungen: {type(err).__name__}")
         return None
 
     with ThreadPoolExecutor(max_workers=10) as ex:
@@ -1248,7 +1248,7 @@ def send_mail(to: str, subject: str, body: str, unsubscribe: str | None = None):
         out = Path("out")
         out.mkdir(exist_ok=True)
         (out / f"mail-{re.sub(r'[^a-z0-9]+', '-', to.lower())}.html").write_text(body, encoding="utf-8")
-        print(f"  [Testlauf] Mail an {mask_mail(to)}: {subject}")
+        print("  [Testlauf] Mail vorbereitet")
         return
     key = os.environ.get("RESEND_API_KEY")
     if not key:
@@ -1260,9 +1260,9 @@ def send_mail(to: str, subject: str, body: str, unsubscribe: str | None = None):
                           "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
     r = requests.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {key}"},
                       json=msg, timeout=60)
-    print(f"  Mail an {mask_mail(to)}: {r.status_code}")
+    print(f"  Mailversand: HTTP {r.status_code}")
     if not r.ok:
-        print(f"  Mail-Fehler: {r.text[:200]}")
+        print(f"  Mail-Fehler: HTTP {r.status_code}")
 
 
 def plural(n, one, many):
@@ -1410,7 +1410,7 @@ def rescue_empty(results: dict, names: dict, use_browser: bool, depth: int = 0) 
             try:
                 res = ai.read_job_page(names.get(url, ""), snap["url"], snap["text"], snap["links"])
             except Exception as ex:  # noqa: BLE001
-                print(f"  KI-Lesen {part}: {ex}")
+                print(f"  KI-Lesen fehlgeschlagen: {type(ex).__name__}")
                 continue
             if not DRY:
                 d.upsert("page_checks", [{"url": part, "text_hash": h, "verdict": res["verdict"], "jobs": res["jobs"],
@@ -1552,7 +1552,7 @@ def screen(profile: dict, found: dict) -> dict:
         try:
             return ai.rate_employers(matching_profile(profile), batch)
         except Exception as e:  # noqa: BLE001
-            print(f"  KI-Auswahl übersprungen: {e}")
+            print(f"  KI-Auswahl übersprungen: {type(e).__name__}")
             return {b["key"] for b in batch}
 
     with ThreadPoolExecutor(max_workers=4) as ex:
@@ -1635,7 +1635,7 @@ def stored_employers(d: DB, profile: dict, center: tuple, radius: int) -> dict:
         rows = d.rpc("stored_matches", {"p_lat": center[0], "p_lon": center[1], "p_radius_km": radius,
                                         "p_patterns": patterns, "p_fields": fields, "p_since": since})
     except Exception as ex:  # noqa: BLE001
-        print(f"  Gespeicherte Stellen übersprungen: {ex}")
+        print(f"  Gespeicherte Stellen übersprungen: {type(ex).__name__}")
         return {}
     if not rows:
         return {}
@@ -1717,7 +1717,7 @@ def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple,
             known = [f["name"] for f in catalog_employers(d, [industry], center, radius).values()]
             found = ai.research_industry(industry, place, max(radius, 25), known, searches=1)
         except Exception as e:  # noqa: BLE001
-            print(f"  Recherche {industry} übersprungen: {e}")
+            print(f"  Branchenrecherche übersprungen: {type(e).__name__}")
             return industry, None
         out = {}
         for e in found:
@@ -1739,7 +1739,7 @@ def research_catalog(d: DB, industries: list[str], profile: dict, center: tuple,
         for industry, out in ex.map(one, industries):
             if out is None:
                 continue  # KI nicht erreichbar: die Branche gilt nicht als recherchiert
-            print(f"  Katalog {industry}: {len(out)} Firmen")
+            print(f"  Katalog: {len(out)} Firmen")
             if DRY:
                 result |= out
                 continue
@@ -1888,7 +1888,7 @@ def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, lat
                 print(f"  Exa: {added} zusätzliche Firmen nach Abgleich mit den anderen Quellen")
             later += [k for k in live.rows if k not in before and not live.rows[k].get("ok")]
         except Exception as ex:  # noqa: BLE001
-            print(f"  KI-Recherche übersprungen: {ex}")
+            print(f"  KI-Recherche übersprungen: {type(ex).__name__}")
     print(f"  Hintergrund: {len(later)} Firmen ohne bekannte Karriereseite ({time.time() - t0:.0f}s)")
     queued = "Wird beim nächsten täglichen Abruf gelesen"
 
@@ -1916,7 +1916,7 @@ def background_employers(d: DB, profile: dict, live: "LiveList", jobs: list, lat
         try:  # eine kaputte Adresse darf nicht alles abbrechen: nur diese Firma fällt aus
             handle(key)
         except Exception as ex:  # noqa: BLE001
-            print(f"  Karriereseite von {live.rows[key]['employer'].get('name')}: Fehler {ex}")
+            print(f"  Karriereseite: Fehler {type(ex).__name__}")
             live.set(key, careers_status="error", careers_note="Karriereseite konnte nicht geprüft werden")
 
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -2008,7 +2008,7 @@ def read_new_pages(d: DB, uid: str, profile: dict, feed: "HitFeed", places: dict
 
 def start_scan(d: DB, scan: dict):
     sid, uid = scan["id"], scan["user_id"]
-    print(f"Startscan {sid} für {uid}")
+    print("Startscan gestartet")
     t0 = time.time()
     used0 = dict(ai.USAGE)
     update_scan(d, sid, status="running", step=0, phase=PHASES[0], started_at=now().isoformat(), error=None)
@@ -2037,15 +2037,15 @@ def start_scan(d: DB, scan: dict):
                 plan = ai.role_plan(role_context(profile.get("roles") or []))
                 profile |= {"role_variants": plan["titles"], "search_terms": plan["terms"],
                             "employer_types": plan["employer_types"]}
-                print(f"  Ähnliche Jobtitel: {', '.join(plan['titles'])}")
+                print(f"  Ähnliche Jobtitel: {len(plan['titles'])}")
                 print(f"  Suchbegriffe: {len(plan['terms'])}")
-                print(f"  Arbeitgeberarten: {'; '.join(plan['employer_types'])}")
+                print(f"  Arbeitgeberarten: {len(plan['employer_types'])}")
                 if not DRY:
                     d.patch("search_profiles", f"user_id=eq.{uid}", {
                         "role_variants": plan["titles"], "search_terms": plan["terms"],
                         "employer_types": plan["employer_types"]})
             except Exception as ex:  # noqa: BLE001
-                print(f"  Suchplan übersprungen: {ex}")
+                print(f"  Suchplan übersprungen: {type(ex).__name__}")
         ensure_fields(d, uid, profile)
 
         # Suchorte: Hauptort und bis zu 2 weitere, gleicher Umkreis. Die Jobbörse läuft je Ort. Die KI-Websuchen sind
@@ -2073,7 +2073,7 @@ def start_scan(d: DB, scan: dict):
             todo = [i for i in industries if DRY or not catalog_covered(d, i, c, radius)][:max(0, left)]
             if todo:
                 left -= len(todo)
-                print(f"  Neue Recherche (Suchort {n + 1}) für: {', '.join(todo)}")
+                print(f"  Neue Recherche (Suchort {n + 1}): {len(todo)} Branchen")
                 research_jobs.append(bg.submit(research_catalog, d, todo, site_profile(profile, site), c, radius))
         reserve = 80 if (research_jobs or role_jobs or exa_job) else 0
 
@@ -2105,7 +2105,7 @@ def start_scan(d: DB, scan: dict):
         update_scan(d, sid, step=1, phase="Jobs der Arbeitsagentur werden gelesen")
         aa_jobs, found, places, errors = aa_for_profile(profile, pages=AA_PAGES)
         if not aa_jobs and errors:
-            print("  Jobbörse nicht erreichbar: " + errors[0])
+            print("  Jobbörse nicht erreichbar")
         sample = {}
         for j in aa_jobs:
             sample.setdefault(norm_name(j.company or ""), j.title)
@@ -2130,7 +2130,7 @@ def start_scan(d: DB, scan: dict):
             except TimeoutError:
                 break
             except Exception as ex:  # noqa: BLE001
-                print(f"  KI-Recherche übersprungen: {ex}")
+                print(f"  KI-Recherche übersprungen: {type(ex).__name__}")
                 pending.remove(job)
                 continue
             pending.remove(job)
@@ -2276,11 +2276,11 @@ def start_scan(d: DB, scan: dict):
                 hits = feed.finish()
                 update_scan(d, sid, postings_found=len(hits))
         except Exception as ex:  # noqa: BLE001
-            print(f"  Hintergrund: Anzeigen nicht nachgeprüft: {ex}")
+            print(f"  Hintergrund: Anzeigen nicht nachgeprüft: {type(ex).__name__}")
         try:
             background_employers(d, profile, live, pending, later, max_emp, exa_job=exa_job)
         except Exception as ex:  # noqa: BLE001
-            print(f"  Hintergrund: Fehler {ex}")
+            print(f"  Hintergrund: Fehler {type(ex).__name__}")
         try:  # Teil 3: Karriereseiten, die noch nie gelesen wurden, gleich lesen statt erst im täglichen Abruf
             new_hits = read_new_pages(d, uid, profile, feed, places, free)
             if new_hits is not None:
@@ -2288,12 +2288,12 @@ def start_scan(d: DB, scan: dict):
             if free and LOCK_FREE:
                 lock_employers(d, uid)
         except Exception as ex:  # noqa: BLE001
-            print(f"  Hintergrund: neue Karriereseiten nicht gelesen: {ex}")
+            print(f"  Hintergrund: neue Karriereseiten nicht gelesen: {type(ex).__name__}")
         bg.shutdown(wait=False)
         update_scan(d, sid, phase="Fertig")
         print(f"  Hintergrund fertig ({time.time() - t0:.0f}s)")
     except Exception as e:  # noqa: BLE001
-        print(f"  Fehler: {e}")
+        print(f"  Fehler: {type(e).__name__}")
         update_scan(d, sid, status="failed", error=str(e)[:300], finished_at=now().isoformat())
     finally:
         print(f"  {ai_cost(used0)} ({time.time() - t0:.0f}s)")
@@ -2736,7 +2736,7 @@ def repair_missing(d: DB, links: list, employers: dict):
             pages = ai.find_career_pages([{"key": e["id"], "name": e["name"], "city": e.get("city"),
                                            "website": e.get("website")} for e in batch], batch[0].get("city") or "Deutschland")
         except Exception as ex:  # noqa: BLE001
-            print(f"  KI-Suche fehlgeschlagen: {ex}")
+            print(f"  KI-Suche fehlgeschlagen: {type(ex).__name__}")
             continue  # KI nicht erreichbar (z. B. Guthaben leer): zählt nicht als Versuch, morgen wieder
         for e in batch:
             hit = pages.get(e["id"]) or {}
@@ -2772,7 +2772,7 @@ def central_search(d: DB):
                 new += weekly_research(d, p)
                 d.patch("search_profiles", f"user_id=eq.{p['user_id']}", {"research_at": now().isoformat()})
             except Exception as ex:  # noqa: BLE001
-                print(f"  KI-Suche nach Firmen übersprungen: {ex}")  # ohne Zeitstempel: morgen wieder
+                print(f"  KI-Suche nach Firmen übersprungen: {type(ex).__name__}")  # ohne Zeitstempel: morgen wieder
         print(f"Wöchentliche KI-Suche nach Firmen: {len(due)} Profile, {new} neue Firmen")
     links = get_in(d, "user_employers", "user_id", [p["user_id"] for p in profiles],
                    "user_id,employer_id,created_at,active,origin,careers_url,careers_status", "&active=eq.true")
@@ -2869,7 +2869,7 @@ def central_crawl(d: DB, limit: int | None = None):
         try:
             central_search(d)
         except Exception as ex:  # noqa: BLE001
-            print(f"Suche nach Firmen und Karriereseiten übersprungen: {ex}")
+            print(f"Suche nach Firmen und Karriereseiten übersprungen: {type(ex).__name__}")
     rows = d.get("employers", "select=id,name,careers_url,website,logo_url,city,baseline_at,crawler_count,size,source,"
                               "crawler_status,crawler_checked_at,careers_repair_at,careers_repair_tries"
                               "&careers_url=not.is.null")
@@ -2897,19 +2897,19 @@ def central_crawl(d: DB, limit: int | None = None):
         detail_places(d, places)
         save_places(d, places)
     except Exception as ex:  # noqa: BLE001
-        print(f"Orte aus Anzeigen nicht nachgelesen: {ex}")
+        print(f"Orte aus Anzeigen nicht nachgelesen: {type(ex).__name__}")
     try:
         mark_gone(d)
     except Exception as ex:  # noqa: BLE001
-        print(f"Abgelaufene Anzeigen nicht geprüft: {ex}")
+        print(f"Abgelaufene Anzeigen nicht geprüft: {type(ex).__name__}")
     try:
         repair_thin(d, due, pages)
     except Exception as ex:  # noqa: BLE001
-        print(f"Stellenlisten großer Firmen nicht nachgesucht: {ex}")
+        print(f"Stellenlisten großer Firmen nicht nachgesucht: {type(ex).__name__}")
     try:  # Stellen, die seit 45 Tagen nicht mehr da sind und bei niemandem als Treffer stehen
         print(f"Alte Stellen gelöscht: {d.rpc('prune_postings', {'p_days': 45})}")
     except Exception as ex:  # noqa: BLE001
-        print(f"Alte Stellen nicht gelöscht: {ex}")
+        print(f"Alte Stellen nicht gelöscht: {type(ex).__name__}")
     ok = sum(1 for _j, _k, errs in pages.values() if not [x for x in errs if not x.startswith("INFO")])
     print(f"Zentraler Abruf fertig: {ok} von {len(due)} Seiten fehlerfrei, "
           f"{sum(len(j) for j, _k, _e in pages.values())} Stellen ({time.time() - t0:.0f}s); {ai_cost(used0)}")
@@ -2951,7 +2951,7 @@ def repair_thin(d: DB, due: list, pages: dict):
                                          "website": e.get("website"), "known": e["careers_url"]} for e in batch],
                                        "Deutschland")
         except Exception as ex:  # noqa: BLE001
-            print(f"  KI-Suche fehlgeschlagen: {ex}")
+            print(f"  KI-Suche fehlgeschlagen: {type(ex).__name__}")
             continue
         asked += batch
         for e in batch:
@@ -3382,7 +3382,7 @@ def regular_run(d: DB):
         try:
             user_run(d, u, [l for l in links if l["user_id"] == u["user_id"]], employers, pages)
         except Exception as ex:  # noqa: BLE001
-            print(f"  Nutzer {u['user_id']}: Fehler {ex}")
+            print(f"  Nutzerlauf: Fehler {type(ex).__name__}")
 
 
 GENERIC_NAME = re.compile(r"\b(group|gruppe|holding|deutschland|germany|international|europe|gesellschaft)\b")
@@ -3499,7 +3499,7 @@ def weekly_research(d: DB, profile: dict) -> int:
 
 def user_run(d: DB, profile: dict, links: list, employers: dict, pages: dict):
     uid = profile["user_id"]
-    print(f"Nutzer {uid}")
+    print("Nutzerlauf gestartet")
     used0 = dict(ai.USAGE)
     places = {p["ort"]: p["km"] for p in (profile.get("places") or []) if p.get("ort")}
     last = profile.get("last_scan_at")
@@ -3691,7 +3691,7 @@ def worker(regular: bool, poll: float = 3.0):
                 try:
                     regular_run(db())
                 except Exception as e:  # noqa: BLE001
-                    print(f"Regelmäßiger Lauf: Fehler {e}", flush=True)
+                    print(f"Regelmäßiger Lauf: Fehler {type(e).__name__}", flush=True)
                 time.sleep(3600)
         threading.Thread(target=loop, daemon=True).start()
 
@@ -3702,7 +3702,7 @@ def worker(regular: bool, poll: float = 3.0):
                     start_scan(d, scan)
                     sys.stdout.flush()
         except Exception as e:  # noqa: BLE001
-            print(f"Worker: {e}", flush=True)
+            print(f"Worker: {type(e).__name__}", flush=True)
             time.sleep(10)
         time.sleep(poll)
 
